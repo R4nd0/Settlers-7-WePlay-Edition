@@ -196,7 +196,8 @@ there the creation of the shaders would fail and the next version is tried.
 | Card without wave operations, 16-bit types, typed loads, with shader model 6.2, 6.0, 5.1 | **simulated**: the RX answers the SDK's questions like such a card; 3.1 and 2.3 start and draw. The driver itself still has the features |
 | Software adapter (WARP), 2.3 | runs (about 160 ms a frame), so 2.3 needs nothing from AMD's driver |
 | Software adapter, 3.1 | Windows' own `d3d10warp.dll` crashes while executing it, also with all optional features hidden. The game never uses this adapter |
-| **NVIDIA, Intel, older AMD cards** | **not tested**; none is in the test PC. Its processor graphics has no working driver |
+| AMD graphics in the processor (no 4.1 offered) | fixture: runs 3.1.6 at 9-11 ms, 2.3.4 at 9 ms, 1280x720 input; frame generation 3.1.6 starts |
+| **NVIDIA, Intel, older AMD cards** | **not tested**; none is in the test PC |
 
 Tools: `native/on12_fsr_replay_gpu.cpp` (built like the other fixtures) with
 `tools/graphics_lab/on12_fsr_replay.py`: `--hide`, `--refuse` (bit n = version n),

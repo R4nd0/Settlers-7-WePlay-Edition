@@ -28,7 +28,7 @@ struct WaterFeature:On12Graphics::HookFeature {
     static void Report(std::ostringstream& text){
         const auto& c=water.counters;
         text<<",\"water_sequence\":"<<water_sequence<<",\"water_enabled\":"<<water_enabled<<",\"water_more\":"<<((water_enabled&4)!=0)<<",\"water_active\":"<<water_active<<",\"water_draws\":"<<c.draws<<",\"water_scene_copies\":"<<c.copies
-            <<",\"water_pairs\":"<<c.pairs<<",\"water_unknown_pairs\":"<<c.unknown<<",\"water_programs\":"<<c.programs<<",\"water_failed\":"<<c.failed;
+            <<",\"water_pairs\":"<<c.pairs<<",\"water_unknown_pairs\":"<<c.unknown<<",\"water_programs\":"<<c.programs<<",\"water_failed\":"<<c.failed<<",\"water_falls\":"<<c.feet;
     }
     // Replaces the pixel program of one water draw and puts the game's back.
     struct Draw {
@@ -46,7 +46,9 @@ struct WaterFeature:On12Graphics::HookFeature {
         void Begin(IDirect3DDevice9* d)noexcept{
             if(ForeignTarget()||!SceneGeometryDraw(d))return;
             try{Guard guard;Scope scope;Bound<IDirect3DVertexShader9> vs;Bound<IDirect3DPixelShader9> ps;if(!SceneColourDraw(d,vs,ps))return;
-                replaced=water.Begin(context->NativeDevice(),vs.Get(),ps.Get());
+                // The distance of the scene, as the reconstruction has it: the ocean of medium quality gets none from the game.
+                ComPtr<IDirect3DTexture9> distance;if(temporal_camera_frame==presents+1&&automatic_depth)automatic_depth->GetContainer(__uuidof(IDirect3DTexture9),reinterpret_cast<void**>(distance.GetAddressOf()));
+                replaced=water.Begin(context->NativeDevice(),vs.Get(),ps.Get(),distance.Get());
             }catch(...){water_active=false;}
         }
     };

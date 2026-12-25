@@ -7,6 +7,7 @@
 #include <iterator>
 #include <string>
 #include <d3d9on12.h>
+#include "fixture_card.h"
 #include <d3dcompiler.h>
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "bcrypt.lib")
@@ -88,7 +89,7 @@ struct Stage {
         t->UnlockRect(0); return t;
     }
     bool Create(const wchar_t* runtime, const wchar_t* a, const wchar_t* b, const wchar_t* c) {
-        if (wcscmp(runtime, L"-") && !LoadLibraryExW((std::wstring(runtime) + L"\\d3d9on12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) return false;
+        FixtureCard::Runtime(runtime);
         const HMODULE system = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         using Entry = IDirect3D9* (WINAPI*)(UINT, D3D9ON12_ARGS*, UINT);
         const auto create = system ? reinterpret_cast<Entry>(GetProcAddress(system, "Direct3DCreate9On12")) : nullptr;
@@ -97,7 +98,7 @@ struct Stage {
         WNDCLASSW type{}; type.lpfnWndProc = DefWindowProcW; type.hInstance = GetModuleHandleW(nullptr); type.lpszClassName = L"RemasterUi"; RegisterClassW(&type);
         const HWND window = CreateWindowExW(0, type.lpszClassName, L"Remaster interface fixture", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, type.hInstance, nullptr);
         D3DPRESENT_PARAMETERS pp{}; pp.Windowed = TRUE; pp.BackBufferWidth = pp.BackBufferHeight = 64; pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = window;
-        if (!api || FAILED(api->CreateDevice(0, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
+        if (!api || FAILED(FixtureCard::Create(api.Get(), window, &pp, &d))) return false;
         const D3DVERTEXELEMENT9 parts[] = {{0, 0, D3DDECLTYPE_FLOAT2, 0, D3DDECLUSAGE_POSITION, 0}, {0, 8, D3DDECLTYPE_SHORT4N, 0, D3DDECLUSAGE_TEXCOORD, 0}, {0, 16, D3DDECLTYPE_SHORT4N, 0, D3DDECLUSAGE_TEXCOORD, 1}, {0, 24, D3DDECLTYPE_D3DCOLOR, 0, D3DDECLUSAGE_COLOR, 0}, D3DDECL_END()};
         // Own programs with the game's inputs: place, one of four textures, colour.
         const char vertex[] = "float4 s:register(c64); void Main(float2 p:POSITION,float4 t:TEXCOORD0,float4 c:COLOR0,out float4 o:POSITION,out float4 u:TEXCOORD0,out float4 k:COLOR0){o=float4(p*s.xy+s.zw,1,1);u=float4(t.xy,t.zw*32767+.1);k=c;}";

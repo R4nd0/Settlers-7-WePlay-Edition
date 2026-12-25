@@ -24,7 +24,12 @@ constexpr FsrFixture Fixture{WEPLAY_FSR_FIXTURE};
 #else
 constexpr FsrFixture Fixture{};
 #endif
-struct Guard {L::Queue& queue;Provider& backend;~Guard(){try{queue.Drain();backend.Shutdown();}catch(...){backend.Abort();}}};
+// The graphics card did not finish within the limit: a list may still use what would
+// be freed next. Ending the process is safe, freeing is not; the host's watchdog
+// then releases its own waits.
+[[noreturn]] void Retire()noexcept{TerminateProcess(GetCurrentProcess(),21);for(;;)Sleep(INFINITE);}
+struct Guard {L::Queue& queue;Provider& backend;~Guard(){try{queue.Drain();}catch(...){Retire();}
+    try{backend.Shutdown();}catch(...){backend.Abort();}}};
 namespace P=On12Graphics::Reconstruction::PresentWire;namespace X=On12Graphics::Remaster::Wire;using Microsoft::WRL::ComPtr;
 // Monitor refresh rate of the window's current display (Hz, 0 if unknown).
 unsigned RefreshRate(HWND window){MONITORINFOEXW info{};info.cbSize=sizeof(info);const auto monitor=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
@@ -66,7 +71,7 @@ public:
         SetGeneration(b.generation);
         thread_=std::thread([this]{Run();});
     }
-    ~PresentationService(){try{Stop();}catch(...){}}
+    ~PresentationService(){try{Stop();}catch(...){Retire();}}
     HRESULT Result()const{return result_;}
     std::int32_t SdkResult()const{return presenter_.Info().last_result;}
     bool HudlessSlots()const{return (bind_.flags&P::HudlessSlots)!=0;}
@@ -98,7 +103,7 @@ public:
         static_cast<void>(presenter_.Shutdown());
         // Two queues use the input ring: Capture's last copy runs on the reconstruction
         // queue. Freeing its target under that list would remove the device.
-        Drain();source_.Drain();}
+        try{Drain();source_.Drain();}catch(...){Retire();}}
     struct Stats {std::uint64_t presented=0,generated=0,recorded=0,max_queue=0,latency_waits=0,latency_timeouts=0;unsigned refresh=0;std::uint32_t mode=0;bool generating=false;};
     Stats Report()const{Stats s;const auto& i=presenter_.Info();s.presented=i.presented;s.generated=i.generated_enabled;s.recorded=i.recorded;s.max_queue=max_queue_;s.latency_waits=i.latency_waits;s.latency_timeouts=i.latency_timeouts;s.refresh=refresh_.load();s.mode=mode_.load();s.generating=generating_.load();return s;}
 private:
@@ -214,7 +219,7 @@ int Run(const W::Nonce& nonce){
         L::Need(BuildDepth(packet.camera,packet.depth_scale,bind.width,bind.height,frame.projection)&&ProjectionFovY(packet.camera,frame.fov_y),"SDK frame camera");
         frame.sequence=packet.sequence;frame.epoch=packet.epoch;frame.reset=packet.flags!=0;frame.jitter_x=packet.jitter_x;frame.jitter_y=packet.jitter_y;frame.frame_ms=packet.frame_ms;frame.pre_exposure=packet.pre_exposure;frame.view_units_to_meters=packet.units_to_meters;
         frame.camera_moves=packet.camera!=last_camera;frame.camera_pixels=!frame.camera_moves?0.f:On12Graphics::Temporal::CameraPixelMotion(packet.camera,last_camera,packet.depth_scale,bind.width,bind.height);last_camera=packet.camera;
-        frame.game=frame.color;frame.look_changed=look_changed;look_changed=false;
+        frame.game=frame.color;frame.look_changed=passes.Adopt()||look_changed;look_changed=false;
         queue.Begin();L::HR(queue.queue->Wait(shared.ready.Get(),packet.ready_value),"SDK wait source frame");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),D3D12_RESOURCE_STATE_COMMON,r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         if(light&&(extras.fields&X::HasFog)){haze={extras.fog_colour[0],extras.fog_colour[1],extras.fog_colour[2]};haze_known=true;}

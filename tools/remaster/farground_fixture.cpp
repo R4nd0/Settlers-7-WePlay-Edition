@@ -7,6 +7,7 @@
 #include <string>
 #include "remaster_farground.h"
 #include <d3d9on12.h>
+#include "fixture_card.h"
 #pragma comment(lib, "user32.lib")
 using namespace RemasterFarGround;
 
@@ -36,7 +37,7 @@ struct Stage {
     std::vector<Pair> pairs;
 
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
-        if (wcscmp(runtime, L"-") && !LoadLibraryExW((std::wstring(runtime) + L"\\d3d9on12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) return false;
+        FixtureCard::Runtime(runtime);
         const HMODULE system = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         using Entry = IDirect3D9* (WINAPI*)(UINT, D3D9ON12_ARGS*, UINT);
         const auto create = system ? reinterpret_cast<Entry>(GetProcAddress(system, "Direct3DCreate9On12")) : nullptr;
@@ -47,7 +48,7 @@ struct Stage {
         RegisterClassW(&type);
         const HWND window = CreateWindowExW(0, type.lpszClassName, L"Remaster far ground fixture", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, type.hInstance, nullptr);
         pp.Windowed = TRUE; pp.BackBufferWidth = pp.BackBufferHeight = 64; pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = window; pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-        if (!api || FAILED(api->CreateDevice(0, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
+        if (!api || FAILED(FixtureCard::Create(api.Get(), window, &pp, &d))) return false;
         const D3DVERTEXELEMENT9 parts[] = {{0, 0, D3DDECLTYPE_FLOAT2, 0, D3DDECLUSAGE_POSITION, 0}, D3DDECL_END()};
         if (FAILED(d->CreateVertexDeclaration(parts, &layout)) || !Targets()) return false;
         const auto image = File(folder + L"\\noise.bin");
@@ -97,7 +98,7 @@ struct Stage {
         copy->UnlockRect();
         return replaced;
     }
-    void Wait() { done->Issue(D3DISSUE_END); while (done->GetData(nullptr, 0, D3DGETDATA_FLUSH) == S_FALSE) {} }
+    void Wait() { FixtureCard::Wait(done.Get()); }
 };
 
 // Largest difference of colour, of alpha.
@@ -143,6 +144,10 @@ int Run(Stage& g, const std::wstring& folder) {
     { ComPtr<IDirect3DSurface9> back; g.d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back); g.d->SetRenderTarget(0, back.Get()); }
     Check(SUCCEEDED(g.d->Reset(&g.pp)) && g.Targets(), "device reset succeeds");
     Check(g.Render(p, &f, b) && a == b, "same picture after the reset");
+    { const std::wstring away = land + L".away"; const unsigned before = f.counters.failed; f.Release(g.d.Get());
+      Check(MoveFileExW(land.c_str(), away.c_str(), MOVEFILE_REPLACE_EXISTING) && !g.Render(p, &f, b) && !g.Render(p, &f, c) && f.counters.failed == before + 1, "picture gone after a release: original, tried once");
+      Check(MoveFileExW(away.c_str(), land.c_str(), 0) && !g.Render(p, &f, b), "not tried again on the next draw"); f.Release(g.d.Get());
+      Check(g.Render(p, &f, b) && a == b && f.counters.failed == before, "read again after the next release"); }
     for (const Pair& q : g.pairs) {
         std::array<std::vector<double>, 3> times;  // original, light, full
         for (int n = 0; n < 48; ++n) {

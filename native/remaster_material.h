@@ -97,14 +97,15 @@ class Materials {
     std::vector<std::vector<DWORD>> code;
     std::vector<ComPtr<IDirect3DPixelShader9>> made;
     std::vector<bool> tried;
-    std::array<std::vector<char>, Textures> image;
+    std::array<std::vector<char>, Textures> image;  // only until their textures exist
+    std::array<std::wstring, Textures> file;        // to read them again after Release; empty: not used
     std::unordered_map<std::pair<void*, void*>, Entry, Address> seen;
     std::array<ComPtr<IDirect3DTexture9>, Textures> detail;
     ComPtr<IDirect3DPixelShader9> saved, current;  // of the last Begin
     std::array<std::pair<const void*, const void*>, 512> unchanged{};
     static size_t Slot(const void* v, const void* p) { return ((reinterpret_cast<std::uintptr_t>(v) >> 4) * 31 + (reinterpret_cast<std::uintptr_t>(p) >> 4)) % 512; }
     Settings settings;
-    bool prepared = false, broken = false, ground = false;
+    bool prepared = false, broken = false, ground = false, no_detail = false;  // no_detail: failed once, not again before Release
 
     static bool Load(const std::wstring& path, size_t limit, std::vector<char>& out) {
         const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -163,7 +164,15 @@ class Materials {
     // Sampler and constants no program of the game uses; set once per frame.
     bool Prepare(IDirect3DDevice9* device) {
         if (prepared) return true;
-        for (unsigned n = 0; n < Textures; ++n) if (!image[n].empty() && !Detail(device, image[n], detail[n])) return false;
+        // Without memory for a texture everything stays original: no new try with every draw.
+        if (no_detail) return false;
+        no_detail = true;
+        for (unsigned n = 0; n < Textures; ++n) {
+            if (file[n].empty() || detail[n]) continue;
+            if ((image[n].empty() && !Texture(file[n], image[n])) || !Detail(device, image[n], detail[n])) { image[n] = {}; return false; }
+            image[n] = {};  // up to 5.3 MB each in a 32-bit process
+        }
+        no_detail = false;
         DWORD bias, softer; std::memcpy(&bias, &settings.mip_bias, 4); std::memcpy(&softer, &settings.ground_bias, 4);
         const std::pair<D3DSAMPLERSTATETYPE, DWORD> states[]{{D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP}, {D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP}, {D3DSAMP_MINFILTER, settings.anisotropy > 1 ? D3DTEXF_ANISOTROPIC : D3DTEXF_LINEAR},
             {D3DSAMP_MAGFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MIPFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MAXANISOTROPY, settings.anisotropy}, {D3DSAMP_MIPMAPLODBIAS, bias}, {D3DSAMP_SRGBTEXTURE, FALSE}, {D3DSAMP_MAXMIPLEVEL, 0}};
@@ -220,7 +229,8 @@ public:
         std::vector<char> raw;
         if (!Load(materials, 1u << 20, raw) || !Table(raw) || !Texture(rock, image[0])) { Close(); return false; }
         ground = !grass.empty() && !soil.empty() && Texture(grass, image[1]) && Texture(soil, image[2]);
-        if (!ground) { image[1].clear(); image[2].clear(); }
+        if (!ground) image[1] = image[2] = {};
+        file[0] = rock; if (ground) { file[1] = grass; file[2] = soil; }
         made.resize(code.size()); tried.assign(code.size(), false);
         Set(wanted);
         return true;
@@ -259,11 +269,11 @@ public:
     void Release(IDirect3DDevice9* device) {
         shared_owner = nullptr;
         for (unsigned n = 0; n < Textures; ++n) { if (device && detail[n]) device->SetTexture(DetailSampler + n, nullptr); detail[n].Reset(); }
-        seen.clear(); unchanged.fill({}); saved.Reset(); current.Reset(); prepared = false;
+        seen.clear(); unchanged.fill({}); saved.Reset(); current.Reset(); prepared = no_detail = false;
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);
     }
-    void Close() { Release(nullptr); table.clear(); code.clear(); made.clear(); tried.clear(); for (auto& i : image) i.clear(); broken = ground = false; }
+    void Close() { Release(nullptr); table.clear(); code.clear(); made.clear(); tried.clear(); for (auto& i : image) i = {}; for (auto& f : file) f.clear(); broken = ground = false; }
 };
 
 struct Draw {
