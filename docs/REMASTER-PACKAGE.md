@@ -120,6 +120,7 @@ Graphics page, only with On12 selected and only if the package's payload carries
 | `on12-material` | - | 7 | 63 (with relief, fewer samples, own surfaces) |
 | `on12-water` | - | 5 (calm, with ocean, falls and lava) | 6 (strong, with ocean, falls and lava) |
 | `on12-foliage` | - | 3 (cheaper plants) | 2 (trees, plants, corn) |
+| `on12-cards` | - | 0 | 1 (far trees drawn from their models) |
 | `on12-roads` | - | 2 (light) | 1 (full) |
 | `on12-farground` | - | 1 (light) | 2 (full) |
 | `on12-effects` | - | 1 (light) | 2 (full) |

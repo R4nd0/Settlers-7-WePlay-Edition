@@ -130,8 +130,10 @@ REMASTER = {level: {
     'on12-effects.private.command': (effects, ('on12-effects-programs.private.bin',)),
     'on12-units.private.command': (units, ('on12-units-programs.private.bin',)),
     'on12-cloth.private.command': (cloth, ('on12-cloth-programs.private.bin',)),
-    'on12-geometry.private.command': (rock, ())}  # made in the game from its own meshes, no data file
-    for level, material, water, plants, roads, far, effects, units, cloth, rock in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15, 1), ('full', 63, 6, 2, 1, 2, 2, 2, 7, 2))}
+    'on12-geometry.private.command': (rock, ()),  # made in the game from its own meshes, no data file
+    'on12-cards.private.command': (cards, ())}    # far trees, the same way (docs/REMASTER-FOLIAGE.md, section 7)
+    for level, material, water, plants, roads, far, effects, units, cloth, rock, cards in (
+        ('subtle', 7, 5, 3, 2, 1, 1, 1, 15, 1, 0), ('full', 63, 6, 2, 1, 2, 2, 2, 7, 2, 1))}
 # Every pass but the fog over water (512). Full takes the coloured indirect light (1024)
 # in place of the ambient occlusion (1) and the bounce light (4), and the finer contact
 # shadows (2048) in place of the first ones (2), drifting cloud shadows (4096)
