@@ -21,7 +21,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')
 import materials
 
 SOURCE = ROOT / 'native/remaster_farground.hlsl'
-GROUP, SAMPLER, CONSTANTS, FOG = 1, 11, [*range(196, 200), 203], 22  # c22: fog colour of the map, set for the whole pass
+GROUP, SAMPLER, CONSTANTS, FOG = 1, 11, [186, 187, *range(196, 200), 203], 22  # c22: fog colour of the map, set for the whole pass
 SIZE = 512
 BASE = 'FarSurface(i.m_TexCoord.xy, i.m_ShadowCoord.w);'
 SLOPE = 'FarSurface(i.m_TexCoord0.xy, i.m_ShadowCoord.w);'
@@ -71,7 +71,7 @@ def build(archive, own=None, samples=None):
                     for code in form:
                         new = materials.inspect(compiler.listing(code))
                         if (not set(new['samplers']) <= {*old['samplers'], SAMPLER} or not set(new['constants']) <= {*old['constants'], *CONSTANTS, FOG}
-                                or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= SAMPLER or max(old['constants']) >= CONSTANTS[0]):
+                                or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= SAMPLER or max(old['constants']) >= min(CONSTANTS)):
                             raise ValueError(f'{name} needs more than the original offers.')
                         report.setdefault(name, dict(instructions=[old['instructions']], pairs=0))['instructions'].append(new['instructions'])
                     if form not in forms:

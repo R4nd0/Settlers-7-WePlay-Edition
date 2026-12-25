@@ -309,6 +309,14 @@ paving the game's own normal map, which the game drops beyond 32 m and the relie
   its edge. From afar the picture is the one without relief.
 - A way in the texture has a longest length. Buildings share one texture and small stones
   a small one; a longer way would show the neighbour's colours.
+- The slopes are read as coarse as the steps are long. Read finer, neighbouring pixels meet
+  different bumps between the same steps and near rock tears into a comb (campaign map 6 at
+  the waterfall). Fixture mode `streaks` guards it: near, from the side, texture drawn out.
+- No height climbs faster than 0.7 of the ray's fall, so the ray meets the surface once and
+  the shift moves smoothly over the picture. Before, near rock had several meetings, and
+  neighbouring pixels jumped between them. The price: parts no longer hide others with a hard edge.
+- Where the texture is drawn out over the surface it has no true heights: relief whole up to
+  2 : 1, gone at 4 : 1.
 - Cut-out textures (fences, holes in roofs) get the shadow only; their outline stays.
 - No relief without a view direction: the far cliff levels, mountains, models without a
   highlight. Grass has none either.
@@ -325,7 +333,8 @@ and toward the sun, slope gain of rock and stone. The loops read the step count 
 constant: bit 16 sets 6 and 5 instead of 16 and 12, with the same programs.
 
 **Measured.** Fixture, one full 1707x960 picture: rock 0.06 ms without, 0.29 with bit 16, 0.50
-full; roof 0.06, 0.16, 0.25. Game (one start, 1920x1080, FSR Quality, everything else on, 7 against 15):
+full; roof 0.06, 0.16, 0.25. Since the cure against torn near rock:
+rock 0.07, 0.37, 0.76; roof 0.06, 0.21, 0.35. The game figures that follow are from before it. Game (one start, 1920x1080, FSR Quality, everything else on, 7 against 15):
 graphics card +0.52 ms town, +0.50 ms water, +0.19 ms far. By pixel count about 0.9 ms at 1440p,
 not measured there. Flicker at rest: same. Game thread: same within a noise of 1 to 2 ms, so a
 small cost would not show; no draw or pass is added. `materials.bin` grows from 44 to 81 KB.

@@ -119,11 +119,28 @@ Observed in the game, one still view each unless noted:
 | Same with all remaster effects | 1.10 to 1.34 against off; without foliage 0.93 to 1.17, so the two only multiply |
 | Points at full white | at most 1.5 % of the leaves (town, all effects) |
 | Changeover to billboards, 100 to 170 m | near and distant within 0.05 of each other, same shift of hue; own models 1.21 to 1.22 against 1.18 to 1.20 |
-| The same tree as model and then as billboard (2026-12-25, LOD film, places of 6 m, linear light, billboard / leaves) | before: .96 at 150 m, .94 at 200 m, contrast .93 and .86; with the billboard 5 % brighter and its form 1.2 times: .99, .97, contrast .96 and .91. Unchanged trees: 1.00 |
+| The same tree as model and then as billboard (2026-12-25, places of 7 m, Lab, billboard - leaves, with the remaster) | see "Model and billboard" below |
 | Maps | autumn (Forest Realm), green (Whitewater Falls), Glacier Vale, Blazing Heat: red/green and blue/green of the trees move by 0.06 at most |
 | Flicker at rest (town, forest, far) | unchanged, alone and with all effects |
 | GPU | no difference above the noise of the bench (0.1 to 0.17 ms) |
 | Game thread | town 0.0, forest -0.5 to -0.7 (another thread +0.8 to +1.0), far +0.28 +- 0.06 ms; all threads +0.1 to +0.4 ms |
+
+**Model and billboard.** The leaf colour of both agrees (under 1 of 100 in Lab). The light does not: trees in full sun were 3 to 5 too dark as
+billboards on a green map, trees in shade right. The billboard now takes 45 % more of the baked sun, its form is .9 of the leaves' and its
+warm and cool sides .83, all of it times the strength, so strength 0 is the original.
+Mean difference billboard - leaves per kind of tree (kinds by leaf colour), Lab:
+
+| | before | after |
+|---|---|---|
+| save 69, autumn, 9 kinds | L -4.3 to 1.0, a -.1 to 1.7 | L -4.1 (9 trees of 803; the other kinds -.5 to 1.2), a -.2 to .5 |
+| campaign map 7, green | L -4.9 to .3, a -.9 to .5 | L -3.4 to .6 (three kinds of small trees in full sun beyond -2), a -.2 to .8 |
+| contrast within a tree, billboard / leaves | 1.09 and 1.06 | 1.13 and 1.08 |
+
+Autumn was filmed at a gain of .91, the final value is .92 (about .4 in L).
+
+The single tree still differs by about 3 to 4 in L (median; 9 to 12 for one in ten). That is not a matter of colour: the billboard's four baked
+directions hardly foretell which model stands in the light (correlation .4 over trees), and the shadows of neighbours on a crown (.5) are not in it. Turning
+the mix by the tree's own rotation was tried in all signs and eight offsets and does not help, nor does the mean of all four.
 
 The far view is a little above the 0.2 ms planned for this part. There are about 170
 tree draws in a forest image. The likely reason is that D3D9On12 looks up its state

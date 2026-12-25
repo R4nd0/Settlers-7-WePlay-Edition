@@ -100,9 +100,12 @@ float4 FoliageBillboard(PSBillboardIn i) : COLOR
     float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
     float front = dot(light, g_Misc), back = dot(light, g_Misc.zwxy);
     float facing = (front - back) / (front + back + .1f);
-    c.rgb = FoliageCrown(c.rgb, albedo, g_PSSunDiffuseColor.rgb, shadow, FoliageSideFar(facing), back, 0, g_FoliageTone.z * 1.2f, g_FoliageTone.w);
-    // The same trees as models are 5 % brighter and a little richer in contrast (measured, docs/REMASTER-FOLIAGE.md).
-    c.rgb *= 1 + .05f * saturate(g_FoliageTone.z);
+    // The same trees as models gain more from the sun and less from the sky, and their warm and cool sides differ
+    // a little less (fitted to pairs of model and card in an autumn and a green map, docs/REMASTER-FOLIAGE.md).
+    float own = saturate(g_FoliageTone.z);
+    c.rgb += albedo * g_PSSunDiffuseColor.rgb * (.45f * own * front * shadow);
+    c.rgb = FoliageCrown(c.rgb, albedo, g_PSSunDiffuseColor.rgb, shadow, FoliageSideFar(facing), back, 0, g_FoliageTone.z * .9f, g_FoliageTone.w * .83f);
+    c.rgb *= 1 - .08f * own;
 #ifdef FOLIAGE_LAB
     if (g_FoliageLab.x == 1) c.rgb = facing * .5f + .5f;
     if (g_FoliageLab.x == 2) c.rgb = shadow;
@@ -240,6 +243,17 @@ float3 PlantGroundLit(float2 origin, float ao, float shadow)
 #ifndef FOLIAGE_FIELD
 float PlantThick(float2 uv) { return g_PlantEye.w > 0 ? PlantDensity(g_DiffuseMap, 2048, uv) : .55f; }
 
+// Tint of the season for this colour of the map (docs/REMASTER-FARGROUND.md, "One colour near and far"). The map is painted
+// green where grass grows and red or grey where the soil is bare. The same lines stand in three files: near ground, far
+// ground and grass must agree at every place.
+float4 g_SeasonBare  : register(c186);   // added to bare ground; w 1: known, 0: the game's own way
+float4 g_SeasonGrass : register(c187);
+float3 SeasonTint(float3 map)
+{
+    float high = max(map.r, max(map.g, map.b)), low = min(map.r, min(map.g, map.b));
+    float grass = saturate((map.g - map.r) / max(high, .02f) * 2.5f + 1.125f) * smoothstep(.1f, .3f, (high - low) / max(high, .02f));
+    return lerp(g_SeasonBare.rgb, g_SeasonGrass.rgb, grass);
+}
 // Grass, low bushes and ferns in the colour of the ground. With the ground materials on, PLANT_GRASS is their program.
 float4 FoliagePlantGrass(PSGrassIn i, float4 place : TEXCOORD7) : COLOR
 {
@@ -250,7 +264,12 @@ float4 FoliagePlantGrass(PSGrassIn i, float4 place : TEXCOORD7) : COLOR
     float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
     // The light of the game, whatever its ground looks like: result by colour.
     float3 light = c.rgb / max(albedo, .04f);
+    // The game takes the grass away between 70 and 120 m, thin parts first: the dark middle of the tufts stayed to the last
+    // and a dark ring ran with the camera. The own shades end before, and what is left turns into the ground below it.
+    float away = i.m_ScreenProjectionCoord.w, plain = saturate((away - 3000) / 4500) * g_SeasonBare.w, gone = saturate((away - 6000) / 4000) * g_SeasonBare.w;
+    float3 lit = c.rgb;
     c.rgb = PlantShade(c.rgb, albedo, c.a, PlantThick(i.m_TexCoord.xy), ground * light, 1, g_PSSunDiffuseColor.rgb * shadow, p);
+    c.rgb = lerp(lerp(c.rgb, lit, plain), saturate(ground + SeasonTint(ground)) * light, gone);
 #ifdef FOLIAGE_LAB
     if (g_FoliageLab.x == 1) c.rgb = p.height / 100;
     if (g_FoliageLab.x == 2) c.rgb = float3(0, 0, 1);

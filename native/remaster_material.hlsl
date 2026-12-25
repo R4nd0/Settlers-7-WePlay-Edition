@@ -97,6 +97,10 @@ RemasterFrame RemasterFrameOf(float3 normal, float3 view, float3 px, float3 py, 
     float pixel = sqrt(min(f.gram.x, f.gram.z));
     f.range = min(range, reach * pixel / max(sqrt(length(ddx(uv)) * length(ddy(uv))), 1e-7f));
     f.fade = saturate(1.6f - 1.6f * pixel / max(f.range, 1e-3f)) * saturate(dot(f.n, f.v) * 2.8f - .6f);
+    // A picture drawn out over the surface has no true heights: whole up to 2 : 1, gone at 4 : 1.
+    float2 tx = ddx(uv), ty = ddy(uv);
+    float3 along = px * ty.y - py * tx.y, across = py * tx.x - px * ty.x;
+    f.fade *= 1 - smoothstep(1.25f, 2.1f, (dot(along, along) + dot(across, across)) / max(2 * length(cross(along, across)), 1e-12f));
     return f;
 }
 
@@ -143,11 +147,16 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
         float3 way = (f.v - f.n * dot(f.n, f.v)) * (f.range / max(dot(f.n, f.v), .35f));
         float2 pixels = RemasterWay(f, way), along = tx * pixels.x + ty * pixels.y, rise = float2(dot(t, way), dot(b, way)) * (part * f.gain);
         // Heights count from their mean on this line, so the surface as a whole stays in its place.
-        float height = 0, mean = 0;
+        // They are read as coarse as the steps are long. Finer, neighbouring pixels meet other bumps between
+        // the same steps, stop at places that have nothing to do with each other and tear the rock into a comb.
+        float height = 0, mean = 0, wide = max(step, length(along) * part);
+        // No height climbs faster than the ray falls. So the ray meets the surface once, and that place moves
+        // smoothly from pixel to pixel; a second meeting is where near rock tore and looked molten.
+        float most = .7f * f.range * part;
         [loop] for (k = 0; k < 32; ++k)
         {
             if (k >= g_RemasterSteps.x) break;
-            height += dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), step, own), rise);
+            height += clamp(dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), wide, own), rise), -most, most);
             mean += height / g_RemasterSteps.x;
         }
         // The first height above the ray is the one seen.
@@ -156,7 +165,7 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
         [loop] for (k = 0; k < 32; ++k)
         {
             if (k >= g_RemasterSteps.x) break;
-            height += dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), step, own), rise);
+            height += clamp(dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), wide, own), rise), -most, most);
             float ray = 1 - (k + 1) * part, over = height - f.range * ray;
             if (over >= 0) { place = ray + part * saturate(over / max(over - last, 1e-4f)); break; }
             last = over;
@@ -180,7 +189,7 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
                 if (k >= g_RemasterSteps.y) break;
                 float now = (k + 1) / g_RemasterSteps.y;
                 now *= now;
-                height -= dot(RemasterRough(from, uv + go * ((now + before) / 2), step, own), climb) * (now - before);
+                height -= dot(RemasterRough(from, uv + go * ((now + before) / 2), max(step, length(go) * (now - before)), own), climb) * (now - before);
                 cover = max(cover, (height - 1.5f * f.range * now) / (f.range * (.2f + .6f * now)));
                 before = now;
             }
@@ -667,9 +676,25 @@ float2 RemasterEarthRelief(float2 tile, float2 dx, float2 dy, float3 view, float
     return way * found;
 }
 
+// Tint of the season for this colour of the map (docs/REMASTER-FARGROUND.md, "One colour near and far"). The map is painted
+// green where grass grows and red or grey where the soil is bare. The same lines stand in three files: near ground, far
+// ground and grass must agree at every place.
+float4 g_SeasonBare  : register(c186);   // added to bare ground; w 1: known, 0: the game's own way
+float4 g_SeasonGrass : register(c187);
+float3 SeasonTint(float3 map)
+{
+    float high = max(map.r, max(map.g, map.b)), low = min(map.r, min(map.g, map.b));
+    float grass = saturate((map.g - map.r) / max(high, .02f) * 2.5f + 1.125f) * smoothstep(.1f, .3f, (high - low) / max(high, .02f));
+    return lerp(g_SeasonBare.rgb, g_SeasonGrass.rgb, grass);
+}
+// 0 up to 40 m, 1 from 150 m, where the layers begin to end: until then everything that the base ground does not have is
+// gone but the fine detail, namely the mean of the detail picture and the highlight.
+static float s_Away = 0;
+
 // detail: 8 repeats per tile. colour: place in the ground colour map.
 void RemasterGround(inout float4 coord, float2 colour, float2 place, float3 view)
 {
+    s_Away = saturate((length(view) - 4000) / 11000) * g_SeasonBare.w;
     float2 tile = coord.zw / 8, dx = ddx(tile), dy = ddy(tile), cx = ddx(colour);
     float scale = length(cx) / max(length(dx), 1e-9f) / 32;    // colour map per metre
     float level = .5f * log2(max(dot(dx, dx), dot(dy, dy)) * 4096 * 4096 + 1e-9f);
@@ -695,9 +720,12 @@ void RemasterGround(inout float4 coord, float2 colour, float2 place, float3 view
 
 float4 RemasterBase(float2 uv, float3 modifier)
 {
-    float4 c = GetBaseColor(uv + s_Shift, modifier);
-    return float4(RemasterTone(c.rgb), c.a);
+    float4 c = GetBaseColor(uv + s_Shift, g_SeasonBare.w > 0 ? .5f : modifier);
+    c.rgb += SeasonTint(c.rgb) * g_SeasonBare.w;
+    float3 mean = tex2Dlod(g_DetailDiffuseMap, float4(.5f, .5f, 0, 12)).rgb - .5f;
+    return float4(RemasterTone(c.rgb) - mean * (PSConstant1.y * s_Gain * s_Away), c.a);
 }
+float3 RemasterTerrainSpecular(float i, float e, float3 l, float3 v, float3 n, float m) { return GetTerrainSpecularLight(i, e, l, v, n, m) * (1 - s_Away); }
 // Between two materials the higher parts win; 0 and 1 stay. High parts gain more than low
 // parts lose: thinner layers everywhere would uncover the bare colour map below.
 // The game's opacity goes above 1, and its own parallax scales with it.
@@ -710,6 +738,7 @@ float RemasterAlpha(float2 uv)
 #define g_HighPassFactor (PSConstant1.y * s_Gain)
 #define GetBaseColor RemasterBase
 #define GetAlpha RemasterAlpha
+#define GetTerrainSpecularLight RemasterTerrainSpecular
 #define GetTerrainDiffuseLight RemasterTerrainDiffuse
 #endif
 #define GetAmbientLight RemasterAmbient
