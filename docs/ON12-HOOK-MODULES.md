@@ -19,6 +19,7 @@ with clear ownership, not an interface.
 | `features` | the list of features | includes `materials` and `remaster` |
 | `materials` | material table and switch | `MaterialFeature` |
 | `remaster` | wanted worker passes | `RemasterFeature` |
+| `geometry`, `geometry_mesh` | denser rock meshes, their switch, the pool thread work that makes them | `GeometryFeature`, `GeometryDraw` |
 | `device` | state block functions | every replaced scene function, `SceneBeforeDraw`, `DrawHooks` |
 | `report` | nothing | `Live` |
 | `lifecycle` | nothing | `HookPresent`, `HookReset`, `Stop` |

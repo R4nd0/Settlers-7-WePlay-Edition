@@ -128,8 +128,9 @@ REMASTER = {level: {
     'on12-farground.private.command': (far, ('on12-farground-programs.private.bin', 'on12-farground-land.private.bin')),
     'on12-effects.private.command': (effects, ('on12-effects-programs.private.bin',)),
     'on12-units.private.command': (units, ('on12-units-programs.private.bin',)),
-    'on12-cloth.private.command': (cloth, ('on12-cloth-programs.private.bin',))}
-    for level, material, water, plants, roads, far, effects, units, cloth in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15), ('full', 31, 6, 2, 1, 2, 2, 2, 7))}
+    'on12-cloth.private.command': (cloth, ('on12-cloth-programs.private.bin',)),
+    'on12-geometry.private.command': (rock, ())}  # made in the game from its own meshes, no data file
+    for level, material, water, plants, roads, far, effects, units, cloth, rock in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15, 1), ('full', 31, 6, 2, 1, 2, 2, 2, 7, 2))}
 # Every pass but the fog over water (512). Full takes the coloured indirect light (1024)
 # in place of the ambient occlusion (1) and the bounce light (4), and the finer contact
 # shadows (2048) in place of the first ones (2).

@@ -126,7 +126,8 @@ Graphics page, only with On12 selected and only if the package's payload carries
 | `on12-units` | - | 1 (light) | 2 (full) |
 | `on12-cloth` | - | 15 (light) | 7 (full) |
 | `on12-ui` | - | 1 | 1 |
-| `on12-remaster`: passes | - | 511 | 511 |
+| `on12-geometry` | - | 1 (rock meshes, fewer triangles) | 2 (rock meshes, all) |
+| `on12-remaster`: passes | - | 511 | 3576 (with indirect light and finer contact shadows) |
 | `on12-remaster`: look | - | 1 (subtle) | 0 (default) |
 | `on12-camera-motion` | 2519 | 6615 while frame generation runs, else 2519 | same |
 
@@ -160,12 +161,13 @@ Graphics page, only with On12 selected and only if the package's payload carries
   `on12_remaster_incomplete`, and `last-start.json` in the support package names part and reason.
 
 One start each through `Desktop.on12_renderer` (History test copy, 1920x1080 window, frame generation on,
-2026-12-24). Values of the host's live report:
+2026-12-24, before the indirect light, the finer contact shadows and the rock meshes: Full then
+had passes 511). Values of the host's live report:
 
 | | Off | Subtle | Full |
 |---|---:|---:|---:|
 | material / water / foliage draws | 0 / 0 / 0 | 337,913 / 63,096 / 24,322 | 338,858 / 63,380 / 24,399 |
-| water, passes, look | 0, 0, 0 | 1, 511, 1 | 2, 3576, 0 |
+| water, passes, look | 0, 0, 0 | 1, 511, 1 | 2, 511, 0 |
 | camera motion mode | 2519 | 6615 | 6615 |
 | moving machine draws | 0 | 1,065 | 1,040 |
 | failures | 0 | 0 | 0 |

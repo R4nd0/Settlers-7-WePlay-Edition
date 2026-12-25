@@ -262,8 +262,8 @@ class RemasterTests(unittest.TestCase):
 
     def test_levels(self):
         rest = {'ui': (16, 1, 1, 1)}
-        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 6), 'foliage': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'effects': (16, 1, 1, 2), 'units': (16, 1, 1, 2), 'cloth': (16, 1, 1, 7), 'material': (16, 1, 1, 31), 'remaster': (24, 1, 1, 3576, 0, 0)})
-        self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 5), 'foliage': (16, 1, 1, 3), 'roads': (16, 1, 1, 2), 'farground': (16, 1, 1, 1), 'effects': (16, 1, 1, 1), 'units': (16, 1, 1, 1), 'cloth': (16, 1, 1, 15), 'material': (16, 1, 1, 7), 'remaster': (24, 1, 1, 511, 0, 1)})
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 6), 'foliage': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'effects': (16, 1, 1, 2), 'units': (16, 1, 1, 2), 'cloth': (16, 1, 1, 7), 'geometry': (16, 1, 1, 2), 'material': (16, 1, 1, 31), 'remaster': (24, 1, 1, 3576, 0, 0)})
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 5), 'foliage': (16, 1, 1, 3), 'roads': (16, 1, 1, 2), 'farground': (16, 1, 1, 1), 'effects': (16, 1, 1, 1), 'units': (16, 1, 1, 1), 'cloth': (16, 1, 1, 15), 'geometry': (16, 1, 1, 1), 'material': (16, 1, 1, 7), 'remaster': (24, 1, 1, 511, 0, 1)})
         self.assertEqual(self.switches({**self.OLD, 'ultrawide': True}), {'ui': (16, 1, 1, 1)})
         self.assertEqual(self.notes, [])
 
