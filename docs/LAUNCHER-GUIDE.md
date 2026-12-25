@@ -74,20 +74,20 @@ nötigenfalls Daten weiterleiten. Du brauchst keinen eigenen Server.
 ## Grafikmodus
 
 Unter **Einstellungen → Grafik → Grafikmodus** stehen für alle Windows-Ausgaben
-DXVK 3.1.1 (Standard), DXVK-Async 1.10.3 (Vulkan 1.1), DXVK-GPLAsync 2.6.2-1
-(Vulkan 1.3), natives D3D9 (Windows) und **On12 (experimentell)** zur Wahl.
+**D3D12 Remaster (empfohlen)**, DXVK 3.1.1 (Standard), DXVK-Async 1.10.3 (Vulkan 1.1), DXVK-GPLAsync 2.6.2-1
+(Vulkan 1.3) und natives D3D9 (Windows) zur Wahl. Bis du etwas anderes wählst, läuft DXVK 3.1.1.
 **Einstellungen speichern** übernimmt die Auswahl für den nächsten Spielstart. Die
 optionale Grafikprüfung unter Hilfe prüft den Standardmodus. Die Modi für ältere
 PCs wählen die Grafikkarte automatisch.
 
-**On12** lässt das Spiel über Direct3D 12 laufen und nutzt AMD FSR, auf Wunsch mit
-Frame Generation. Dieser Modus braucht eine feste Auflösung. Vor jedem Start prüft der Launcher,
+**D3D12 Remaster** zeigt das Spiel mit Direct3D 12, neuen Oberflächen, neuem Licht und AMD FSR,
+auf Wunsch mit Frame Generation. Dieser Modus braucht eine feste Auflösung. Vor jedem Start prüft der Launcher,
 ob er auf deinem PC läuft, und nimmt sonst den Standardmodus. Getestet ist er bisher nur
 auf einer AMD Radeon RX 9070 XT.
 
-Künftige Versionen auf dem Kanal Development bekommen dort zusätzlich die Einstellung
-**Remaster** (Aus, Dezent, Voll) und die Wahl der FSR-Version. Noch enthält sie kein
-veröffentlichtes Paket. Alle Einstellungen, Voraussetzungen und Antworten bei Problemen:
+Wählst du diesen Modus zum ersten Mal, steht **Remaster** auf „Voll“; „Dezent“ und „Aus“ sind
+möglich. Eine früher gespeicherte Wahl bleibt. Das Remaster gehört zum Kanal Development;
+ältere Versionen haben es noch nicht. Alle Einstellungen, Voraussetzungen und Antworten bei Problemen:
 [Anleitung zum Remaster](REMASTER-GUIDE.md).
 
 ## Bildqualität

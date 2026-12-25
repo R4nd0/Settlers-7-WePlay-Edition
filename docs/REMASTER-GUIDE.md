@@ -2,8 +2,8 @@
 
 *Stand: 26. Dezember 2026 · [English version below](#english)*
 
-> **Experimentell.** Das Remaster gehört zum Kanal **Development**. Siehst du die Einstellung „Remaster“ im Launcher nicht,
-> hat deine Version sie noch nicht.
+> Das Remaster gehört zum Kanal **Development**. Siehst du die Einstellung „Remaster“ im Launcher nicht,
+> hat deine Version sie noch nicht. Getestet ist es bisher nur auf **einem PC mit einer AMD Radeon RX 9070 XT**.
 
 <!-- PIC town -->
 
@@ -66,13 +66,13 @@ und Wälder verlieren ihre Schatten nicht mehr auf einen Schlag. Das kostet etwa
 ## So schaltest du es ein
 
 1. Öffne im WePlay-Launcher **Einstellungen → Grafik**.
-2. Wähle unter **Grafikmodus** den Eintrag **Experimentell · On12: D3D12, FSR, Frame Generation**.
+2. Wähle unter **Grafikmodus** den Eintrag **D3D12 Remaster (empfohlen)**.
 3. Wähle Bildschirm, Fenstermodus und eine **feste Auflösung**. „Bisherige Anzeigeeinstellungen des Spiels verwenden“ geht hier nicht.
-4. Stelle **Remaster** auf **Dezent** oder **Voll**.
+4. Prüfe die Einstellung **Remaster**. Wählst du den Modus zum ersten Mal, steht sie schon auf **Voll**. Hast du ihn früher schon gespeichert, bleibt deine alte Wahl, auch „Aus“.
 5. Klicke auf **Einstellungen speichern** und starte das Spiel.
 
 WePlay setzt beim Speichern „Beleuchtung“ auf „Hoch“ und ersetzt die Kantenglättung des Spiels durch FSR. Vor jedem Start prüft der
-Launcher, ob On12 auf deinem PC läuft. Wenn nicht, startet das Spiel im Standard-Grafikmodus, und deine Auswahl bleibt gespeichert.
+Launcher, ob D3D12 Remaster auf deinem PC läuft. Wenn nicht, startet das Spiel im Standard-Grafikmodus, und deine Auswahl bleibt gespeichert.
 
 ## Alle Einstellungen
 
@@ -80,9 +80,9 @@ Launcher, ob On12 auf deinem PC läuft. Wenn nicht, startet das Spiel im Standar
 
 | Stufe | Was sie macht | Wann |
 |---|---|---|
-| **Aus (Originalbild)** | Das Spiel sieht aus wie bisher. Voreinstellung. | Du willst nur FSR, oder dein PC ist am Limit. |
+| **Aus (Originalbild)** | Die Originalgrafik, mit FSR. | Du willst nur FSR, oder dein PC ist am Limit. |
 | **Dezent** | Neue Oberflächen, ruhiges Wasser, Licht nahe am Original, keine Wolkenschatten. | Du magst den Look des Originals. |
-| **Voll** | Alles, mit kräftigerem Wasser, reicherem Licht, Wolkenschatten und weichen Übergängen beim Zoomen. | Du willst das ganze Remaster und hast eine schnelle Grafikkarte. |
+| **Voll** | Voreinstellung, wenn du den Modus zum ersten Mal wählst. Alles, mit kräftigerem Wasser, reicherem Licht, Wolkenschatten und weichen Übergängen beim Zoomen. | Du willst das ganze Remaster und hast eine schnelle Grafikkarte. |
 
 „Dezent“ rechnet an einigen Stellen weniger. Wie viel schneller es ist, wurde nicht gemessen.
 
@@ -137,7 +137,7 @@ Auch sie kosten Leistung.
 
 | Einstellung | Bedarf | Woher das kommt |
 |---|---|---|
-| On12 | Windows 10 (ab Build 19045) oder Windows 11, 64 Bit, Grafikkarte mit DirectX 12 | Voraussetzung |
+| D3D12 Remaster | Windows 10 (ab Build 19045) oder Windows 11, 64 Bit, Grafikkarte mit DirectX 12 | Voraussetzung |
 | FSR 3.1 und 2.3 | aktueller Treiber mit Shader Model 6.2 | aus den Programmen gelesen, auf so einer Karte **nicht getestet** |
 | FSR 4.1 | AMD-Karte, deren Treiber es anbietet | getestet auf der RX 9070 XT |
 | Remaster „Voll“ in 1920 × 1080, FSR „Qualität“ | hielt 60 Bilder pro Sekunde; die Grafikkarte brauchte etwa 1 ms mehr pro Bild | gemessen mit einem früheren Stand |
@@ -176,7 +176,7 @@ Wie du online oder im Heimnetz spielst, steht in der [Launcher-Anleitung](LAUNCH
 
 ## Probleme und Antworten
 
-**Das Spiel startet ohne Remaster.** On12 war für diesen Start nicht verfügbar; der Launcher sagt es dir. Aktualisiere den
+**Das Spiel startet ohne Remaster.** D3D12 Remaster war für diesen Start nicht verfügbar; der Launcher sagt es dir. Aktualisiere den
 Grafiktreiber und versuche es noch einmal.
 
 **„Ein Teil des Remasters ließ sich nicht vorbereiten.“** Du kannst spielen; dieser Teil sieht aus wie im Original. Starte später noch einmal.
@@ -197,10 +197,10 @@ und das Licht liegt näher am Original. Manche Karten spielen nachts oder im Neb
 
 **Ein Gebäude ist heller als die anderen.** Das Spiel hellt das Gebäude unter dem Mauszeiger auf. Das ist so gewollt.
 
-**In der Pause fehlen nach einer Kamerabewegung Häuser oder Mauern.** Das kommt auch ohne Remaster vor, mit On12 aber häufiger. Läuft das Spiel weiter, sind sie wieder da.
+**In der Pause fehlen nach einer Kamerabewegung Häuser oder Mauern.** Das kommt auch im Standard-Grafikmodus vor, mit D3D12 Remaster aber häufiger. Läuft das Spiel weiter, sind sie wieder da.
 Warum das passiert, ist nicht bekannt.
 
-**Ich will zurück zum Original.** Stelle Remaster auf „Aus“. Soll alles sein wie vorher, wähle den Grafikmodus „Standard (empfohlen)“. Speichere und starte neu.
+**Ich will zurück zum Original.** Stelle Remaster auf „Aus“. Soll alles sein wie vorher, wähle den Grafikmodus „Standard · DXVK 3.1.1“. Speichere und starte neu.
 
 **Nach dem Wechsel auf eine ältere WePlay-Version sind meine Grafikeinstellungen weg.** Ältere Versionen kennen das Remaster nicht und setzen die Auswahl zurück.
 Wähle Bildschirm und Auflösung neu.
@@ -218,7 +218,7 @@ Verschickt wird sie nur von dir selbst.
 - Im laufenden Spiel noch nicht angesehen, nur im Testprogramm: Blitze, Lava und Brunnen an Modellen.
 - Ultrawide: im Spiel geprüft mit 2560 × 1080 und 2560 × 720, im Testprogramm mit 3440 × 1440 und 3840 × 1080. Videos sind nicht geprüft.
 - Kein HDR, kein NVIDIA DLSS, kein Intel XeSS.
-- Der Test-PC ist einmal mit einem Fehler im Grafiktreiber abgestürzt. Ob On12 der Auslöser war, ist nicht bekannt.
+- Der Test-PC ist einmal mit einem Fehler im Grafiktreiber abgestürzt. Ob D3D12 Remaster der Auslöser war, ist nicht bekannt.
 
 ## Deine Daten
 
@@ -226,14 +226,14 @@ Verschickt wird sie nur von dir selbst.
 - Deine Spieldateien werden dafür nur gelesen, nicht verändert.
 - Die erzeugten Daten bleiben in deiner WePlay-Spielkopie. Das Remaster lädt nichts hoch.
 
-Wie es technisch funktioniert, steht in der [Entwickler-Dokumentation](REMASTER.md) (englisch).
+Technisch übersetzt eine WePlay-Version von Microsofts D3D9On12 das Spiel nach Direct3D 12. Mehr dazu steht in der [Entwickler-Dokumentation](REMASTER.md) (englisch).
 
 ## English
 
 *State: 26 December 2026*
 
-> **Experimental.** The remaster belongs to the **Development** channel. If the launcher shows no "Remaster" setting,
-> your version does not have it yet.
+> The remaster belongs to the **Development** channel. If the launcher shows no "Remaster" setting,
+> your version does not have it yet. So far it was tested only on **one PC with an AMD Radeon RX 9070 XT**.
 
 <!-- PIC town -->
 
@@ -296,13 +296,13 @@ and forests no longer lose their shadows all at once. This costs some performanc
 ### How to switch it on
 
 1. In the WePlay launcher, open **Settings → Graphics**.
-2. Under **Graphics mode**, choose **Experimental · On12: D3D12, FSR, frame generation**.
+2. Under **Graphics mode**, choose **D3D12 Remaster (recommended)**.
 3. Choose a display, a window mode and a **fixed resolution**. "Use current game display settings" does not work here.
-4. Set **Remaster** to **Subtle** or **Full**.
+4. Check the **Remaster** setting. If you choose this mode for the first time, it is already set to **Full**. If you saved it before, your old choice stays, "Off" included.
 5. Click **Save settings** and start the game.
 
 When you save, WePlay sets "Lighting" to "High" and replaces the game's anti-aliasing with FSR. Before every start the launcher checks
-whether On12 runs on your PC. If not, the game starts in the standard graphics mode and your choice stays saved.
+whether D3D12 Remaster runs on your PC. If not, the game starts in the standard graphics mode and your choice stays saved.
 
 ### All settings
 
@@ -310,9 +310,9 @@ whether On12 runs on your PC. If not, the game starts in the standard graphics m
 
 | Level | What it does | When |
 |---|---|---|
-| **Off (original look)** | The game looks as before. The default. | You only want FSR, or your PC is at its limit. |
+| **Off (original look)** | The original graphics, with FSR. | You only want FSR, or your PC is at its limit. |
 | **Subtle** | New surfaces, calm water, light close to the original, no cloud shadows. | You like the original look. |
-| **Full** | Everything, with stronger water, richer light, cloud shadows and soft changes when you zoom. | You want the whole remaster and have a fast graphics card. |
+| **Full** | The default when you choose this mode for the first time. Everything, with stronger water, richer light, cloud shadows and soft changes when you zoom. | You want the whole remaster and have a fast graphics card. |
 
 "Subtle" calculates less in some places. How much faster it is was not measured.
 
@@ -367,7 +367,7 @@ They cost performance too.
 
 | Setting | Needs | Where this comes from |
 |---|---|---|
-| On12 | Windows 10 (build 19045 or later) or Windows 11, 64 bit, a DirectX 12 graphics card | requirement |
+| D3D12 Remaster | Windows 10 (build 19045 or later) or Windows 11, 64 bit, a DirectX 12 graphics card | requirement |
 | FSR 3.1 and 2.3 | a current driver with shader model 6.2 | read from the programs, **not tested** on such a card |
 | FSR 4.1 | an AMD card whose driver offers it | tested on the RX 9070 XT |
 | Remaster "Full" at 1920 × 1080, FSR "Quality" | held 60 frames per second; the graphics card needed about 1 ms more per frame | measured with an earlier build |
@@ -406,7 +406,7 @@ How to play online or on your home network: [README](../README.md#play), [LAN gu
 
 ### Problems and answers
 
-**The game starts without the remaster.** On12 was not available for this start; the launcher tells you so. Update the graphics
+**The game starts without the remaster.** D3D12 Remaster was not available for this start; the launcher tells you so. Update the graphics
 driver and try again.
 
 **"Part of the Remaster could not be prepared."** You can play; that part looks as in the original. Start again later.
@@ -427,10 +427,10 @@ and the light is closer to the original. Some maps play at night or in fog. If n
 
 **One building is brighter than the others.** The game brightens the building under the mouse pointer. This is intended.
 
-**Houses or walls are missing after I move the camera while the game is paused.** This also happens without the remaster, but more often with On12. When the game runs
+**Houses or walls are missing after I move the camera while the game is paused.** This also happens in the standard graphics mode, but more often with D3D12 Remaster. When the game runs
 again, they are back. Why it happens is not known.
 
-**I want the original back.** Set Remaster to "Off". If everything should be as before, choose the graphics mode "Standard (recommended)". Save and start again.
+**I want the original back.** Set Remaster to "Off". If everything should be as before, choose the graphics mode "Standard · DXVK 3.1.1". Save and start again.
 
 **After switching to an older WePlay version my graphics settings are gone.** Older versions do not know the remaster and reset the choice.
 Choose display and resolution again.
@@ -448,7 +448,7 @@ Only you send it.
 - Not looked at in the running game yet, only in the test program: lightning, lava and fountains on models.
 - Ultrawide: checked in the game at 2560 × 1080 and 2560 × 720, in the test program at 3440 × 1440 and 3840 × 1080. Videos were not checked.
 - No HDR, no NVIDIA DLSS, no Intel XeSS.
-- The test PC crashed once with an error in the graphics driver. Whether On12 was the trigger is not known.
+- The test PC crashed once with an error in the graphics driver. Whether D3D12 Remaster was the trigger is not known.
 
 ### Your data
 
@@ -456,4 +456,4 @@ Only you send it.
 - Your game files are only read for this, not changed.
 - The data stay in your WePlay game copy. The remaster uploads nothing.
 
-How it works: [developer documentation](REMASTER.md).
+Technically, a WePlay build of Microsoft's D3D9On12 translates the game to Direct3D 12. How it works: [developer documentation](REMASTER.md).

@@ -15,7 +15,7 @@ buildings, people, water, sky, fire and smoke. What still is the game's own:
    normal map, the farthest third cliff form, the small sky picture.
 
 "Has a replacement" says that a program of ours exists for the draw, not how good it looks.
-The Remaster is off by default and no released package contains it yet.
+The Remaster is part of the graphics mode "D3D12 Remaster"; no released package contains it yet.
 
 ## 1. Make the numbers and the picture again
 

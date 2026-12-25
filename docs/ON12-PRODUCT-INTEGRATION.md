@@ -3,8 +3,10 @@
 > **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Condensed from the plan and log of 2026-12-05; the full text is in
 > the history of git.
 
-On12 (D3D9On12, FSR, frame generation) can be chosen in the launcher as **experimental** in Gold, Ubisoft History and Steam History.
-DXVK stays the default and is the fallback of every start. The remaster on top of it is in no released package yet.
+On12 (D3D9On12, FSR, frame generation) can be chosen in the launcher in Gold, Ubisoft History and Steam History.
+DXVK stays the mode of a new installation and the fallback of every start. The remaster on top of it is in no released package yet.
+
+Since 2026-12-26 players see the name **"D3D12 Remaster (recommended)"**; On12 stays the technical name.
 
 ## License decision
 
@@ -46,6 +48,9 @@ for publication: app-local patched D3D9On12 under MIT with its notice, opt-in
 On12 (experimental) only, compatibility probe with DXVK fallback before every
 start, Windows untouched, no `dxbcSigner.dll` and no DLSS. No separate legal
 review was done.
+
+**Changed since (2026-12-26).** The owner renamed the mode and dropped the word "experimental", which the approval above names. Unchanged: the player has
+to choose the mode, the probe and the fallback run before every start, Windows is not touched, and the launcher text still names the WePlay build of D3D9On12.
 
 **dxbcSigner.dll is replaced.** D3D9On12 must sign the DXBC shaders it
 generates: D3D12 accepts DXBC only with a valid container checksum. It uses an

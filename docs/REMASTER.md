@@ -1,12 +1,15 @@
 # The Settlers 7 remaster: start here (developers)
 
-State 2026-12-26, source `c587caf0` (branch `claude/remaster`). For players: [REMASTER-GUIDE.md](REMASTER-GUIDE.md)
+State 2026-12-26, source `1fa9e7f7` (branch `claude/remaster`). For players: [REMASTER-GUIDE.md](REMASTER-GUIDE.md)
 (German and English). This page says what exists, how the parts fit and where the detail is written. When a detail document
 contradicts this page, look at its status line, then at the source.
 
 **In short.** The game's own Direct3D 9 picture runs on Direct3D 12 and gets new surfaces, water, plants, light
 and an upscaler while the game runs. Nothing of the simulation is touched. It works in the test copies of Ubisoft
 History, Steam History and Gold. **No released package contains it.** It is planned for the Development channel.
+
+**Names.** Players see the graphics mode "D3D12 Remaster" (since 2026-12-26, before that "On12 (experimental)"). The developer documents keep **On12** as its technical name.
+Who chooses it for the first time gets level Full; a saved choice without a level stays Off.
 
 Words used in all documents: **game** or *observed* = seen in the running game; **fixture** = a stand-alone test program;
 **inferred** = neither.
@@ -18,7 +21,7 @@ Words used in all documents: **game** or *observed* = seen in the running game; 
 - Everything a player sees is remastered or original for a stated reason: [coverage](REMASTER-COVERAGE.md), 153 of 222 visible programs replaced.
 - Nothing pops, no front runs ahead of the camera: [LOD](REMASTER-LOD.md).
 - A player with the remaster and one without it can share a match.
-- Off by default, and off means the bytes of before.
+- The player chooses it. DXVK runs until then; level Off means the bytes of before.
 
 ## 2. From the game to the screen
 
@@ -187,7 +190,7 @@ At +400 % detail distance the smooth changes cost +0.3 to +1.9 ms on the main th
 - One system crash (bugcheck 0x133, AMD's driver) in a laboratory run on 2026-12-25; the trigger is not proven.
 - An older launcher resets the graphics choice when it finds remaster settings ([package](REMASTER-PACKAGE.md), section 7).
 
-**Before On12 stops being called experimental:** even pacing on real displays of 60, 120 and 144 Hz; ten minutes without an unplanned stop of frame generation; 50 starts and
+**Still to prove for On12** (written as the gate for dropping the word "experimental"; the owner dropped it on 2026-12-26 with these open): even pacing on real displays of 60, 120 and 144 Hz; ten minutes without an unplanned stop of frame generation; 50 starts and
 50 changes of world per edition and two hours without a crash; one NVIDIA and one further AMD card; no open crash; the owner accepts a comparison with DXVK.
 
 ## 11. Short history
