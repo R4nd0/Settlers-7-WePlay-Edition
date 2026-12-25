@@ -20,7 +20,7 @@ class FarGroundTests(unittest.TestCase):
     def test_registers_match_the_class_and_stay_free_of_other_owners(self):
         used = sorted(int(n) for n in re.findall(r'register\(c(\d+)\)', OWN))
         first, count = (int(re.search(rf'\b{name} = (\d+)', CLASS)[1]) for name in ('FirstConstant', 'Constants'))
-        self.assertEqual(used, list(range(first, first + count)))
+        self.assertEqual(used, [*range(first, first + count), int(re.search(r'MapConstant = (\d+)', CLASS)[1])])
         self.assertEqual(used, list(farground.CONSTANTS))
         self.assertEqual(re.findall(r'register\(s(\d+)\)', OWN), [str(farground.SAMPLER)])
         self.assertIn(f'LandSampler = {farground.SAMPLER};', CLASS)
@@ -62,18 +62,18 @@ class FarGroundTests(unittest.TestCase):
         """FarInside as the source has it: one filter width inside at the edge, unchanged further in, never backwards."""
         import numpy as np
         body = re.search(r'float2 FarInside.*?\n\}', OWN, re.S)[0]
-        self.assertIn('move = max(0, far - .5f + wide + .75f * (.5f - far));', body)
-        for wide in (.5 / 1024, .004, .02):
-            place = np.linspace(0, 1, 100001)
-            far = np.abs(place - .5)
-            moved = place + np.where(place < .5, 1, -1) * np.maximum(0, far - .5 + wide + .75 * (.5 - far))
+        self.assertIn('far = abs(place - half_), move = max(0, far - half_ + wide + .75f * (half_ - far));', body)
+        for share, wide in ((s, w) for s in (.5, .875, 1) for w in (.5 / 1024, .004, .02)):
+            place, half = np.linspace(0, share, 100001), share / 2
+            far = np.abs(place - half)
+            moved = place + np.where(place < half, 1, -1) * np.maximum(0, far - half + wide + .75 * (half - far))
             self.assertAlmostEqual(moved[0], wide)
-            self.assertAlmostEqual(moved[-1], 1 - wide)
+            self.assertAlmostEqual(moved[-1], share - wide)
             self.assertGreater(np.diff(moved).min(), 0)
-            inner = far < .5 - 4 * wide - 1e-9
+            inner = far < half - 4 * wide - 1e-9
             self.assertLess(np.abs(moved - place)[inner].max(), 1e-12)
-        for name, moved in (('PSMainBase', False), ('PS_MainZero', True), ('PSBorderMain', True)):  # a near tile has a picture of its own
-            self.assertEqual('FarInside(i.m_TexCoord.zw)' in farground.PROGRAMS[name][1], moved)
+        for name, moved in (('PSMainBase', 'FarInsideTile(i.m_TexCoord.zw, i.m_TexCoord.xy)'), ('PS_MainZero', 'FarInside(i.m_TexCoord.zw)'), ('PSBorderMain', 'FarInside(i.m_TexCoord.zw)')):  # a near tile has a picture of its own
+            self.assertIn(moved, farground.PROGRAMS[name][1])
 
     def test_both_forms_are_built_and_the_parts_are_listed(self):
         one = materials.pack({(b'v' * 32, b'p' * 32): (0, farground.GROUP)}, [b'full', b'lite'])
