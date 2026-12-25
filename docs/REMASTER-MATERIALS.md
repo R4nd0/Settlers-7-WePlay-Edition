@@ -336,6 +336,26 @@ looks almost like the full level. Seen on one autumn map, paused; not judged in 
 
 **Real tessellation.** See the next section: it is done with denser meshes.
 
+## Carts and ships
+
+`PSDiffuseNormal*` draws about 1200 materials: every house, the castle, stone piles, tents,
+deer, and also the merchant's cart, the carriage with its horse and the big ship. Only
+these get a near view of wood grain, iron and sail cloth, at the full level (bit 8, relief).
+
+- **Recognition:** the texture itself. Cart and ship are told by the colour of four flat
+  places of their base texture. Checked against all 3061
+  textures of `Gfx.bba`: the cart's files differ by .02 at most, the next texture by .118;
+  the ship's next by twenty times its limit.
+- **Look:** grain along the drawn planks, deeper joints, a dull shine on wood, a narrow
+  light and a horizon on iron, light through the sail. Player colours and strongly coloured
+  places keep their tone. Full up to 2.2 cm per pixel, gone at 5 cm.
+- **Everything else:** unchanged to the last bit. The fixture's picture with one of the four
+  places painted over is identical (0 of 255) with the programs before and after, six programs, both textures.
+- **Not covered:** small rowing boats and the broken carts of the landscape; they share
+  their textures with piers and other doodads.
+- **Fixture:** mode `craft` (near a different picture with the same brightness, far and
+  without relief the house's own look).
+
 ## Rock geometry
 
 Rocks and cliffs get more triangles: rounder outlines instead of corners several metres

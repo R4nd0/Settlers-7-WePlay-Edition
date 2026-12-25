@@ -32,6 +32,16 @@ strengths 0: the picture of the original (fixture: at most 1 of 255).
   thinned mist opened the view into the swamp.
 - **Fire:** heat gives the colour, from dark red to nearly white; the faint rim glows
   orange. Only warm, added pictures; blue and green sparks stay.
+- **Fire of burning houses, near (full level):** its flames showed coarse squares. The
+  picture (`Particles/Fire1.dds`) has 256 by 128 texels for 8 by 2 flames, so one flame is
+  32 by 64 texels, each several pixels wide near the camera; many are added up, which turns
+  the steps into hard edges. No alpha test, no small particle target, not the upscaler.
+  The replacement reads the flame twice half a texel apart, lets the tongues sway more
+  toward the tip, and splits them with a smaller, rising copy of the same flame. The clock
+  is the number of the flame's picture, so the game's timing and pauses stay. Only added
+  textures of 8 by 2 pictures (burning houses, the volcano), and only where a texel is
+  larger than about a pixel; farther away the program is as before.
+  Torches, fireplaces and smoke use pictures of 128 to 256 texels each and do not have this fault.
 - **Sky:** folded noise gives cloud heads and valleys, two reads toward the sun light
   the flanks. Thin edges glow around the sun, the blue is deeper overhead. All of it follows
   the strength of the sun: full from luminance 1 (clear day 1.07), a quarter below .7
@@ -57,7 +67,8 @@ materials, from `effects.bin`. Unknown shader pair or damaged file: original.
 
 The class reads the camera (vertex c12 to c15) and the light (pixel c5 to c8) once per
 frame at the first particle, and the size of one picture in the texture (vertex c40, c41)
-per particle draw.
+per particle draw. If the game magnifies a particle without a filter (point), the full
+level filters it and puts the game's state back; `effects_pointed` counts these draws.
 
 ## 4. Build and test
 
