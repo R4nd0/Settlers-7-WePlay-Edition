@@ -21,6 +21,8 @@ extern "C" HRESULT On12SpatialFixtureAttach(IDirect3DDevice9*);
 extern "C" bool On12SpatialFixtureClose();
 extern "C" HRESULT On12SpatialFixtureUpscaleAttach(IDirect3DDevice9*, bool (*)(IDirect3DDevice9*, IDirect3DSurface9*));
 extern "C" HRESULT On12SpatialFixtureSceneAttach(IDirect3DDevice9*,IDirect3DVertexShader9*,IDirect3DPixelShader9*);
+extern "C" int On12SpatialFixtureHold(IDirect3DDevice9*,D3DPRESENT_PARAMETERS*,IDirect3DVertexShader9*,IDirect3DPixelShader9*,unsigned*);
+extern "C" bool On12SpatialFixtureHoldClose();
 extern "C" bool On12SpatialFixtureTemporalRead(bool);
 extern "C" bool On12SpatialFixtureSdkDeviceState(std::uint64_t*,bool*);
 namespace {
@@ -369,7 +371,12 @@ int wmain(int argc, wchar_t** argv) {
     REQUIRE(SUCCEEDED(wrapped_device->Clear(1,&native_stroke,D3DCLEAR_TARGET,0xffffffff,1,0))&&SUCCEEDED(wrapped_device->EndScene()));
     REQUIRE(SUCCEEDED(wrapped_device->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&full_ui))&&Read(wrapped_device.Get(),full_ui.Get(),32,32,hooked_pixels));full_ui.Reset();
     for(UINT y=3;y<28;++y)REQUIRE(Color(hooked_pixels[y*32+21],0xffffffff)&&Color(hooked_pixels[y*32+20],0xff305070)&&Color(hooked_pixels[y*32+22],0xff305070));
-    REQUIRE(On12SpatialFixtureClose());ui_vertex.Reset();ui_pixel.Reset();
+    REQUIRE(On12SpatialFixtureClose());
+    // Held program exchange of the remaster features, through the same hooks.
+    {unsigned hold_checks=0;REQUIRE(SUCCEEDED(wrapped_device->SetVertexShader(nullptr))&&SUCCEEDED(wrapped_device->SetPixelShader(nullptr)));  // the attach notes what is bound
+        REQUIRE(SUCCEEDED(On12SpatialFixtureSceneAttach(wrapped_device.Get(),ui_vertex.Get(),ui_pixel.Get())));
+        const int line=On12SpatialFixtureHold(wrapped_device.Get(),&pp,ui_vertex.Get(),ui_pixel.Get(),&hold_checks);checks+=hold_checks;std::fprintf(stderr,"feature hold: %u checks, line %d\n",hold_checks,line);REQUIRE(!line);REQUIRE(On12SpatialFixtureHoldClose());}
+    ui_vertex.Reset();ui_pixel.Reset();
     std::printf("{\"passed\":true,\"checks\":%u,\"native_d3d12_frames\":%llu,\"checkouts\":%llu,\"returns\":%llu,\"antialiased_pixels\":%u,\"scale_2x\":true,\"aa_before_upscale\":true,\"native_ui_one_pixel\":true,\"scene_targets_smaller\":true,\"state_block_mapping\":true,\"in_place\":true,\"reset\":true,\"host_present_reset\":true,\"host_upscaling\":true,\"temporal_handoff\":true,\"geometry_motion_handoff\":true,\"scene_temporal_handoff\":true,\"resized_native_ui\":true,\"failed_reset_ready_blocked\":true,\"reset_retry\":true,\"synthetic_only\":true}\n",
         checks, static_cast<unsigned long long>(stats.applied), static_cast<unsigned long long>(stats.checkouts), static_cast<unsigned long long>(stats.returns), softened);
     wrapped_device.Reset(); api.Reset(); DestroyWindow(window); return 0;

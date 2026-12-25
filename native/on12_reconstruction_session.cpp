@@ -35,7 +35,7 @@ struct Session::Impl {
     ComPtr<ID3D12Device> device;L::Handle worker,input,output;DWORD owner=0;Connection config;DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
     L::SharedFrames shared;ComPtr<ID3D12Resource> mask;ResolvePasses passes;
     struct Slot{ComPtr<ID3D12DescriptorHeap> prepare,compose,rtv;};std::array<Slot,3> slots;SunMaskPass sun_mask;bool masked=false;
-    RestHold hold;bool hold_enabled=true;std::uint64_t held_frame=0;float held_jitter[2]{};SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;X::ExtendedPacket agreed;PassState remaster;std::uint64_t control=0;
+    RestHold hold;bool hold_enabled=true;std::uint64_t held_frame=0;float held_jitter[2]{};SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,awaited=false,failed=false;ULONGLONG submit_tick=0;X::ExtendedPacket agreed;PassState remaster;std::uint64_t control=0;
     // Worker presentation (see on12_frame_generation_wire.h). The objects stay
     // alive for the whole session; the watchdog may signal them at any time.
     std::array<ComPtr<ID3D12Resource>,PresentWire::Slots> present_color,present_hudless;ComPtr<ID3D12Fence> present_ready,present_done;L::Handle latency;
@@ -101,7 +101,7 @@ HRESULT Session::Prepare(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resourc
     s.masked=sun_mask&&SUCCEEDED(s.sun_mask.Record(s.device.Get(),list,slot,sun_mask,handles[4],c.width,c.height));for(auto* target:targets)L::Barrier(list,target,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COMMON);s.acknowledged=false;return S_OK;
 }
 HRESULT Session::Submit(ID3D12CommandQueue* queue,const SessionFrame& in){
-    if(!Ready()||!queue)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+    if(!Ready()||!queue||impl_->awaited)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     ComPtr<ID3D12Device> qd;if(FAILED(queue->GetDevice(IID_PPV_ARGS(&qd)))||qd.Get()!=s.device.Get()||queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT)return On12Invalid(200000+__LINE__);
     if((s.source_frame&&in.frame<=s.source_frame)||(s.source_epoch&&in.epoch<s.source_epoch))return On12Invalid(200000+__LINE__);
     W::Frame f;W::Stamp(f,W::Type::Frame,s.config.nonce);f.sequence=s.timeline.Sequence()+1;f.epoch=s.timeline.Epoch();
@@ -113,13 +113,19 @@ HRESULT Session::Submit(ID3D12CommandQueue* queue,const SessionFrame& in){
     struct {X::ExtrasPacket extras;W::Frame frame;} lit;static_assert(sizeof(lit)==sizeof(X::ExtrasPacket)+sizeof(W::Frame),"Joined frame packets");
     X::StampPacket(lit.extras,X::Extras,s.config.nonce);lit.extras.sequence=f.sequence;lit.extras.epoch=f.epoch;if(in.light){in.light->Fill(lit.extras,s.agreed.fields);if(s.masked&&lit.extras.fields)lit.extras.fields|=s.agreed.fields&X::HasSunMask;}
     const bool send_light=lit.extras.fields&&X::Valid(lit.extras,s.agreed,s.config.nonce,f.sequence,f.epoch);if(send_light){lit.frame=f;++s.stats.lit;}
-    if(!(send_light?Write(s.output.value,lit):Write(s.output.value,f)))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::Complete,s.config.nonce,status);if(FAILED(hr))return s.Fail(hr);
-    if(status.sequence!=f.sequence||status.epoch!=f.epoch||status.provider!=s.stats.provider||!s.timeline.Commit(f,s.config.nonce))return s.Fail(E_UNEXPECTED);
-    s.stats.shown=s.presenting?status.shown:0;s.current=f;s.source_frame=in.frame;s.source_epoch=in.epoch;s.acknowledged=true;s.stats.result=S_OK;return S_OK;
+    if(!(send_light?Write(s.output.value,lit):Write(s.output.value,f)))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));
+    s.submit_tick=GetTickCount64();s.current=f;s.source_frame=in.frame;s.source_epoch=in.epoch;s.awaited=true;return S_OK;
+}
+HRESULT Session::Acknowledge(){
+    if(!Ready()||!impl_->awaited)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;s.awaited=false;
+    constexpr ULONGLONG limit=10000;const auto spent=GetTickCount64()-s.submit_tick;
+    W::Status status;const auto hr=Read(s.input.value,s.worker.value,W::Type::Complete,s.config.nonce,status,static_cast<DWORD>(limit-(std::min)(limit,spent)));if(FAILED(hr))return s.Fail(hr);
+    if(status.sequence!=s.current.sequence||status.epoch!=s.current.epoch||status.provider!=s.stats.provider||!s.timeline.Commit(s.current,s.config.nonce))return s.Fail(E_UNEXPECTED);
+    s.stats.shown=s.presenting?status.shown:0;s.acknowledged=true;s.stats.result=S_OK;return S_OK;
 }
 HRESULT Session::WaitOutput(ID3D12CommandQueue* queue){if(!Ready()||!queue||!impl_->acknowledged)return E_UNEXPECTED;if(GetCurrentThreadId()!=impl_->owner)return RPC_E_WRONG_THREAD;const auto hr=queue->Wait(impl_->shared.done.Get(),impl_->current.done_value);return FAILED(hr)?impl_->Fail(hr):hr;}
 HRESULT Session::Compose(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* target,float fallback_antialiasing){
-    if(!Ready()||!impl_->acknowledged||!list||slot>=3)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;const auto& c=s.config;
+    if(!Ready()||!(impl_->awaited||impl_->acknowledged)||!list||slot>=3)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;const auto& c=s.config;
     if(!Shape(color,c.width,c.height)||!Shape(target,c.output_width,c.output_height)||target->GetDesc().Format!=s.format||!std::isfinite(fallback_antialiasing)||fallback_antialiasing<0||fallback_antialiasing>1)return On12Invalid(200000+__LINE__);
     const bool rest=s.hold_enabled&&s.hold.Ready()&&!(s.current.flags&1u)&&s.current.sequence==s.held_frame+1&&s.current.jitter_x==s.held_jitter[0]&&s.current.jitter_y==s.held_jitter[1];
     s.held_frame=s.current.sequence;s.held_jitter[0]=s.current.jitter_x;s.held_jitter[1]=s.current.jitter_y;auto* output=s.shared.textures[W::Output].Get();auto* motion=s.shared.textures[W::Motion].Get();
