@@ -7,9 +7,11 @@ starts it (section 5). No qualified payload contains it, and the launcher settin
 
 | File | Made | Size | Contents |
 |---|---|---|---|
-| `materials.bin` | first On12 start | 44 KB | changed programs of the player's own archive |
-| `water.bin` | first On12 start | 26 KB | own programs, SHA-256 of the game's pairs |
-| `foliage.bin` | first On12 start | 32 KB | changed programs of the player's own archive |
+| `materials.bin` | before the first On12 start | 304 KB | changed programs of the player's own archive |
+| `water.bin` | before the first On12 start | 291 KB | own programs, SHA-256 of the game's pairs |
+| `foliage.bin` | before the first On12 start | 35 KB | changed programs of the player's own archive |
+| `classes.bin` | before the first On12 start | 13.0 MB | a map per texture, made from the player's own archive |
+| `units`, `cloth`, `farground`, `effects`, `roads` `.bin` | before the first On12 start | 24 to 232 KB each | changed programs of the player's own archive |
 | `rock.bin`, `grass.bin`, `soil.bin` | when the payload is assembled | 5.3 MB each | own pictures, no game data |
 | `water-detail.bin` | when the payload is assembled | 1.3 MB | own picture, no game data |
 
@@ -40,25 +42,44 @@ launcher. It is pinned by the payload manifest like every other file.
 Only with a level saved (`subtle`, `full`): with Off, and with only the filled ultrawide
 sides, nothing of this section is built or copied. The motion data is built either way.
 
-`on12_pipeline.scene_inputs(..., remaster_data=True)` runs `build_remaster` beside the motion data, in a
-second process: the package's Python with `-I -B`, `d3dcompiler_47.dll` of
-Windows, at most 240 s. `Session.prepare` copies what `remaster_files` returns.
+The launcher has the data made **before** it starts the game, in an operation of its own (section 7), so that
+the player can see it, stop it and go on. The start itself (`Desktop.on12_renderer`) only makes the motion data,
+which On12 cannot do without. `Session.prepare` copies what `remaster_files` returns.
 
+`on12_pipeline.make_data(root, files, tick=f)` starts two generators side by side: `generate.py` for the motion
+data and `build_data.py` for the rest, with the package's Python (`-I -B`), `d3dcompiler_47.dll` of Windows,
+and below normal priority.
+
+- **No time limit.** Only a generator in which no process does any work for 300 s (`STANDSTILL`, by the
+  processor time of its job object) is ended. A slow PC works for as long as it needs; hours of sleep count as one tick.
+- **Progress**: `build_data.py` prints one JSON line per finished part and twice a second the share of every part and
+  the remaining seconds. `f` gets part, parts done, overall share, elapsed and remaining time about five times a second.
+- **Cancel**: an exception from `f` ends both generators at once and reaches the caller.
+- **Finished parts stay**: a part is checked by its SHA-256, moved into place and entered in the state at the
+  moment it is finished. Cancel, the end of the launcher, a crash or a power cut lose only what was not finished.
+- **Nothing is left running**: each generator runs in a Windows job object that closes with its owner.
+- **Two launchers**: a lock file (`data.lock`) lets the second one wait; it then finds the data made. Waiting can be cancelled.
 - **Key** of a part: path, size and time of `Gfx.bba`, the SHA-256 of every
   Python file of the generator, and of the part's own files. A changed shader
   rebuilds its part, a changed tool or archive rebuilds all.
-- **No half files**: the generator writes to a fresh folder; the launcher checks
-  SHA-256 and moves each file into place, then writes the state. A file is only
-  loaded if key and SHA-256 match the state, so files left there by hand or by
-  an older version are ignored. A killed build leaves a folder that the next build removes.
-- **Failure**: On12 starts without that part. `LocalData/On12/remaster.json` names
-  the reason, without local paths. A final failure (another archive shape, a
-  program that does not fit) is not repeated until the key changes. One that may
-  pass (compiler or file not there, no memory, out of time) is tried at three starts.
+- **No half files**: a file is only loaded if key and SHA-256 match the state, so files left there by hand,
+  by an older version or by a power cut are ignored and made again.
+- **Failure**: `LocalData/On12/remaster.json` names the reason, without local paths. A part that failed for good
+  (another archive shape, a program that does not fit) is not repeated by itself until the key changes, any other
+  one at up to three starts. The player can repeat every part at any time (`again=True`). On12 starts without a missing part.
 - **Motion data** keeps its strict check: unknown data still ends the On12 start.
-- A payload without `Generator/remaster.json` builds and loads nothing.
-- `scene_inputs(..., progress=f)`: `f(names)` is called before motion or remaster data
-  is built, possibly from another thread. The launcher then shows a text (section 7).
+- A payload without `Generator/remaster.json` makes and loads nothing but the motion data.
+
+### How the generator works
+
+`build_data.Farm` is one queue for the jobs of all parts: shader programs in threads (the Windows compiler works
+outside Python's lock) and the maps of one texture each in a process per thread. Up to four processors one stays
+free, above that two. The parts are finished one after the other, cheap ones first, so that a
+stopped build keeps many of them; a job so long that everything would wait for it goes first.
+
+The programs for ATI, ATIx and NV differ only in names the compiler never reads. `Farm` compares what is left after
+the preprocessor and compiles such a program once: 110 instead of 274 calls. Every part is byte for byte what the
+former generator made. The archive is opened once for all parts. `SECONDS` and `WORK` only decide order and progress.
 
 ## 4. Payload additions
 
