@@ -21,19 +21,14 @@ History pairs cover High and Medium (5 of 5 records per vendor form); Low has no
 ## What it draws
 
 - **Relief** from the map's own normals: steeper slopes, more where a place differs from the 30 m
-  around it. Flat ground keeps its light.
-- **Hollows and ridges** from four wide reads of the same normals: ridges lighter, hollows darker.
-- **Hummocks, tufts and broad tone** from one own 512 texture (`farground-land.bin`, 1.3 MiB),
-  at 128 m and turned at 611 m. Its small mips are neutral, so nothing fine is left to flicker.
-- **Soil and grass**: bare red soil goes at most half way to the olive of the game's meadows. Bright soil
-  (roads, sand) is left out, snow and grey rock get no tint, bright ground 30 % of the tone.
+  around it. Meadows (below 8 degrees) keep their light, full effect from 24 degrees.
+- **Hollows and ridges** from four wide reads of the same normals, on slopes only: ridges lighter, hollows darker.
+- **Grain** from one own 512 texture (`farground-land.bin`, 1.3 MiB, 128 m, noise only): only the part that is about 2 to 3
+  pixels wide at the present height. The colour stays the map's: soil is soil, grass is grass.
 - **Map edge**: the land beyond mirrors the map, so its texture coordinate tells how far out a
   point lies. From 80 m on it fades by up to a quarter into the map's own fog colour (c22).
 - **With distance**: 30 % strength up to 110 m, full from 300 m. The start moves by up to 35 m from place to
-  place, so no circle is seen while zooming. Between 100 and 340 m tufts and hummocks are up to 1.9 times as
-  strong: the game's near layers end at 150 to 192 m and take the grain of the ground with them.
-- **Dry and moist land** (full level only): forms of 80 to 800 m from a third read of the same texture, turned and bent by
-  the smaller forms. Moist land is darker and greener, dry land lighter.
+  place, so no circle is seen while zooming.
 - **Seam at the map edge** (also in the original game): a green line about two pixels wide ran through snow where the map
   meets the land beyond. A map fills only a part of its 1024 or 2048 m textures, and the filter mixed in texels beside that part,
   which were never painted. The host now reads the map's real extent once a frame from the vertex constants of the ground
@@ -80,6 +75,30 @@ In a pan the angle of view changes too and the figures scatter more (beyond 200 
 in either. Strength 0 stays the original in the fixtures of materials, far ground and foliage.
 Cost in the fixtures, one full 1707 x 960 picture, RX 9070 XT, before to now: a layer +0.004 to +0.007 ms, grass +0.005 ms, far ground
 +0.001 ms. Processor time per replaced draw 0.33 to 0.36 us, no difference; not measured in the game.
+
+## Calm from above
+
+Until 2026-12-25 the far ground also had own tufts, hummocks of 1 to 25 m, broad light and dark patches, dry and moist land of 80 to
+800 m, and red soil that went half way to olive. Seen from 200 m up, a meadow (campaign map 7) showed dark blobs and
+small rings like pits, and soil turned green. The near ground of the same place has none of it, so all of it also came and went with
+the distance. The rings were the painted shrubs of the own texture: 1 to 3 m, dark at the foot, 3 to 11 pixels there.
+
+All of these forms are gone. The grain is the difference of two mip levels of the texture, 1.5 levels apart: it has the same
+size in pixels at every height and an even mean. Ridges, hollows and the added steepness count on slopes only.
+
+Measured in the game at the highest stop of a zoom (22,000 up, 26,000 back), contrast of the ground in forms of 6 to 12 pixels
+(rms of lightness), original / before / now, and the colour a (red) of red soil:
+
+| Map | 6 to 12 pixels | a of soil |
+|---|---|---|
+| save 69, autumn | 2.87 / 3.48 / 2.95 | 14.9 / 16.7 / 19.5 (the season tint, which the original lacks there) |
+| campaign 7, green | 2.31 / 3.08 / 2.54 (before: camera a few metres beside) | 14.4 / 9.5 / 14.5 |
+| Glacier Vale, snow | 3.08 / 3.89 / 3.36 | 14.1 / 11.1 / 13.8 |
+| Blazing Heat, desert | 2.88 / 3.39 / 3.00 | 13.5 / 12.5 / 13.2 |
+
+Largest change of colour of the same place per 10 m of distance in the same zooms: 0.84, 0.63, 0.92, 0.53.
+Cost in the fixture, RX 9070 XT, full picture: 0.067 ms, before 0.072. The evidence below from before that day (Wave 6, Weave,
+cost in the game) belongs to the older look.
 
 ## The main pass anchor
 
