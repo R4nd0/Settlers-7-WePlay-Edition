@@ -23,7 +23,8 @@ On12PresentationControl::Packet PresentationQuery(HWND window,int external){
     On12PresentationControl::Packet p;if(external>=0){p.operation=On12PresentationControl::Set;p.window=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(window));p.external=static_cast<std::uint32_t>(external);}
     if(!control){p.size=0;return p;}const auto status=control(&p);if(status!=On12PresentationControl::Accepted)p.size=0;return p;}
 void FrameGenerationCommand()noexcept {
-    // pacing: 0 SDK default, 1 hybrid sleep (recommended); debug: 1 present only generated frames.
+    // pacing: 0 SDK default, 1 hybrid sleep (recommended); debug: bit 0 present only generated
+    // frames, bit 1 no motion of small movers from the picture (both for comparison).
     // v4 adds queue: frames the game may have in flight to the worker (1 or 2;
     // v3 keeps 2), and swap_latency: frames the worker's FFX swap chain may hold
     // (0 unbounded as in v3, 1 bounded by its frame latency waitable).
@@ -35,9 +36,9 @@ void FrameGenerationCommand()noexcept {
     if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
     if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=28&&size.QuadPart!=36&&size.QuadPart!=48)
         ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read||command.version!=(read==48?5u:read==36?4u:3u)
-        ||command.generation>2||command.hudless>1||command.pacing>1||command.debug>1||command.queue<1||command.queue>On12Graphics::Reconstruction::PresentWire::Depth||command.swap_latency>1||command.limiter>1||command.preferred<20||command.preferred>240||command.phase>999||command.sequence<=fg_sequence)return;
+        ||command.generation>2||command.hudless>1||command.pacing>1||command.debug>3||command.queue<1||command.queue>On12Graphics::Reconstruction::PresentWire::Depth||command.swap_latency>1||command.limiter>1||command.preferred<20||command.preferred>240||command.phase>999||command.sequence<=fg_sequence)return;
     namespace P=On12Graphics::Reconstruction::PresentWire;
-    fg_sequence=command.sequence;fg_queue=command.queue;fg_swap_latency=command.swap_latency;presentation.Configure(command.generation,command.hudless!=0,(command.pacing?P::HybridPacing:0u)|(command.debug?P::DebugGeneratedOnly:0u)|(command.swap_latency?P::FrameLatency:0u));
+    fg_sequence=command.sequence;fg_queue=command.queue;fg_swap_latency=command.swap_latency;presentation.Configure(command.generation,command.hudless!=0,(command.pacing?P::HybridPacing:0u)|(command.debug&1?P::DebugGeneratedOnly:0u)|(command.debug&2?0u:P::MoverMotion)|(command.swap_latency?P::FrameLatency:0u));
     frame_limiter.Configure(command.limiter!=0,command.generation,command.preferred,command.phase/1000.0);
 }
 // The device window must be the game's own top-level window, used windowed,
