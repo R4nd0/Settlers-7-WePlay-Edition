@@ -41,7 +41,9 @@ class FarGroundTests(unittest.TestCase):
         for name in ('SceneDraw', 'SceneDrawIndexed'):
             body = re.search(rf'HRESULT STDMETHODCALLTYPE {name}\(.*?(?=\nHRESULT STDMETHODCALLTYPE)', device, re.S)[0]
             self.assertLess(body.index('DrawHooks(d);'), body.index('const Features::Draw features(d);'))
-            self.assertRegex(body, r'\{const Features::Draw features\(d\);hr=SceneOriginal')  # put back at the end of this block
+            self.assertLess(body.index('DrawHooks(d);'), body.index('const CardsDraw card(d);'))
+            # Put back at the end of this block; the draws of the tree cards wrap it and are put back after it.
+            self.assertRegex(body, r'\{(?:const CardsDraw card\(d\);)?const Features::Draw features\(d\);hr=SceneOriginal')
         self.assertIn('farground.End(context->NativeDevice())', FEATURE)
         self.assertNotRegex(FEATURE, r'\bd->Set')               # never through the hooked device: its caches would change
 
