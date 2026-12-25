@@ -87,8 +87,8 @@ models (`on12-cards`). The data are byte for byte the same for all three edition
 
 Five switches of the adapter (`S7_LOD_DISSOLVE`, `S7_KEEP_PROPS`, `S7_SHADOW_CASTERS`, `S7_FINE_GROUND`, `S7_ROCK_SHADING`) and
 two of the host (`on12-dissolve`, `on12-shadow`) belong together. The full level sets them, subtle does not, and only when the
-adapter's hash is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. **That list is empty**: prepared, not active for players.
-Filling it is the owner's decision. Detail: [LOD](REMASTER-LOD.md), [ground mesh](REMASTER-GROUND.md),
+adapter's hash is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. The owner approved both adapters on 2026-12-26
+(`f5b0ac1a` for Ubisoft and Steam, `77997cf9` for Gold): on in the development state, not yet in a published package. Detail: [LOD](REMASTER-LOD.md), [ground mesh](REMASTER-GROUND.md),
 [detail distance and shadows](GRAPHICS-LOD-SHADOWS.md).
 
 ## 5. Launcher and package
@@ -102,9 +102,8 @@ Filling it is the owner's decision. Detail: [LOD](REMASTER-LOD.md), [ground mesh
 | Which upscaler runs | [all graphics cards](ON12-ALL-GPUS.md) |
 | Release channels | [RELEASE-CHANNELS.md](RELEASE-CHANNELS.md) |
 
-A release needs three pins, each with the owner's approval: payload manifest, adapters, smooth-LOD list.
-The smooth-LOD list (`SMOOTH_LOD_ADAPTERS`) is still empty, so level Full does not switch the smooth changes on yet. The [player guide](REMASTER-GUIDE.md)
-describes the release, where they are on: **merge its text only together with the commit that sets the pins.**
+A release needs three pins, each with the owner's approval: payload manifest, adapters, smooth-LOD list (`SMOOTH_LOD_ADAPTERS`).
+The adapters and the list were approved on 2026-12-26. **The payload is not approved yet**, so no package can start the remaster.
 
 ## 6. Build, test, film, measure
 
@@ -181,7 +180,7 @@ At +400 % detail distance the smooth changes cost +0.3 to +1.9 ms on the main th
 - **Not tested:** NVIDIA, Intel and older AMD cards; a real 4K picture; a slow processor; an Internet match with the remaster; Steam as host
   with the remaster; saving and loading in such a room; a room with a released version beside it; a start through the launcher
   window; several hours.
-- Before a development release: the reworked first start, then approval of payload, adapters and the smooth-LOD list.
+- Before a development release: the reworked first start, then approval of the payload. The adapters are approved (2026-12-26).
 - Main thread in a large town at +400 %: up to +1.9 ms against a goal of +1 ms.
 - Films of snow and of most maps; most Ubisoft films were not repeated with the merged adapter.
 - Original for now: 12 programs for wet surfaces in rain; not seen in the game: lightning, lava, fountains in models, models in player colour.

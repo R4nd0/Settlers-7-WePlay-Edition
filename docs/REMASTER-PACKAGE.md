@@ -239,6 +239,6 @@ had passes 511 and no leaf motion). Values of the host's live report:
 `on12_pipeline.SMOOTH_LOD` holds what the full level adds for `docs/REMASTER-LOD.md`: five switches in the
 environment of the game (`S7_LOD_DISSOLVE`, `S7_KEEP_PROPS`, `S7_SHADOW_CASTERS`, `S7_FINE_GROUND`, `S7_ROCK_SHADING`) and two of the host
 (`on12-dissolve`, `on12-shadow`). Both halves are set together or not at all. The launcher sets them only when the
-adapter of this copy is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. That list is empty until an adapter is approved,
-so nothing changes for players today. All three editions have a built and tested adapter ([LOD](REMASTER-LOD.md), section 5);
-adding them to the list is the owner's decision.
+adapter of this copy is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. The owner approved two on
+2026-12-26: `f5b0ac1a` (Ubisoft and Steam) and `77997cf9` (Gold), see [LOD](REMASTER-LOD.md), section 5. Level Full therefore switches the changes on in the
+development state. No published package has them yet, and the payload manifest is not approved.
