@@ -335,7 +335,7 @@ One fault was found and fixed: falls in blue daylight shade were violet (map 6).
 - 2026-12-25 01:43, bugcheck 0x133 in the AMD kernel driver during a lab run (On12, frame
   generation off). Trigger not proven. More than a dozen starts since then without a fault.
 - Open: ruins and burning houses, lightning, 1440p in the game, frame generation in a joint
-  run, units with frame generation, window resize with the upscaler, NVIDIA and Intel,
+  run, NVIDIA and Intel,
   the two-client match.
 
 ## 9. Wave 1 briefs

@@ -197,5 +197,5 @@ the old way ends in stair steps; a running settler and his shadow leave no trail
 *Game thread*, submit time per frame, six alternating blocks each: median 92 us old, 93 us new.
 
 *Device reset* at the same size: worker and still view came back by themselves. A lasting
-**size change** ends the upscaler until the next start, with or without this pass: the
-launcher serves only the configured size (`on12_extent_changed`).
+**size change** ended the upscaler until the next start when this was measured; since
+2026-12-25 the launcher starts a worker for the new size (docs/ON12-FRAME-GENERATION.md).
