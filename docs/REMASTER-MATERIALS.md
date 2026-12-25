@@ -372,22 +372,34 @@ The picture itself stays: no enlarged and no exchanged textures.
   grain runs. A general rule reads colour, contrast and direction from the compressed blocks;
   `material_regions.py` (houses) and `props.py` (small objects) hold the metres per picture
   width, corrections per texture and rectangles for places the rule gets wrong. Ornament, leaves,
-  blue and violet things: "keep", nothing is added. File `S7CLAS01`, layout in the head of the module.
-- **Drawings** (`surfaces.py`, `props.py`, own part, numpy): one 2048 picture with 16 squares of
-  2 m each: slope, tone, height. The square is the number of the class.
-- **Recognition:** in the pixel program, by four places of the 16 x 16 level of the base picture.
+  blue and violet things: "keep", nothing is added. The second byte of a cell names the drawn stone, tile or
+  plank it belongs to: every cell climbs to the brightest one near it, so the dark painted joints part
+  the pieces (planks are taken long along the grain); 1 to 255 at random per piece, 128 for none. File `S7CLAS01`, layout in the head of the module.
+- **Drawings** (`surfaces.py`, `props.py`, own part, numpy): one 2048 x 1536 picture with 12 squares of
+  2 m each: slope, tone, height. Smaller levels get part of their lost contrast back.
+- **Recognition:** in the pixel program, by four places of the last level of the bound file. The game binds each
+  file `_l0` to `_l3` as a picture of its own, so each has its own key.
   No work per draw on the processor. Unknown picture: the look without this part.
-- **In the program** (`RemasterSurfaces`): two sizes of the drawing (2 m and 6.9 m) turned along the grain,
-  the joints the game has painted come out clearer and our drawing steps back in them, a slightly warmer or
-  cooler tone in patches; metal, cloth, straw, tile, wood and leather get light of their own.
-  Whole up to 4.5 cm per pixel, gone at 11 cm, in between a smooth fade with the pixel's size: no
-  step with the level of a model, because the size is counted in metres.
+- **Middle scale** (`RemasterSurfaces`, 0.1 to 3 m, what the normal zoom shows): tone, warmth and a small tilt
+  per stone, tile and plank; the painted forms of 3 to 30 pixels clearer (two rings of reads around the place);
+  hollows darker and edges lighter, from the curvature of the normal map; the picture read
+  crisper than the sampler does. `SurfaceAge`: streaks of rain down walls, moss on stone, tile and
+  board that look up, bleached boards. Whole up to 16 cm per pixel, gone at 45 cm.
+  Small objects have `PropMiddle` (`remaster_material_props.hlsl`) on top.
+- **Fine drawing**: two sizes (2 m and 6.9 m) turned along the grain; steps back in painted joints.
+  Whole up to 5 cm per pixel, gone at 13 cm.
+- **Fades** go by metres per pixel, never by the level of a model, so a change of level brings no step.
+- **Light** (`SurfaceLight`): metal, cloth, straw, tile, wood and leather answer in their own way; plaster is matt.
+- **Not there:** darker feet at the ground and soot by height. The program does not know the height above the
+  ground, and all free constants (c216 to c223) are taken.
 - **Window glass** (`PSWindowMain`): the sky, more at a flat angle, and a small reflection of the sun. Each pane lies a
   little differently. The amount is taken back where the game lights the window at night.
 - **Files:** `on12-material-classes.private.bin` (14 MiB, archive part) and
-  `on12-material-surfaces.private.bin` (21 MiB, own part), read strip by strip into video memory
+  `on12-material-surfaces.private.bin` (16 MiB, own part), read strip by strip into video memory
   when the bit is first used. Samplers 13 and 14 are shared with the ground: the two take turns.
 - **Fixture:** `materials_fixture.py --mode surfaces`; tests `test_surfaces.py`, `test_props.py`.
+- **Figures:** contrast of the forms of 3 to 30 pixels on roofs and walls +20 to +63 % (fixture, normal zoom),
+  mean brightness 0.95 to 1.01. Bit off: bit-identical picture.
 
 ## Rock geometry
 

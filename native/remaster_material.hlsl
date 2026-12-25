@@ -365,10 +365,10 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
 #ifndef SURFACES_WITHOUT_NORMAL_MAP
                     float w = max(pixel * 1.6f, .025f) / metres; float2 wx = float2(w, 0), wy = float2(0, w);
                     ridge = tex2Dgrad(g_NormalMap, uv + wx, wx, wy).a - tex2Dgrad(g_NormalMap, uv - wx, wx, wy).a - tex2Dgrad(g_NormalMap, uv + wy, wx, wy).g + tex2Dgrad(g_NormalMap, uv - wy, wx, wy).g;
-                    ridge = clamp(ridge * .9f, -.35f, .25f);
+                    ridge = clamp(ridge * 1.15f, -.42f, .3f);
 #endif
                     float all = s_ClassKeep * g_Surface.x;
-                    float tone = (fine * .42f + middle * .55f + ridge) * own.w + piece * own.x - (kind > 2.5f && kind < 4.5f ? .115f : .04f);
+                    float tone = (fine * .55f + middle * .80f + ridge) * own.w + piece * own.x - (kind > 2.5f && kind < 4.5f ? .155f : .07f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
                     // Every stone and tile lies a little differently and takes the light its own way.
                     float2 slope = float2(dot(drawn, sin(pieces * 17)), dot(drawn, cos(pieces * 23))) * (own.z * s_ClassKeep * g_Surface.y);
