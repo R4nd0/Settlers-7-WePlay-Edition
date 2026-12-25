@@ -12,7 +12,7 @@ EffectSettings Preset(Look look){
     s.haze_strength=strong?.55f:.22f;s.haze_reach_metres=strong?950.f:1500.f;s.shaft_strength=strong?.6f:.15f;s.bloom_strength=strong?.5f:.14f;
     s.local_contrast=strong?.24f:.05f;s.grade_contrast=strong?.18f:.04f;s.grade_vibrance=strong?.16f:.06f;s.grade_split=strong?.6f:.25f;
     s.shade_strength=strong?1.5f:.5f;s.relief=strong?.22f:.06f;s.relief_crowns=strong?.35f:.1f;s.relief_lit=strong?1.9f:.6f;s.key_warmth=strong?1.5f:.5f;s.crown_light=strong?.45f:.14f;
-    s.cloud_strength=strong?.25f:.15f;s.fog_limit=strong?.36f:.15f;s.sun_contact_large=strong?1.f:.55f;s.sun_contact_small=strong?.9f:.4f;s.foot_strength=strong?.65f:.3f;s.indirect_strength=strong?16.f:6.f;s.indirect_occlusion=strong?1.25f:.7f;s.indirect_power=strong?3.2f:2.f;return s;
+    s.cloud_strength=strong?.25f:.15f;s.fog_limit=strong?.36f:.15f;s.sun_contact_large=strong?1.f:.55f;s.sun_contact_small=strong?.9f:.4f;s.foot_strength=strong?.85f:.4f;s.indirect_strength=strong?16.f:6.f;s.indirect_occlusion=strong?1.25f:.7f;s.indirect_power=strong?3.2f:2.f;return s;
 }
 float CloudLight(const Frame& f)noexcept {
     // Brightness of the sun: 1.07 on sunny maps, .72 on the map of fogs, .23 for the moon. Weak against the sky counts as covered too.

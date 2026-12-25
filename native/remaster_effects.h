@@ -21,7 +21,7 @@ struct EffectSettings {
     // sun_contact: length of the ray, thickness of large occluders, radius of the sun's disc; strength of large and small occluders
     float sun_contact_metres=2.4f,sun_contact_thickness_metres=.9f,sun_contact_disc=.06f,sun_contact_large=.85f,sun_contact_small=.7f,sun_contact_pixels=220,sun_contact_colour=.2f,sun_contact_shaded=.35f;
     // foot_shade: reach on the ground, least and most rise of what shades, strength (0: nothing)
-    float foot_metres=1.1f,foot_least_metres=.07f,foot_most_metres=1.6f,foot_strength=.5f;
+    float foot_metres=1.1f,foot_least_metres=.07f,foot_most_metres=1.6f,foot_strength=.7f;
     // far_shadows: length of the ray, thickness of what shades, least height, strength; where they come in and where they go
     float far_shadow_metres=22,far_shadow_thickness_metres=5,far_shadow_height_metres=1.2f,far_shadow_strength=.9f,far_shadow_near_metres=90,far_shadow_full_metres=160,far_shadow_fade_metres=900,far_shadow_end_metres=1800;
     // sun_and_shade: colour of shade against sunlit ground, exponent of the form light
