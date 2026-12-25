@@ -76,8 +76,14 @@ Constants c188 to c191, used by no other part of the remaster; the pixel program
 ## 5. State and figures
 
 - Seen in the game (menu, Forest Realm save): windows, lamps, awnings, flags, building sites in their
-  first stage. Ruins and burning houses were proven in the fixture only, because no save shows them;
-  light from windows at dusk has not been seen in the game either.
+  first stage. Light from windows at dusk has not been seen in the game.
+- Burning and collapsing houses, seen 2026-12-25 in save 69: glowing cracks run along the beams instead of
+  a flat red patch, plaster and charred wood are crisper. The pale yellow shine over the hottest
+  beams is the game's own glow picture (`PSRubble*PostMain`, another target) and stays.
+- To bring them on screen through the Lua bridge (an entity is a pair of category and number):
+  `village.getBuildings(GUI.GetCurrentPlayer())` lists `{category, id}`, `Entities.GetPos(category, id)`
+  gives the place, `GUI.KnockDownBuilding(category, id)` sets the house on fire; it burns for about
+  120 turns (12 s) and falls into dust. The game has to run (`Game.ResumeGame()`), and nothing may be saved afterwards.
 - Fixture, RX 9070 XT, 1707 x 960 (the 1440p quality level), the whole picture filled with one
   material: at most 0.034 ms more. Processor: 0.21 microseconds per replaced draw, 10 to 60 such
   draws per picture in the tested views.

@@ -57,7 +57,7 @@ for that normal map at half strength. No tint, no rim, no fibres.
 
 Animals share these programs, but only they are small and round: their normal turns quickly over
 the way on the surface. That curvature gives them a coat, light that goes around the body and
-catches the edge; walls (flat) and towers (wide) keep 0. Small barrels and jars get a little of it.
+catches the edge, and white wool bends down instead of burning out in the sun (full level only); walls (flat) and towers (wide) keep 0. Small barrels and jars get a little of it.
 
 ## Levels
 
@@ -92,9 +92,9 @@ The adapter is chosen by name (`--card`, see `tools/remaster/fixture_card.py`); 
 - One start of the bench, 1920x1080, upscaler on Quality, all other parts on, Full against off:
   graphics card -0.11 to +0.08 ms (noise 0.13), game thread -0.3 to +1.0 ms (noise 1.1 to 2.0; no
   difference can be shown), flicker the same in both views. This was before the last change to the shade.
-- Fixture, a picture of 1707x960 (what 1440p renders on Quality) covered completely: people 0.015 to
-  0.023 -> 0.059 to 0.081 ms, other surfaces 0.014 to 0.022 -> 0.034 to 0.058 ms. Real units cover
-  a small part of that. Processor 0.2 us per replaced draw; with 85 to 161 draws up to 0.03 ms.
+- Fixture, a picture of 1707x960 (what 1440p renders on Quality) covered completely, 2026-12-25: people
+  0.017 to 0.034 -> 0.072 to 0.131 ms, other surfaces 0.017 to 0.026 -> 0.046 to 0.073 ms (before the wool part).
+  Real units cover a small part of that. Processor 0.33 us per replaced draw.
 - Change of a wall to its version without a normal map while zooming: brightness +2.3 %, as between
   the neighbouring steps and as in the original (+2.0 %).
 - Not measured: 1440p in the game, other graphics cards.
