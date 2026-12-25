@@ -128,7 +128,7 @@ Observed in the game, one still view each unless noted:
 **Model and billboard.** The leaf colour of both agrees (under 1 of 100 in Lab). The light does not: trees in full sun were 3 to 5 too dark as
 billboards on a green map, trees in shade right. The billboard now takes 45 % more of the baked sun, its form is .9 of the leaves' and its
 warm and cool sides .83, all of it times the strength, so strength 0 is the original.
-Mean difference per kind of tree (kinds by leaf colour), 
+Mean difference billboard - leaves per kind of tree (kinds by leaf colour), Lab:
 
 | | before | after |
 |---|---|---|
