@@ -1,6 +1,6 @@
 # The Settlers 7 remaster: start here (developers)
 
-State 2026-12-26, source `1fa9e7f7` (branch `claude/remaster`). For players: [REMASTER-GUIDE.md](REMASTER-GUIDE.md)
+State 2026-12-26, source `4ddc5250` (branch `claude/remaster`). For players: [REMASTER-GUIDE.md](REMASTER-GUIDE.md)
 (German and English). This page says what exists, how the parts fit and where the detail is written. When a detail document
 contradicts this page, look at its status line, then at the source.
 

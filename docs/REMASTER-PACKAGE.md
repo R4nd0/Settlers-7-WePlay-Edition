@@ -3,7 +3,7 @@
 > **Status: partly outdated soon**, 2026-12-26: the first start (sections 3, 5 and 6) and its texts (section 7) are being reworked. Part of the [remaster documentation](REMASTER.md).
 
 Status 2026-12-25: works in the test copies of all three editions, started as the launcher
-starts it (section 5). No qualified payload contains it, and the launcher setting (section 7) is off by default.
+starts it (section 5). No qualified payload contains it, and the launcher setting (section 7) belongs to the graphics mode "D3D12 Remaster", which the player has to choose.
 
 ## 1. What is made where
 
@@ -174,7 +174,8 @@ limit is given up after three counted starts, until its key changes.
 
 ## 7. Setting in the launcher
 
-Graphics page, only with On12 selected and only if the package's payload carries the remaster.
+Graphics page, only with On12 selected (players see "D3D12 Remaster") and only if the package's payload carries the remaster.
+**Default** (2026-12-26): who chooses the mode for the first time gets Full. A saved choice stays; one without a level means Off (`LoadOn12` in `tools/desktop/MainForm.On12.cs`).
 
 | Switch of the host | Off | Subtle | Full |
 |---|---|---|---|

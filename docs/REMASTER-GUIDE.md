@@ -72,7 +72,7 @@ und Wälder verlieren ihre Schatten nicht mehr auf einen Schlag. Das kostet etwa
 5. Klicke auf **Einstellungen speichern** und starte das Spiel.
 
 WePlay setzt beim Speichern „Beleuchtung“ auf „Hoch“ und ersetzt die Kantenglättung des Spiels durch FSR. Vor jedem Start prüft der
-Launcher, ob D3D12 Remaster auf deinem PC läuft. Wenn nicht, startet das Spiel im Standard-Grafikmodus, und deine Auswahl bleibt gespeichert.
+Launcher, ob D3D12 Remaster auf deinem PC läuft. Wenn nicht, startet das Spiel mit **DXVK (kompatible Grafik)**, und deine Auswahl bleibt gespeichert.
 
 ## Alle Einstellungen
 
@@ -197,10 +197,10 @@ und das Licht liegt näher am Original. Manche Karten spielen nachts oder im Neb
 
 **Ein Gebäude ist heller als die anderen.** Das Spiel hellt das Gebäude unter dem Mauszeiger auf. Das ist so gewollt.
 
-**In der Pause fehlen nach einer Kamerabewegung Häuser oder Mauern.** Das kommt auch im Standard-Grafikmodus vor, mit D3D12 Remaster aber häufiger. Läuft das Spiel weiter, sind sie wieder da.
+**In der Pause fehlen nach einer Kamerabewegung Häuser oder Mauern.** Das kommt auch mit „DXVK (kompatible Grafik)“ vor, mit D3D12 Remaster aber häufiger. Läuft das Spiel weiter, sind sie wieder da.
 Warum das passiert, ist nicht bekannt.
 
-**Ich will zurück zum Original.** Stelle Remaster auf „Aus“. Soll alles sein wie vorher, wähle den Grafikmodus „Standard · DXVK 3.1.1“. Speichere und starte neu.
+**Ich will zurück zum Original.** Stelle Remaster auf „Aus“. Soll alles sein wie vorher, wähle den Grafikmodus „DXVK (kompatible Grafik)“. Speichere und starte neu.
 
 **Nach dem Wechsel auf eine ältere WePlay-Version sind meine Grafikeinstellungen weg.** Ältere Versionen kennen das Remaster nicht und setzen die Auswahl zurück.
 Wähle Bildschirm und Auflösung neu.
@@ -302,7 +302,7 @@ and forests no longer lose their shadows all at once. This costs some performanc
 5. Click **Save settings** and start the game.
 
 When you save, WePlay sets "Lighting" to "High" and replaces the game's anti-aliasing with FSR. Before every start the launcher checks
-whether D3D12 Remaster runs on your PC. If not, the game starts in the standard graphics mode and your choice stays saved.
+whether D3D12 Remaster runs on your PC. If not, the game starts with **DXVK (compatible graphics)** and your choice stays saved.
 
 ### All settings
 
@@ -427,10 +427,10 @@ and the light is closer to the original. Some maps play at night or in fog. If n
 
 **One building is brighter than the others.** The game brightens the building under the mouse pointer. This is intended.
 
-**Houses or walls are missing after I move the camera while the game is paused.** This also happens in the standard graphics mode, but more often with D3D12 Remaster. When the game runs
+**Houses or walls are missing after I move the camera while the game is paused.** This also happens with "DXVK (compatible graphics)", but more often with D3D12 Remaster. When the game runs
 again, they are back. Why it happens is not known.
 
-**I want the original back.** Set Remaster to "Off". If everything should be as before, choose the graphics mode "Standard · DXVK 3.1.1". Save and start again.
+**I want the original back.** Set Remaster to "Off". If everything should be as before, choose the graphics mode "DXVK (compatible graphics)". Save and start again.
 
 **After switching to an older WePlay version my graphics settings are gone.** Older versions do not know the remaster and reset the choice.
 Choose display and resolution again.
