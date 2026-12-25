@@ -184,6 +184,28 @@ picture, so the frame generation and the host both get a calm one.
   that goes into FSR by .52 to .75 before and .88 to .89 now, with and without frame generation; pans without a stand before were at
   .88 to .89 all along, also right after a jump. Campaign map 7: .87 to .88. Flicker at rest is the same with both
   (save 69 .01 to .14 %; map 7 .9 to 2.7 %, mostly clouds in the sky).
+- *The game's own camera eases out:* scrolling, rotation and zoom end with a tenth less movement per frame, about 60 frames below a
+  quarter of a pixel. Three faults showed there, none of them with the scripted pans above.
+  The mean stayed where it was while the picture moved on: up to .4 output pixels late. It now moves with the motion vectors
+  (cubic, or it would get soft); this happens only while the camera moves slowly.
+  Comparison with the cycle before began at .03 px of movement per cycle. Fine texture changes by more than 3 levels then, was taken for
+  a real change and showed FSR's jitter for half a second. The limit is .005 px.
+  Texture of single pixels lies outside mean and spread of its surroundings; the short mean is limited to the darkest
+  and brightest colour there instead. Fixture: pattern and camera easing out, error at the end .016, limit .02 (before .050, its whole jitter).
+  In the game (save 69, Full, 1080p60, FSR Quality; pixels that go back and forth by 3 levels or more within 30 pictures, from .75 s after the
+  last fast picture of a scroll and 1 s after that of a zoom; single runs, "first cure" is the moving mean alone):
+
+  | | scroll | zoom in |
+  |---|---:|---:|
+  | 4.1 before | 4.77 % | 3.70 % |
+  | 3.1.6 / 2.3.4, first cure | 4.39 / 4.40 % | 3.79 / 4.34 % |
+  | 4.1 now | .17 % | .15 % |
+  | 3.1.6 / 2.3.4 now | .09 / .15 % | .07 / .12 % |
+
+  *GPU* of the pass alone, 1280x720 to 1920x1080, RX 9070 XT, median of 200: standing .076 / .088 ms, slow camera .070 / .094 ms.
+
+  Open: with frame generation 2 to 3 % of the pixels, all in tree crowns, still do so in the generated pictures while the camera creeps
+  (real pictures .2 to .4 %). It was the same before; it comes from the frame generation, not from this pass.
 
 Host and worker agree on it with the contract field `StillView`. A worker that cannot run the
 pass (no memory, older build) declines, and the host holds one phase as before. Then, and in
