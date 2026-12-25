@@ -40,8 +40,10 @@ public:
         const HRESULT hr=graph_->Record(list,frame,colour);if(FAILED(hr))return hr;if(FAILED(graph_->Error()))error_=graph_->Error();
         ran_=0;for(const auto& name:graph_->Ran()){const auto n=TimerIndex(name.c_str());if(n<Timers)ran_|=1u|1u<<n;}
         for(const auto& t:graph_->Timings()){const auto n=TimerIndex(t.name.c_str());if(n<Timers){sums_[n]+=t.milliseconds;++counts_[n];}}
-        return S_OK;
+        drift_={};if(ran_>>TimerIndex("cloud_shadows")&1)drift_=CloudTaken(frame);return S_OK;
     }
+    // Light that moves all the time (cloud shadows): the passes multiplied the picture by 1 - its alpha * this. 0: none.
+    std::array<float,3> Drift()const noexcept{return drift_;}
     // Averages since the previous report.
     Wire::ReportPacket Report(const Wire::Nonce& nonce,std::uint64_t sequence){
         Wire::ReportPacket r;Wire::StampPacket(r,Wire::PassReport,nonce);r.sequence=sequence;r.result=FAILED(result_)?result_:error_;r.ran=ran_;r.count=Timers;
@@ -54,6 +56,6 @@ private:
     void Apply(){enabled_=graph_?wanted_:0;if(graph_)for(std::uint32_t n=0;n<Switches;++n)graph_->Enable(SwitchNames[n],((enabled_>>n)&1)!=0);if(!enabled_)Clear();}
     void Clear(){ran_=0;sums_={};counts_={};}
     ID3D12Device* device_=nullptr;ID3D12CommandQueue* queue_=nullptr;std::unique_ptr<Graph> graph_;EffectSettings settings_=Preset(Look::Default);
-    std::future<Built> building_;std::uint32_t wanted_=0,enabled_=0,ran_=0;HRESULT result_=S_OK,error_=S_OK;std::array<double,Timers> sums_{};std::array<std::uint32_t,Timers> counts_{};
+    std::future<Built> building_;std::uint32_t wanted_=0,enabled_=0,ran_=0;std::array<float,3> drift_{};HRESULT result_=S_OK,error_=S_OK;std::array<double,Timers> sums_{};std::array<std::uint32_t,Timers> counts_{};
 };
 }

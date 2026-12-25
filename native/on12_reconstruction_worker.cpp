@@ -247,7 +247,7 @@ int Run(const W::Nonce& nonce){
             if(light&&(extras.fields&X::HasAmbient))for(unsigned n=0;n<6;++n)for(unsigned k=0;k<3;++k)scene.ambient[n][k]=extras.ambient[n][k];
             scene.sun_mask=light&&(extras.fields&X::HasSunMask)!=0;
             if(haze_known)scene.haze=haze;
-            L::HR(passes.Record(queue.list.Get(),scene,&frame.color),"remaster passes");++remastered;}
+            L::HR(passes.Record(queue.list.Get(),scene,&frame.color),"remaster passes");frame.drift=passes.Drift();++remastered;}
         L::HR(backend.Record(queue.list.Get(),frame),"SDK frame dispatch");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
         if(presentation)presentation->Capture(queue.queue.Get(),queue.list.Get(),shared.textures[W::Depth].Get(),shared.textures[W::Motion].Get(),shared.textures[W::Output].Get(),frame,packet.camera);

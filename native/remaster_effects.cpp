@@ -19,6 +19,9 @@ float CloudLight(const Frame& f)noexcept {
     const auto grey=[](const std::array<float,3>& c){return c[0]*.2126f+c[1]*.7152f+c[2]*.0722f;};const auto step=[](float a,float b,float v){v=(std::min)((std::max)((v-a)/(b-a),0.f),1.f);return v*v*(3-2*v);};
     const float sun=grey(f.sun.colour),height=f.sun.direction[2];return f.sun.valid&&height>.1f?step(.75f,1,sun)*step(.3f,.65f,sun*height/(std::max)(grey(f.ambient[4]),.05f)):0;
 }
+std::array<float,3> CloudTaken(const Frame& f)noexcept {
+    std::array<float,3> r{};for(unsigned n=0;n<3;++n){const float sun=(std::max)(f.sun.colour[n],0.f)*(std::max)(f.sun.direction[2],0.f);r[n]=sun/((std::max)(f.ambient[4][n],.1f)+sun);}return r;
+}
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* out){
     if(!settings)return E_POINTER;
     constexpr DXGI_FORMAT Distance=DXGI_FORMAT_R32_FLOAT,Share=DXGI_FORMAT_R8_UNORM,Light=DXGI_FORMAT_R11G11B10_FLOAT,Scalar=DXGI_FORMAT_R16_FLOAT;
@@ -93,18 +96,6 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
     p.stages={{STAGE(FormA),{quarter},{form_a},4},{STAGE(FormB),{form_a},{form_b},4},{STAGE(FormC),{form_b},{form_c},4},{STAGE(FormD),{form_c},{form_a},4},{STAGE(Wide),{form_a},{form},4},
         {STAGE(Form),{form_b,form_b,form_b,form_b,normal,form},{form_raw},4},{STAGE(FormSmooth),{form_b,form_b,form_b,form_b,form_raw},{form},4},
         {STAGE(Relight),{distance,form_b,distance,Reactive,normal,Color,form,half,crowns},{ColorOut}}};add(p);
-    // Shadows of clouds. The game sends no time that stands still with a pause (its own water
-    // runs on as well), so this is real time; a gap in the pictures moves no cloud.
-    struct Air {std::chrono::steady_clock::time_point last{};double seconds=0;};const auto wind=std::make_shared<Air>();
-    p={};p.name="cloud_shadows";p.inputs=NeedSun;p.needs={"surface"};
-    p.constants=[settings,wind](const Frame& f,void* data,size_t){
-        struct {float ambient[6][4],cloud[4],way[4],unused[4];std::uint32_t mask,view,none[2];} c{};const auto& s=*settings;const float unit=1/f.units_to_meters;
-        for(unsigned n=0;n<6;++n)for(unsigned k=0;k<3;++k)c.ambient[n][k]=f.ambient[n][k];
-        const auto now=std::chrono::steady_clock::now();wind->seconds+=(std::min)(std::chrono::duration<double>(now-wind->last).count(),.1);wind->last=now;
-        const double way=(f.air_seconds>=0?f.air_seconds:wind->seconds)*s.cloud_wind/s.cloud_metres;
-        const float cloud[]{s.cloud_strength,1/(s.cloud_metres*unit),s.cloud_cover,s.cloud_soft},blown[]{static_cast<float>(way*.8),static_cast<float>(way*.6),CloudLight(f),0};
-        std::memcpy(c.cloud,cloud,16);std::memcpy(c.way,blown,16);c.mask=f.sun_mask;c.view=s.view;std::memcpy(data,&c,sizeof(c));};
-    p.stages={{STAGE(CloudShadow),{distance,distance,distance,distance,normal,Color},{ColorOut}}};add(p);
     p={};p.name="aerial_perspective";p.needs={"surface"};p.constants=look;p.stages={{STAGE(Aerial),{distance,Color},{ColorOut}}};add(p);
     const auto air=[settings](const Frame& f,void* data,size_t){
         const float unit=1/f.units_to_meters;const auto& s=*settings;struct {float values[9];std::uint32_t view,unused[2];} c{{f.haze[0],f.haze[1],f.haze[2],s.fog_strength,
@@ -127,6 +118,24 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
     add(p);
     for(const char* name:{"local_contrast","grading"}){p={};p.name=name;p.needs={"tone"};add(p);}  // branches of "finish"
     p={};p.name="finish";p.helper=true;p.follows={"bloom","local_contrast","grading"};p.constants=look;p.stages={{STAGE(Finish),{Color,up[0],base,tone},{ColorOut}}};add(p);
+    // Shadows of clouds, last so that they are a plain factor on the finished picture (CloudShadow). The game
+    // sends no time that stands still with a pause (its own water runs on as well), so this is real time; a gap
+    // in the pictures moves no cloud.
+    struct Air {std::chrono::steady_clock::time_point last{};double seconds=0;};const auto wind=std::make_shared<Air>();
+    const Id clouds=graph.Texture({L"remaster clouds",DXGI_FORMAT_R16G16_FLOAT,1,false,512});
+    p={};p.name="cloud_shadows";p.inputs=NeedSun;p.needs={"surface"};
+    p.constants=[settings,wind](const Frame& f,void* data,size_t){
+        struct {float taken[6][4],cloud[4],way[4],map[4];std::uint32_t mask,view,none[2];} c{};const auto& s=*settings;const float unit=1/f.units_to_meters,light=CloudLight(f);
+        const auto taken=CloudTaken(f);for(unsigned k=0;k<3;++k)c.taken[0][k]=taken[k];
+        const auto now=std::chrono::steady_clock::now();wind->seconds+=(std::min)(std::chrono::duration<double>(now-wind->last).count(),.1);wind->last=now;
+        const double way=(f.air_seconds>=0?f.air_seconds:wind->seconds)*s.cloud_wind/s.cloud_metres;
+        const float cloud[]{s.cloud_strength,1/(s.cloud_metres*unit),s.cloud_cover,s.cloud_soft},blown[]{static_cast<float>(way*.8),static_cast<float>(way*.6),light,0};
+        // The pattern lies around the point looked at, where the sun through it meets height 0.
+        Reconstruction::CameraBasis basis;if(light>0&&Reconstruction::DeriveCameraBasis(f.camera,basis)){const float ground=s.haze_ground_metres*unit,far_=(std::max)(basis.position[2]-ground,0.f)/(std::max)(-basis.forward[2],.35f);
+            for(unsigned k=0;k<2;++k)c.map[k]=basis.position[k]+basis.forward[k]*far_-f.sun.direction[k]/f.sun.direction[2]*ground;}
+        c.map[2]=s.cloud_metres*unit/40;
+        std::memcpy(c.cloud,cloud,16);std::memcpy(c.way,blown,16);c.mask=f.sun_mask;c.view=s.view;std::memcpy(data,&c,sizeof(c));};
+    p.stages={{STAGE(CloudMap),{},{clouds},1,512},{STAGE(CloudShadow),{distance,distance,distance,distance,normal,Color,clouds},{ColorOut}}};add(p);
 #undef STAGE
     return hr;
 }
