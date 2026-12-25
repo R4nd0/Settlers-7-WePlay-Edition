@@ -51,6 +51,13 @@ ON_PAVING = ('[branch] if (g_RemasterRelief.w > 0) { RemasterFrame f = RemasterS
              'float2 way = RemasterRelief(g_DetailNormalMap, i.m_TexCoord0.zw, 0, float3(1, 0, 0), float3(0, 1, 0), f, 1); i.m_TexCoord0.zw += dx * way.x + dy * way.y; '
              'i.m_Weight.y = max(i.m_Weight.y, f.fade); } }\n    ')
 CRAFT = 'RemasterCraft(i.m_TexCoord.xy, i.m_View.xyz, i.m_Normal.xyz, 1);\n    '  # carts and ships only
+# Own drawn surfaces: the derivatives before the relief moves the coordinates.
+FLAT = 'float4 wide = float4(ddx(i.m_TexCoord.xy), ddy(i.m_TexCoord.xy));\n    '
+DRAWN = 'RemasterSurfaces(i.m_TexCoord.xy, wide, 1);\n    '
+# Fortifications mix two places of one picture: the drawing follows the stronger one.
+FLAT_WALL = FLAT + 'float4 wide2 = float4(ddx(i.m_TexCoord2.xy), ddy(i.m_TexCoord2.xy));\n    '
+DRAWN_WALL = ('float second = i.m_TexCoord2.z > .5f; RemasterSurfaces(lerp(i.m_TexCoord.xy, i.m_TexCoord2.xy, second), lerp(wide, wide2, second), '
+              'abs(i.m_TexCoord2.z * 2 - 1));\n    ')
 LAYER = 'RemasterGround(i.m_TexCoord0, i.m_TexCoord1.zw, i.m_TexCoord1.xy, {});'
 SIDES = 'i.m_Weight = RemasterSides(i.m_Weight, i.m_TexCoord1); '
 WORLD = 'RemasterRockWorld(i.m_TexCoord1 * {}, i.m_Weight);'
@@ -62,11 +69,12 @@ PROGRAMS = {
     'Mountain': {'PSMountain0Main': ('PSMountain0In', ROCK, 'RemasterRockUV(i.m_TexCoord.xy * 15, i.m_Tangent, i.m_Binormal);')},
     'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, (ON_PAVING if n == 'BumpLayer' else '') + LAYER.format('i.m_WSView.xyz' if n == 'Layer' else '0')) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
     'Clutter': {'PSGrassMain': ('PSGrassIn', GROUND, 'RemasterTuft(i.m_TerrainTexCoord.zw * 64);')},  # 64 tiles of 32 m
-    'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT + (ON_CUT if 'Alpha' in n else ON_STONE)) for n in (
+    'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT + FLAT + (ON_CUT if 'Alpha' in n else ON_STONE) + DRAWN) for n in (
         'DiffuseNormalSpecularStandard', 'DiffuseNormalSpecularAlphaStandard',
         'DiffuseNormalSpecularPlayerColor', 'DiffuseNormalSpecularAlphaPlayerColor')},
-        **{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT.replace('i.m_View.xyz', '0').replace('1);', '0);')) for n in ('DiffuseNormalStandard', 'DiffuseNormalAlphaStandard')},
-        'PSRoofMain': ('PSRoofIn', STONE, ON_STONE), 'PSRoofAlphaMain': ('PSRoofIn', STONE, ON_CUT), 'PSFortificationMain': ('PSFortificationIn', STONE, ON_WALL)}}
+        **{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT.replace('i.m_View.xyz', '0').replace('1);', '0);') + FLAT + DRAWN) for n in ('DiffuseNormalStandard', 'DiffuseNormalAlphaStandard')},
+        'PSRoofMain': ('PSRoofIn', STONE, FLAT + ON_STONE + DRAWN), 'PSRoofAlphaMain': ('PSRoofIn', STONE, FLAT + ON_CUT + DRAWN),
+        'PSFortificationMain': ('PSFortificationIn', STONE, FLAT_WALL + ON_WALL + DRAWN_WALL), 'PSConstructionSiteMain': ('PSConstructionSiteIn', STONE, FLAT + DRAWN)}}
 
 
 class Compiler:
@@ -119,7 +127,7 @@ def compose(text, define, own, programs, part):
 
 
 def inspect(listing):
-    """Registers a program declares or uses: a replacement may add only s12 to s14 and c216 to c220."""
+    """Registers a program declares or uses: a replacement may add only s12 to s14 and c216 to c223."""
     body = '\n'.join(line for line in listing.splitlines() if not line.strip().startswith('//'))
     if 'ps_3_0' not in body:
         raise ValueError('Not a ps_3_0 program.')
@@ -179,7 +187,7 @@ def build(archive, own=None, samples=None):
                     if known_as not in made:
                         code = assets.executable(compiler(text, 'Remaster_' + name))
                         old, new = inspect(compiler.listing(original)), inspect(compiler.listing(code))
-                        if (not set(new['samplers']) <= {*old['samplers'], 12, 13, 14} or not set(new['constants']) <= {*old['constants'], *range(216, 223)}
+                        if (not set(new['samplers']) <= {*old['samplers'], 12, 13, 14} or not set(new['constants']) <= {*old['constants'], *range(216, 224)}
                                 or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= 12 or max(old['constants']) >= 216):
                             raise ValueError(f'{name} needs more than the original offers.')
                         if code not in programs:

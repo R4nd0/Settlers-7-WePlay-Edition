@@ -265,11 +265,108 @@ float3 CraftLight(float3 c, float3 view, float3 n, float3 a, float3 s, float sha
     return (iron * s_CraftIron + plank * wood + sail * s_CraftSail) * s_Craft;
 }
 
+// Own drawn surfaces (docs/REMASTER-MATERIALS.md, "Surfaces"). A class map made on the player's PC says
+// what is painted where: stone, plaster, wood... The base picture itself tells which one it is: its smallest
+// level is the same whatever size the game has loaded. An unknown picture changes nothing.
+sampler2D g_SurfaceClass : register(s13);  // A8L8: table, then the class maps (material_classes.py); no levels
+sampler2D g_SurfaceDraw  : register(s14);  // 4 x 4 squares: slope, tone, height; mean .5 (surfaces.py)
+float4 g_Surface : register(c223);         // tone, slope, light, 1 / height of the class picture. x 0: off
+
+static float  s_Class = 0;         // number of the class, 0 none
+static float  s_ClassAmount = 0;   // faded with the distance and at the borders of a class
+static float3 s_ClassTone = 1;
+static float2 s_ClassSlope = 0;    // along tangent and binormal
+static float  s_ClassGloss = 1;
+
+// Tone, slope and broad patches per class; gloss: how much the drawn tone changes the highlight.
+static const float4 SurfaceLook[16] = {
+    float4(0, 0, 0, 0), float4(.20f, .42f, .13f, .8f), float4(.14f, .30f, .12f, .4f), float4(.25f, .42f, .14f, .7f),
+    float4(.20f, .38f, .16f, 1), float4(.27f, .55f, .15f, .3f), float4(.16f, .30f, .16f, 1.4f), float4(.15f, .35f, .08f, .2f),
+    float4(0, 0, 0, 0), float4(.22f, .45f, .10f, .2f), float4(.16f, .32f, .14f, .5f), float4(.27f, .48f, .16f, .3f),
+    float4(.16f, .30f, .12f, .8f), float4(.15f, .3f, .1f, .5f), float4(.15f, .3f, .1f, .5f), float4(.15f, .3f, .1f, .5f)};
+
+float4 SurfaceEntry(float x, float y) { return tex2Dlod(g_SurfaceClass, float4((x + .5f) / 2048, (y + .5f) * g_Surface.w, 0, 0)) * 255; }
+
+// d: derivatives of the coordinates before any relief moved them. share: of the picture at this place.
+void RemasterSurfaces(float2 uv, float4 d, float share)
+{
+    [branch] if (g_Surface.x > 0)
+    {
+        float3 a = tex2Dlod(g_BaseMap, float4(13.5f / 16, 6.5f / 16, 0, 15)).rgb, b = tex2Dlod(g_BaseMap, float4(10.5f / 16, 11.5f / 16, 0, 15)).rgb;
+        float3 c = tex2Dlod(g_BaseMap, float4(1.5f / 16, 1.5f / 16, 0, 15)).rgb, e = tex2Dlod(g_BaseMap, float4(3.5f / 16, 7.5f / 16, 0, 15)).rgb;
+        float4 k = floor(float4(a.r, b.r, c.r, e.b) * 31.875f + .01f);
+        float4 found = SurfaceEntry(k.x * 32 + k.y, k.z * 32 + k.w);
+        [branch] if (found.r > .5f && abs(found.a - (a.g + b.g + c.g + e.r) * 63.75f) < 5)
+        {
+            float4 corner = SurfaceEntry(1024 + found.r, 0) * 32, size = SurfaceEntry(1024 + found.r, 1);
+            float side = size.r * 32, metres = exp2(size.a / 16 - 4);
+            // Metres per pixel: whole at 2 cm, gone at 10 cm, where nothing of it could be seen any more.
+            float pixel = sqrt(max(dot(d.xy, d.xy), dot(d.zw, d.zw))) * metres, near = 1 - smoothstep(.045f, .11f, pixel);
+            [branch] if (near > 0)
+            {
+                float2 cell = corner.ra + clamp(frac(uv) * side, .5f, side - .5f);
+                float id = SurfaceEntry(floor(cell.x), floor(cell.y)).r;
+                float kind = floor(id / 16 + .01f);
+                [branch] if (kind > .5f)
+                {
+                    float turn = (id - kind * 16) * .3926991f, co, si;
+                    sincos(turn, si, co);
+                    s_Class = kind;
+                    s_ClassAmount = near * share * tex2Dlod(g_SurfaceClass, float4(cell.x / 2048, cell.y * g_Surface.w, 0, 0)).a;
+                    // Squares of 2 m; 448 of 512 texels repeat, the rest is their wrapped edge.
+                    float2x2 way = float2x2(co, si, -si, co);
+                    float scale = metres / 2;
+                    float2 at = mul(way, uv) * scale, dx = mul(way, d.xy) * scale, dy = mul(way, d.zw) * scale;
+                    float2 slot = float2(fmod(kind, 4), floor(kind / 4)) * .25f + .015625f;
+                    float4 one = tex2Dgrad(g_SurfaceDraw, slot + frac(at) * .21875f, dx * .21875f, dy * .21875f) * 2 - 1;
+                    // The same drawing larger: patches that are seen from farther away and hide the repeat.
+                    float4 two = tex2Dgrad(g_SurfaceDraw, slot + frac(at * .29f + .37f) * .21875f, dx * .0634f, dy * .0634f) * 2 - 1;
+                    float4 look = SurfaceLook[kind];
+                    float tone = one.z * look.x + two.z * look.z;
+                    // What the game has painted comes out clearer: joints, edges of tiles, grain.
+                    const float3 Grey = float3(.299f, .587f, .114f);
+                    float here = dot(tex2Dgrad(g_BaseMap, uv, d.xy, d.zw).rgb, Grey), wide = max(pixel * 5, .05f) / metres;
+                    float around = dot(tex2Dgrad(g_BaseMap, uv, float2(wide, 0), float2(0, wide)).rgb, Grey);
+                    float drawn = clamp((here + .06f) / (around + .06f), .7f, 1.35f) - 1;
+                    // In a painted joint our own drawing steps back.
+                    float open = saturate(1 + drawn * 2.5f);
+                    float all = s_ClassAmount * g_Surface.x;
+                    s_ClassTone = max(.3f, 1 + (tone * open + drawn * .35f) * all) * (1 + float3(.10f, .02f, -.12f) * (two.z * all));
+                    float2 slope = float2(co * one.x + si * one.y, co * one.y - si * one.x) + float2(co * two.x + si * two.y, co * two.y - si * two.x) * .35f;
+                    s_ClassSlope = slope * (look.y * open * s_ClassAmount * g_Surface.y);
+                    s_ClassGloss = max(0, 1 + one.z * look.w * s_ClassAmount * g_Surface.z);
+                }
+            }
+        }
+    }
+}
+
+// Light that only this class has, added to the lit colour. c albedo, a light of the sky.
+float3 SurfaceLight(float3 c, float3 view, float3 n, float3 a, float shadow)
+{
+    float3 light = g_PSSunDirection.xyz, sun = g_PSSunDiffuseColor.rgb, h = normalize(view + light), out_ = 0;
+    float edge = pow(1 - saturate(dot(view, n)), 4), lit = saturate(dot(n, light) * 3) * shadow, half_ = saturate(dot(n, h));
+    if (s_Class == 6)  // forged metal: a horizon and a narrow light in its own colour
+    {
+        float up = reflect(-view, n).z, band = smoothstep(-.12f, .1f, up) * (1 - .55f * smoothstep(.2f, .8f, up));
+        out_ = lerp(1, c / max(max(c.r, max(c.g, c.b)), .05f), .6f) * (a * (.05f + .32f * band * (.35f + edge)) + sun * (lit * .30f * pow(half_, 40)));
+    }
+    if (s_Class == 7)  // canvas: the sun shines through from behind, in the cloth's own warm colour
+        out_ = c * lerp(1, c, .5f) * sun * float3(1, .88f, .66f) * (.42f * saturate(-dot(n, light)) * (.55f + .5f * saturate(dot(-view, light) * .5f + .5f)));
+    if (s_Class == 4) out_ = sun * (lit * .07f * pow(half_, 22)) + a * (edge * .08f);  // glazed a little
+    if (s_Class == 5) out_ = c * sun * (lit * .22f * pow(half_, 9));                   // straw: a silky shine
+    if (s_Class == 11 || s_Class == 3) out_ = a * c * (.25f * edge);                   // dry wood: a pale edge
+    if (s_Class == 12) out_ = sun * (lit * .10f * pow(half_, 12));                     // leather
+    return out_ * (s_ClassAmount * g_Surface.z);
+}
+
 // Stronger relief from the shipped normal map: its slope grows, the surface itself stays.
 float3 RemasterNormal(float2 uv, float3 t, float3 b, float3 n)
 {
     float3 r = GetWorldSpaceNormal(uv, t, b, n), g = normalize(n);
-    return normalize(r + (r - g * dot(r, g)) * (g_RemasterStone.x * (1 + .8f * s_Deep + .7f * s_Craft)));
+    r += (r - g * dot(r, g)) * (g_RemasterStone.x * (1 + .8f * s_Deep + .7f * s_Craft));
+    [branch] if (s_ClassAmount > 0) r = normalize(r) + t * s_ClassSlope.x + b * s_ClassSlope.y;
+    return normalize(r);
 }
 float3 RemasterNormal(float2 uv, float3 t, float3 b, float3 n, float3 m) { return GetWorldSpaceNormal(uv, t, b, n, m); }
 
@@ -279,7 +376,7 @@ float3 RemasterNormal(float2 uv, float3 t, float3 b, float3 n, float3 m) { retur
 float3 RemasterSpecular(float intensity, float exponent, float3 light, float3 view, float3 n)
 {
     float3 old = GetSpecularLight(intensity, exponent, light, view, n);
-    float gloss = saturate(intensity);
+    float gloss = saturate(intensity * s_ClassGloss);
     float3 dx = ddx(n), dy = ddy(n), h = normalize(view + light);
     float width = 2 / (lerp(8, 70, sqrt(gloss)) + 2);
     width = min(1, width + min(.35f, (dot(dx, dx) + dot(dy, dy)) * g_RemasterStone.w));
@@ -293,13 +390,14 @@ float3 RemasterSpecular(float intensity, float exponent, float3 light, float3 vi
 float3 RemasterSpecular(float i, float e, float3 l, float3 v, float3 n, float3 c) { return GetSpecularLight(i, e, l, v, n, c); }
 float3 RemasterSpecular(float i, float e, float3 v, float3 n) { return RemasterSpecular(i, e, g_PSSunDirection.xyz, v, n); }
 
-float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s) { return GetColor(c * s_CraftTone, o, a, d, s); }
+float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s) { return GetColor(c * (s_CraftTone * s_ClassTone), o, a, d, s); }
 float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s, float3 shadow)
 {
     // The original keeps a third of the sun's highlight in full shadow.
     float3 craft = 0;
     [branch] if (s_Craft > 0) craft = CraftLight(c, s_CraftView, s_CraftNormal, a, s, shadow.r);
-    float3 lit = (c * s_CraftTone + o) * (a + d * shadow) + craft;
+    [branch] if (s_ClassAmount > 0) craft += SurfaceLight(c * s_ClassTone, s_CraftView, s_CraftNormal, a, shadow.r);
+    float3 lit = (c * (s_CraftTone * s_ClassTone) + o) * (a + d * shadow) + craft;
     return saturate(lit + s * lerp(shadow + .333f, shadow, g_RemasterStone.y) + s_Sky * a);
 }
 #define GetWorldSpaceNormal RemasterNormal
