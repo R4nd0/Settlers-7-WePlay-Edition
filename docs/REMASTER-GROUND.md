@@ -1,6 +1,6 @@
 # Ground mesh without level changes
 
-> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Approved by the owner on 2026-12-26 and switched on with level Full in the development state; not yet in a published package ([LOD](REMASTER-LOD.md), section 5).
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Approved by the owner on 2026-12-26 and switched on with level Full; in the package since rc4.21-dev.1 ([LOD](REMASTER-LOD.md), section 5).
 
 Part of the order "no visible LOD change" (docs/REMASTER-LOD.md). Switch `S7_FINE_GROUND=1`, off by default, for
 all three editions. Addresses below are those of the Ubisoft image; Steam: `native/steam_lod.h`, Gold: `native/ground_level.inc`.

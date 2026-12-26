@@ -1974,4 +1974,5 @@ room needs the newest WePlay version" (`r_...` in `mixed_lobby_choice.lua` and t
 `crossplay_lobby_version` to it in `online_session.py`. New menus alone would give the rooms a new ID, and rc4.20 could
 not join at all.
 
-Open: not yet seen in a running game, neither the fault nor the cure; two PCs in one LAN with this version.
+Fault and cure were seen in games on one PC on 2026-12-26 (two players, four rooms, one with save and reload).
+Open: rooms of three or more with two Golds, two PCs, Internet.

@@ -1,6 +1,6 @@
 # Level of detail without a visible change
 
-> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Built and run on all three editions. Approved by the owner on 2026-12-26 and switched on with level Full in the development state; not yet in a published package. Adapters with the cure for rocks at 350 m: `15b3caaf` (Ubisoft and Steam), `46a83029` (Gold), source 90c81907. They replace `f5b0ac1a` and `77997cf9`, which were never in a package.
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Built and run on all three editions. Approved by the owner on 2026-12-26 and switched on with level Full; in the package since rc4.21-dev.1. Adapters with the cure for rocks at 350 m: `04bc2496` (Ubisoft and Steam), `666824e5` (Gold), source 90c81907. They replace `f5b0ac1a` and `77997cf9`, which were never in a package.
 
 Goal (owner, 2026-12-25): nothing pops, no front runs ahead of the camera. Native side: adapter,
 `native/lod_dissolve.*`. Picture side: On12 host. Status of each part: section 5.
@@ -346,7 +346,7 @@ and the laboratory's list of adapters, not from a log inside the game.
 
 ## 9. Open points (nothing is cured here any more before the release)
 
-- **Rocks at 350 m** are cured (section 5) in the pinned adapters `15b3caaf` / `46a83029`. Films of the
+- **Rocks at 350 m** are cured (section 5) in the pinned adapters `04bc2496` / `666824e5`. Films of the
   zoom at the default detail: map 7 with Full 21 pixels of rock a step and 287 in all (before, with Subtle: 83 and 319; Full was not filmed
   before), save 69 with Full no change of a rock and 365 in all, mostly ground and drifting smoke. The film of map 7 used a build of the same
   source from another folder, whose hash differs.

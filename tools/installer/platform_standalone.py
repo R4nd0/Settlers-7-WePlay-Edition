@@ -101,11 +101,12 @@ HISTORY_OPEN_ROOM = 'f0aaeb222e7934fc379ee9d118ff1207296b75614be9f241625bfab2ecf
 # three editions. Owner approved in chat 2026-12-24.
 HISTORY_SAVED_ROOM = '989a0965246cfec5ff09789336603b567ed03fa39c148aa0aa0908518c79f16a'
 # Detail levels dissolve instead of jumping, with the switches of on12_pipeline.SMOOTH_LOD (docs/REMASTER-LOD.md, commit
-# 90c81907); without them it behaves like HISTORY_SAVED_ROOM. One adapter for Ubisoft and Steam. Clean git-archive build at
-# G:/Claude/Projects/Weplay/adapter-build-remaster1/l7-90c81907 (two builds, same hash). Turn checksums in single player
-# with the switches off and on: about 1000 turns on each edition, no difference. It replaces f5b0ac1a, which was never in
-# a package. Owner approved in chat 2026-12-26 for the development release.
-HISTORY_SMOOTH_LOD = '15b3caafca63e0ffb6544b092e3a01dd3b14536408e67d0f75418b4136757fa6'
+# a6b37ffc); without them it behaves like HISTORY_SAVED_ROOM. A Gold guest can also join a Gold host's room
+# (crossplay_room_editions.h). One adapter for Ubisoft and Steam. Clean git-archive build at
+# G:/Claude/Projects/Weplay/adapter-build-remaster1/p6-a6b37ffc (two builds, same hash). One-PC lab r4c: Ubisoft host with
+# Steam and Gold, save and reload, equal turn records. The turn checksums with the switches off and on were made with its
+# predecessor 15b3caaf (90c81907), which was never in a package. Owner approved in chat 2026-12-26 for the development release.
+HISTORY_SMOOTH_LOD = '04bc2496946d506770e0721263f09788e68d03603a75fa42cc7b24fa97a07257'
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
                 (False,True):'393b1cb398b09c47aa93839b512222afdb7375dbe31e373fd6dad2c91ccf895a',
@@ -185,9 +186,10 @@ GOLD_OPEN_ROOM = 'f79b8dd6acaa2381599fe61ab308319648e9d156afb418d66956da05a5040a
 # G:/Claude/Projects/Weplay/adapter-build-room48 with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom
 # (two builds, same hash). One-PC lab r16, also as host. Owner approved in chat 2026-12-24.
 GOLD_SAVED_ROOM = '676a483ba2244e3de140efe040dfafb8f4f8904138e70538dbdaa99a7476f519'
-# Same detail levels as HISTORY_SMOOTH_LOD for Gold; clean git-archive build of 90c81907 in the same folder (two builds,
-# same hash). It replaces 77997cf9, which was never in a package. Owner approved in chat 2026-12-26 for the development release.
-GOLD = '46a83029371795d93dde45088669c5a966b00deac53dcd7a10afc813ee4b7e0c'
+# Same detail levels and room rule as HISTORY_SMOOTH_LOD for Gold; clean git-archive build of a6b37ffc in the same folder
+# (two builds, same hash). One-PC lab gold-p2 and gold-p3: Gold host with Gold guest, four rooms, one with save and reload.
+# It replaces 46a83029, which was never in a package. Owner approved in chat 2026-12-26 for the development release.
+GOLD = '666824e5d5e6de8531bf576328b5459753feb715f15543c308f42c75687feb58'
 # These adapters know the switches of on12_pipeline.SMOOTH_LOD; the launcher sets them for no other.
 SMOOTH_LOD_ADAPTERS = frozenset((HISTORY_SMOOTH_LOD, GOLD))
 # Adapters that carry bind-room (late room binding); a plain start of these may take a room later.

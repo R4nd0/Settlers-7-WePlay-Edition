@@ -7,9 +7,9 @@ What changed for players, newest version first. Dates are the dates of the Git t
 - **Rule for every version: all players in one multiplayer match need the same WePlay version.** After most updates the launcher offers **Update / repair** once; it renews your separate game copy and keeps saves and settings. Close Settlers 7 before updating.
 - Regel für jede Version: Alle Spieler einer Mehrspielerpartie brauchen dieselbe WePlay-Version. Nach den meisten Updates bietet der Launcher einmal **Aktualisieren / reparieren** an; Spielstände und Einstellungen bleiben erhalten. Schließe Siedler 7 vor dem Update.
 
-## rc4.21-dev.1 (Entwurf / draft)
+## rc4.21-dev.1 (2026-12-26)
 
-Development-Version, noch nicht veröffentlicht. / Development version, not released yet. [Notes](docs/RC4.21-DEV.1-RELEASE-NOTES.md)
+Development-Version. / Development version. [Notes](docs/RC4.21-DEV.1-RELEASE-NOTES.md)
 
 **Deutsch**
 
@@ -19,7 +19,8 @@ Development-Version, noch nicht veröffentlicht. / Development version, not rele
 - **Neue Namen:** „DXVK (kompatible Grafik)“ war „Standard“, „D3D9 (legacy)“ war „Ohne Vulkan“.
 - **Spielsprache wählbar:** Deutsch, Englisch und Polnisch mit Stimmen; Französisch, Italienisch, Spanisch, Niederländisch und Tschechisch (nicht in Gold) nur als Text, gesprochen wird dann Englisch.
 - **DXVK** nimmt mit „Automatisch“ die stärkere Grafikkarte.
-- **Grenzen:** Alle in einem Raum brauchen rc4.21-dev.1. Getestet nur auf einem PC mit einer AMD-Karte (RX 9070 XT). NVIDIA, Intel und ältere AMD-Karten sind nicht getestet. Mit +400 % Details fiel der Test-PC beim Zoomen über sehr große Städte auf 51 bis 55 FPS. Stelle die Details dann niedriger. Einzelne ferne Felsen springen noch um, einer auf Kampagnenkarte 7. **Im LAN spielen** ist von WePlay Online getrennt und braucht auf allen PCs dieselbe Version. Mit Gold als Host: bitte von Hand speichern.
+- **Behoben:** Gold mit Gold in WePlay Online; der Gast blieb bei „Joining the lobby…“ hängen.
+- **Grenzen:** rc4.20 kann in WePlay Online mitspielen, außer wenn bei einem Gold-Host weitere Gold-Spieler dabei sind. Getestet nur auf einem PC mit einer AMD-Karte (RX 9070 XT). NVIDIA, Intel und ältere AMD-Karten sind nicht getestet. Mit +400 % Details fiel der Test-PC beim Zoomen über sehr große Städte auf 51 bis 55 FPS. Stelle die Details dann niedriger. Einzelne ferne Felsen springen noch um, einer auf Kampagnenkarte 7. **Im LAN spielen** ist von WePlay Online getrennt und braucht auf allen PCs dieselbe Version. Mit Gold als Host: bitte von Hand speichern.
 
 **English**
 
@@ -29,7 +30,8 @@ Development-Version, noch nicht veröffentlicht. / Development version, not rele
 - **New names:** "DXVK (compatible graphics)" was "Standard", "D3D9 (legacy)" was "Without Vulkan".
 - **Choose the game language:** German, English and Polish with voices; French, Italian, Spanish, Dutch and Czech (not in Gold) as text only, with English speech.
 - **DXVK** uses the stronger graphics card on "Automatic".
-- **Limits:** everyone in a room needs rc4.21-dev.1. Tested on only one PC with an AMD card (RX 9070 XT). NVIDIA, Intel and older AMD cards are not tested. At +400 % detail, zooming over very large towns fell to 51 to 55 FPS on the test PC. Lower the detail setting if this happens. A few distant rocks still jump, one of them on campaign map 7. **Play on LAN** is separate from WePlay Online and needs the same version on all PCs. With Gold as host, please save by hand.
+- **Fixed:** Gold with Gold in WePlay Online; the guest got stuck at "Joining the lobby...".
+- **Limits:** rc4.20 can join in WePlay Online, except when a Gold host has more Gold players in the room. Tested on only one PC with an AMD card (RX 9070 XT). NVIDIA, Intel and older AMD cards are not tested. At +400 % detail, zooming over very large towns fell to 51 to 55 FPS on the test PC. Lower the detail setting if this happens. A few distant rocks still jump, one of them on campaign map 7. **Play on LAN** is separate from WePlay Online and needs the same version on all PCs. With Gold as host, please save by hand.
 
 ## rc4.20 (2026-12-24)
 

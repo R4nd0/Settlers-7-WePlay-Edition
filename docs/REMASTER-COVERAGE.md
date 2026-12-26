@@ -88,7 +88,7 @@ What works on more than single programs:
 |---|---|
 | Passes on the finished picture: indirect light, contact and cloud shadows, light shafts | game / game / game |
 | Finer rock meshes, tree cards from the models | game / game / game |
-| Changes of detail without a visible switch ([LOD](REMASTER-LOD.md)) | game / game / game; approved 2026-12-26, not yet in a published package |
+| Changes of detail without a visible switch ([LOD](REMASTER-LOD.md)) | game / game / game; in the package since rc4.21-dev.1 |
 
 About 50 to 320 draws per frame were outside the counted set: they are the **rivers**, which the
 game draws with the program of medium quality (50 to 309 of them, replaced by the water part), plus
