@@ -116,6 +116,25 @@ light: they fill during the first frames. Own programs: made at the first draw t
 picture. Far tree cards are complete before the world opens. The castle under the mouse pointer turns bright in the
 first pictures: that comes from the game (the dissolve of `REMASTER-LOD.md` changed no draw there).
 
+**Frame rate of the first seconds.** With the jump gone (film a10) the first 90 frames still run at about 25 a second, later 41.
+From frame 640 on the counters show no new pipeline, program or static buffer, and the start without upscaler and effects was as
+slow; the cause is open. `native/on12_spatial_hook_start.h` measures it: every moment of the game's render thread belongs to one part.
+In the live report `start_first` (frames 1 to 3), `start_early` (4 to 120) and `start_later` (241 to 360, to compare) give for each part
+`[sum ms, longest ms, calls]`:
+
+| part | what |
+|---|---|
+| `game` | everything outside the parts below: simulation, state calls, locks of buffers and textures |
+| `draw`, `draw_d3d` | our work around a draw; the draw in the runtime, with uploads of managed textures |
+| `scene` | end of the scene: handing it to the worker and taking the result |
+| `worker`, `limiter`, `present` | handing the finished picture over, with waits for the worker; the frame limiter; Present of the runtime |
+| `make`, `upload`, `readback` | the game makes textures and buffers, updates textures and surfaces, reads targets back |
+| `frame`, `report` | our work between two frames; this report |
+
+`threads_own` and `threads_all` say how many processors the render thread and the whole process kept busy: a slow part with
+`threads_own` well under 1 waits, for the graphics card for example. `page_faults` and `read_kb` show new memory and files.
+`start_frames_us` lists `[frame, game, draws]` for the first 120 frames. After 360 frames the timers rest.
+
 No picture is held or faded over the start. The host cannot tell a multiplayer match, where the view must not be covered.
 
 **To check:** in the live report `scene_light_frames` - `reconstruction_submitted` (was 82, a few frames expected),

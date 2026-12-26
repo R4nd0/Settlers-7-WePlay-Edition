@@ -64,6 +64,7 @@ struct Guard {
 }
 #include "on12_spatial_hook_host.h"
 #include "on12_spatial_hook_scene.h"
+#include "on12_spatial_hook_start.h"
 #include "on12_spatial_hook_presentation.h"
 #include "on12_spatial_hook_temporal.h"
 #include "on12_spatial_hook_reconstruction.h"
