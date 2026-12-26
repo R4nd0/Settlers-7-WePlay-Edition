@@ -42,9 +42,11 @@ weicher Schatten. In „Voll“ ziehen Wolkenschatten über das Land.
 ![Fluss an einer Burg: links Original, rechts Remaster](screenshots/remaster/river.jpg)
 
 *Fluss an einer Burg. Helleres, klareres Wasser und feiner gezeichneter Fels.*
+
 ![Wasserfall: links Original, rechts Remaster](screenshots/remaster/waterfall.jpg)
 
 *Wasserfall. Das Wasser fällt in feinen Strähnen, der Fels hat Risse und Schichten.*
+
 <!-- PIC night-water -->
 
 **Boden und Fels.** Gras, Erde und Sand haben eine feine Struktur, nah, fern und am Kartenrand. Klippen haben feinere Formen, Risse und Schichten.
@@ -302,9 +304,11 @@ With "Full", cloud shadows drift over the land.
 ![River beside a castle: original on the left, remaster on the right](screenshots/remaster/river.jpg)
 
 *River beside a castle. Brighter, clearer water and rock drawn in finer detail.*
+
 ![Waterfall: original on the left, remaster on the right](screenshots/remaster/waterfall.jpg)
 
 *Waterfall. The water falls in fine strands; the rock has cracks and layers.*
+
 <!-- PIC night-water -->
 
 **Ground and rock.** Grass, soil and sand have a fine structure, near, far and at the map edge. Cliffs have finer shapes, cracks and layers.
