@@ -108,6 +108,7 @@ No game picture shows it.
 first and lock only when there is work. Product runtime `9d26fadf...`; the host and the lab tools still
 accept `82229291...`, so older payloads and a new host beside the old runtime start.
 Two builds of the same source differ in four bytes (link times): the pin names one file, not the source.
+Later savings per draw in the runtime: [ON12-DRAW-CPU](ON12-DRAW-CPU.md).
 
 ## Worker answer
 The host sent the frame to the worker and then asked the pipe until the answer came, before

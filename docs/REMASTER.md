@@ -258,6 +258,7 @@ At +400 % detail distance the smooth changes cost +0.3 to +1.9 ms on the main th
 | [ON12-HOOK-MODULES](ON12-HOOK-MODULES.md) | structure of the host hook, adding a feature |
 | [ON12-HOOK-CPU](ON12-HOOK-CPU.md) | processor time per draw |
 | [ON12-LOADING](ON12-LOADING.md) | shorter pauses when the view changes |
+| [ON12-DRAW-CPU](ON12-DRAW-CPU.md) | less work per draw in the runtime |
 
 **Beside them:** [Detail distance and shadows](graphics/ENGINE.md#detail-distances) (detail distance, shadows, in every graphics mode) and
 [Shadow acne](graphics/ENGINE.md#acne-on-rocks-and-buildings-depth-bias) (flickering shadows on rock and houses).

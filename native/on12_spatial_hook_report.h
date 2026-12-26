@@ -11,7 +11,7 @@ std::string LimiterReport(){
     for(size_t n=0;n<std::size(names);++n)t<<(n?",":"")<<'"'<<names[n]<<"\":"<<temporal_reject_counts[n];t<<'}';
     const auto a=LoadingAids();t<<",\"loading_supported\":"<<(a.size?"true":"false")<<",\"loading_flags\":"<<a.flags<<",\"loading_heaps\":"<<a.heaps<<",\"loading_clean\":"<<a.clean<<",\"loading_placed\":"<<a.placed<<",\"loading_live\":"<<a.live
         <<",\"loading_missed\":"<<a.missed<<",\"loading_buffer_failures\":"<<a.buffer_failures<<",\"loading_fresh_locks\":"<<a.fresh_locks<<",\"loading_known\":"<<a.loaded<<",\"loading_ready\":"<<a.ready<<",\"loading_served\":"<<a.served<<",\"loading_waited\":"<<a.waited
-        <<",\"loading_new\":"<<a.fresh<<",\"loading_failed\":"<<a.failed<<",\"loading_dropped\":"<<a.dropped<<",\"loading_saved\":"<<a.saved<<",\"loading_ahead_ms\":"<<a.ahead_us/1000<<",\"loading_own_ms\":"<<a.own_us/1000<<",\"loading_waited_ms\":"<<a.waited_us/1000;
+        <<",\"loading_new\":"<<a.fresh<<",\"loading_failed\":"<<a.failed<<",\"loading_dropped\":"<<a.dropped<<",\"loading_saved\":"<<a.saved<<",\"loading_ahead_ms\":"<<a.ahead_us/1000<<",\"loading_own_ms\":"<<a.own_us/1000<<",\"loading_waited_ms\":"<<a.waited_us/1000<<",\"draw_flags\":"<<DrawAids();
     return t.str();}
 void Live() noexcept {
     try {
