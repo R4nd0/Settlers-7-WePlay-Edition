@@ -1,6 +1,6 @@
 # Level of detail without a visible change
 
-> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Built and run on all three editions. Approved by the owner on 2026-12-26 and switched on with level Full in the development state; not yet in a published package. Adapters: `f5b0ac1a` (Ubisoft and Steam), `77997cf9` (Gold).
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Built and run on all three editions. Approved by the owner on 2026-12-26 and switched on with level Full in the development state; not yet in a published package. Adapters: `f5b0ac1a` (Ubisoft and Steam), `77997cf9` (Gold). Candidate with the cure for rocks at 350 m, not pinned yet: `15b3caaf` (Ubisoft and Steam), `46a83029` (Gold), source 90c81907.
 
 Goal (owner, 2026-12-25): nothing pops, no front runs ahead of the camera. Native side: adapter,
 `native/lod_dissolve.*`. Picture side: On12 host. Status of each part: section 5.
@@ -122,6 +122,8 @@ Not looked at yet: mountains, particles, loading of textures and models.
 | Trees, models (Ubisoft History) | run in the game with the picture side; up to 431 objects in transition at once at +400 %, limit 512 never reached. The film paths hardly contain a version change of a model, so the effect on models is not measured yet |
 | Groups of far cells (Ubisoft History) | buffers of 4 and 8 MiB. Save 69: 11,476 of 44,346 trees were missing beyond 250 m; drawn there 82 % before, 98 % after; vanishing cards on the zoom path 1,873 pixels a step before, below 33 after |
 | Large rocks beyond 350 m (Ubisoft History) | what a group has no kind for is drawn as a single rock, from 3 pixels on. Picture pairs on save 69: the rocks stay. Each far cell keeps a short list of its rocks. Main thread at +400 %, map 7: +0.15 ms with 1,180 such rocks (one run); GPU at most +0.04 ms. A rock changes its brightness a little when it goes into its group, at about 250 m depth: docs/REMASTER-MATERIALS.md, "One look at every distance" |
+| Single rocks on their way into a group | the group has every rock in the shape for 373 m, so a rock with a finer shape changed at once when its cell went over at 350 m. From 310 m of true distance on a single rock now takes the shape its group will have and dissolves into it (or leaves, if the group has none for it). If the camera is faster than the change, the rest of the old shape dissolves above the group; on the way back the rock begins with the shape of its group. The shape comes from the engine's own choice, so it follows every step of the detail setting; tested for all six. Needs no new place in the engine and works in the three editions alike |
+| Other ready-made groups | none. Only two places call the engine's builder of groups: trees and rocks. Trees and small plants are cards from 180 m at most, before their group at 250 m, and the group holds cards too |
 | Cliffs, single rocks (Ubisoft History) | run in the game without errors. Adapters before 2026-12-25, 16:00 ended cliffs at 582 m by mistake: do not use them |
 | Room in the lists | 32,768 places for models and for rocks. Save 69 and map 7 at +400 %: nothing left out |
 | Shadows of single rocks | end at 8.25 times the engine's distance, at about 4 pixels. Over the last fifth of the way they get thinner in four steps; by distance, not in time, because so few pixels are not worth a memory of each rock. Longer shadows on map 7, +400 %: main thread +0.3 ms, GPU +0.02 ms |
@@ -344,11 +346,12 @@ and the laboratory's list of adapters, not from a log inside the game.
 
 ## 9. Open points (nothing is cured here any more before the release)
 
-- **Rocks still change their shape at once at 350 m of true distance, at the default detail.** There a map cell becomes part of a
-  ready-made group, which has each rock in the shape for 373 m; a rock that still had a finer shape changes hard, as in the
-  original. Map 7 with Subtle: about 80 pixels a step, rocks of up to 25 pixels in height. Not seen at +400 %, where both
-  shapes are the same. It lies in the adapter, so Full has it too (not filmed there). A cure would let single rocks dissolve
-  into the shape of their group before 325 m; that needs a new adapter.
+- **Rocks at 350 m** are cured in the source (section 5) and in the candidate `15b3caaf` / `46a83029`, not in the pinned adapters. Films of the
+  zoom at the default detail: map 7 with Full 21 pixels of rock a step and 287 in all (before, with Subtle: 83 and 319; Full was not filmed
+  before), save 69 with Full no change of a rock and 365 in all, mostly ground and drifting smoke. The film of map 7 used a build of the same
+  source from another folder, whose hash differs.
+- **One part of a rock tower on map 7 still vanishes at once**, about 410 m away, 235 pixels, at the default detail. The original does the
+  same at the same step. The cause is not known. It is not the change from single rock to group: the lists of the group do not change there.
 - Subtle uses the same switches as Full. It has neither the remodelled tree cards nor the ground shadows of far trees: trees
   change their shape more while they dissolve, and woods beyond 227 m stand without shadows.
 - Main thread on a large town (save 69) at +400 %: +1.3 to +1.6 ms with the camera still and +2.5 to +2.7 ms while it moves, instead of +1 ms.

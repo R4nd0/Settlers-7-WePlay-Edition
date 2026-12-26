@@ -298,7 +298,16 @@ uint32_t far_rocks = 0, far_left_out = 0;                                       
 void Mark(Marks& marks, Item* from, Item* to, uint32_t lo, uint32_t hi) { for (; from < to; ++from) marks.Set(*from, lo, hi); }
 
 using AddRock = void(__thiscall*)(unsigned char*, const void*, const float*, const float*, float, float, int, uint32_t);
-int __fastcall ChooseRockLevel(const unsigned char* node, void*, float square, float scale) { return ChooseLevel(*rocks, node, square, scale); }
+// Beyond 35000, measured to the middle of its cell, a rock comes from a ready-made group, with the mesh its group was
+// made with. The engine changed over hard. From 31000 on (a rock is up to 2263 nearer than the middle of its cell) the
+// single rock already takes that mesh, or leaves if its group has none for it, and dissolves into it as into any other.
+// With the engine's own choice for the group's distance this follows every step of the detail setting.
+constexpr float GroupRockSquare = 1.38849e9f;                                   // distance for which the groups are made
+constexpr float GroupShapeFrom = 31000.f * 31000.f;
+int __fastcall ChooseRockLevel(const unsigned char* node, void*, float square, float scale) {
+    if (rocks->phase && square > GroupShapeFrom) square = (std::max)(square, GroupRockSquare);
+    return ChooseLevel(*rocks, node, square, scale);
+}
 #ifndef S7_GOLD_STARTUP
 __declspec(naked) void SelectRockHook() {
     __asm {
@@ -372,14 +381,15 @@ void __fastcall CollectRocksHook(void* renderer) {
 // mesh; the engine keeps the most frequent ones and leaves the rest out, and large rocks are the rare kinds: they
 // vanished with their whole cell. What the group leaves out is drawn as a single rock here, as it is nearer by.
 // A rock: +0 place, +1c scale, +20 size, +2c number of its model, +30 flag, +34 the next one of its cell.
-constexpr float GroupRockSquare = 1.38849e9f;                                   // distance for which the groups are made
 constexpr uint32_t GroupBytes = 0x520, GroupKinds = 18, FarRockLimit = RockItems - 0x1000;
 using AddFarRocks = void(__thiscall*)(unsigned char*, const unsigned char*, uint32_t);
 struct FarRock { const unsigned char* rock, * node; int level; };
-struct FarCell { uint32_t version, built; const void* first; std::vector<FarRock> rocks, shadows; };
+struct FarCell { uint32_t version, built; const void* first; std::vector<FarRock> rocks, shadows, changing; };
+// Rocks of far cells near the border whose single form may have another mesh are followed on, see FarChanges.
+constexpr float ChangeNear = 20000.f, ChangeFar = 45000.f;
 float far_cell_near = 32000.f;                                                   // no rock of a far cell is nearer
 FarCell far_cells[4096];
-void ForgetFarCells() { for (auto& cell : far_cells) { cell.first = nullptr; cell.rocks.clear(); cell.shadows.clear(); } }
+void ForgetFarCells() { for (auto& cell : far_cells) { cell.first = nullptr; cell.rocks.clear(); cell.shadows.clear(); cell.changing.clear(); } }
 bool GroupHas(const unsigned char* group, const void* mesh) {
     const uint32_t kinds = (std::min)(*reinterpret_cast<const uint32_t*>(group + 0x5c), GroupKinds);
     const auto* kind = reinterpret_cast<const void* const*>(group + 0x14);
@@ -400,12 +410,14 @@ FarCell* Known(unsigned char* groups, const unsigned char* cell) {
     const auto version = *reinterpret_cast<const uint32_t*>(versions + number * 24 + 0x14);
     const uint32_t built = *reinterpret_cast<const uint16_t*>(group + 0xa);
     if (known.version == version && known.built == built && known.first == rock) return &known;
-    known.version = version; known.built = built; known.first = rock; known.rocks.clear(); known.shadows.clear();
+    known.version = version; known.built = built; known.first = rock; known.rocks.clear(); known.shadows.clear(); known.changing.clear();
     const auto* const* models_of = *reinterpret_cast<const unsigned char* const* const*>(*Engine<const unsigned char* const*, 0x13799d8>() + 0x28);
     for (; rock; rock = *reinterpret_cast<const unsigned char* const*>(rock + 0x34)) {
         const auto* node = models_of[*reinterpret_cast<const uint32_t*>(rock + 0x2c)];
         // The level its group would have, whatever the distance: by its true distance it would end long before the group.
         const int level = Engine<SelectLod, 0x8c95f0>()(node, GroupRockSquare, *reinterpret_cast<const float*>(rock + 0x1c));
+        if (level != Engine<SelectLod, 0x8c95f0>()(node, ChangeNear * ChangeNear, *reinterpret_cast<const float*>(rock + 0x1c)))
+            known.changing.push_back({rock, node, level});
         if (level < 0) continue;                                                // ends by itself about here
         if (*reinterpret_cast<const float*>(rock + 0x20) * WideRockShadow > far_cell_near) known.shadows.push_back({rock, node, level});
         const auto* const* levels = *reinterpret_cast<const uint32_t* const* const*>(node + NodeLevels);
@@ -430,6 +442,32 @@ void FarShadows(unsigned char* renderer, const FarCell& known, uint32_t passes, 
         if (record) ++record->far_shadows;
     }
 }
+// The camera may be faster than a change. What a single rock still showed of another mesh when its cell became a group
+// dissolves here above the group. And the other way round: the rock is known with the mesh of its group, so when its cell
+// is taken apart it begins with that mesh, however near the camera is by then.
+void FarChanges(unsigned char* renderer, const FarCell& known, uint32_t passes, const float* camera) {
+    auto& r = *rocks;
+    for (const auto& far_rock : known.changing) {
+        const auto* at = reinterpret_cast<const float*>(far_rock.rock);
+        const float x = at[0] - camera[0], y = at[1] - camera[1], z = at[2] - camera[2], square = x * x + y * y + z * z;
+        if (square > ChangeFar * ChangeFar) continue;
+        bool fresh = false;
+        auto* entry = r.table.Get(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(far_rock.rock)), r.clock.frame, fresh);
+        if (!entry) return;
+        const int own = far_rock.level < 0 ? Gone : far_rock.level;
+        const auto choice = Choose(*entry, fresh, far_rock.node, own, r.clock, duration, r.budget);
+        const struct { int level; uint32_t lo, hi; } versions[] = {{choice.shown, 0, choice.part}, {choice.old, choice.part, Levels}};
+        for (const auto& version : versions) {
+            if (version.level < 0 || version.level == Gone || version.level == own || version.lo >= version.hi) continue;
+            const uint32_t before = Count(renderer, 0x3c);
+            if (before >= FarRockLimit) { ++far_left_out; continue; }
+            r.phase = 2; r.forced = version.level;
+            Engine<AddRock, 0x971380>()(renderer, far_rock.node, at, camera, at[7], at[8], far_rock.rock[0x30], passes & ~(ShadowPasses >> 24));
+            r.phase = 0;
+            Mark(r.marks, *reinterpret_cast<Item**>(renderer + 0x38) + before, *reinterpret_cast<Item**>(renderer + 0x38) + Count(renderer, 0x3c), version.lo, version.hi);
+        }
+    }
+}
 void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint32_t passes, const float* camera, uint32_t all) {
     Engine<AddFarRocks, 0x984610>()(groups, cell, passes);
     const uint32_t shadows = rocks->active && !(record && record->no_far_shadows) ? all & ShadowPasses >> 24 : 0;
@@ -441,6 +479,7 @@ void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint3
     if (shadows) FarShadows(groups - 0x8268, known, shadows, camera);
     if (!colour) return;
     auto* renderer = groups - 0x8268;
+    if (rocks->active) FarChanges(renderer, known, passes, camera);
     for (const auto& far_rock : known.rocks) {
         const auto* at = reinterpret_cast<const float*>(far_rock.rock);
         const float x = at[0] - camera[0], y = at[1] - camera[1], z = at[2] - camera[2], scale = at[7];
