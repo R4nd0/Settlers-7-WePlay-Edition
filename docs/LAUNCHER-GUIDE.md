@@ -27,6 +27,9 @@ Gold nimmt den Namen aus dem Spielprofil).
 
 - **Grafik**: wie bisher. Beim Start fragt WePlay nach, wenn noch ungespeicherte
   Grafikänderungen offen sind.
+- **Spielsprache**: die Sprache von Siedler 7, unabhängig von der Sprache des
+  Launchers. Angeboten wird, was deine Spielkopie enthält. „Wie bisher“ ändert
+  nichts. [Mehr dazu (Englisch)](GAME-LANGUAGE.md)
 - **Netzwerk**: die Erlaubnis für die Internetverbindung von WePlay Online, ein
   eigener Lobby-Titel und die Windows-Netzwerkfreigabe des Spiels.
 - **Updates**: Release-Kanal Stable oder Development, Prüfen, Installieren,

@@ -952,6 +952,19 @@ class Desktop:
                 'failed':[name for name,value in parts.items() if value not in ('ready','missing')],
                 'needed':self.installed()['renderer_policy']=='on12' and pipeline.wants_remaster(saved) and bool(state['todo'])}
 
+    def game_languages(self,language=None):
+        """The languages this copy contains and the saved one ('' = as before); with a language: save it first."""
+        import game_language
+        root=self.game();rows=game_language.offered(root)
+        if language is not None:
+            if language not in ('',*(row['code'] for row in rows)):raise ValueError('request_invalid')
+            game_language.save(root,language)
+        return {'languages':rows,'selected':game_language.load(root)}
+
+    def tell_language(self,game):
+        problem=getattr(game,'game_language_problem','')
+        if problem:self.emit('warning',code=problem)
+
     def make_remaster_data(self,again):
         pipeline,root,files=self.on12_data()
         if shutil.disk_usage(root).free<REMASTER_DISK:raise ValueError('disk_low')
@@ -1244,7 +1257,7 @@ class Desktop:
     def preference_bytes(self,old):
         if old is None:return 0
         total=0
-        for name in ('local-profile-id.txt','player-settings.json','graphics-choice.json','graphics-quality.json'):
+        for name in ('local-profile-id.txt','player-settings.json','graphics-choice.json','graphics-quality.json','game-language.json'):
             path=graphics._plain(old/'LocalData'/name)
             if path.is_file():total+=path.stat().st_size
         for folder in ('saves','ProfileRoot'):
@@ -1318,7 +1331,7 @@ class Desktop:
         if shutil.disk_usage(new).free<self.preference_bytes(old)+64*1024*1024:
             raise ValueError('Nicht genug freier Speicher fuer die Spielstaende.')
         data=graphics._plain(new/'LocalData');data.mkdir(exist_ok=True)
-        for name in ('local-profile-id.txt','player-settings.json','graphics-choice.json','graphics-quality.json'):
+        for name in ('local-profile-id.txt','player-settings.json','graphics-choice.json','graphics-quality.json','game-language.json'):
             source=graphics._plain(old/'LocalData'/name)
             if source.is_file():
                 try:
@@ -2089,6 +2102,7 @@ class Desktop:
             game=platform_standalone.launch(root,environment=environment,arguments=choice.game_arguments(root,renderer=policy),
                 graphics_options=graphics_options,crossplay=owner.binding,crossplay_catalog=catalog,
                 on_initialized=owner.attach,renderer=renderer)
+            self.tell_language(game)
             self.emit('game_started',pid=game.pid,invitation_run=None);reported=True;self.operation_state('live_game')
             window=launch_local.try_window_mode(root,game)
             _,executable,_=platform_standalone.load(root)
@@ -2157,7 +2171,8 @@ class Desktop:
                 memory_guard.Probe(game,root/gold_support.EXE),
                 warn=lambda level:self.emit('warning',code='memory_warning',level=level))
             cleanup.callback(observer.close)
-            observer.start();self.emit('game_started',pid=game.pid,invitation_run=None);self.operation_state('live_game')
+            observer.start();self.tell_language(game)
+            self.emit('game_started',pid=game.pid,invitation_run=None);self.operation_state('live_game')
             late=[None]
             self.start_gold_lobby(root,game,cleanup,late,prepared)
             if startup is not None:startup.observe(game)
@@ -2291,6 +2306,7 @@ class Desktop:
                         lambda **value:self.emit('invitation_requested',**value),public_code=public_code).start()
                     invitation_run=invitation_bridge[0].nonce
                 except (OSError,ValueError):self.emit('warning',code='invitation_unavailable')
+            self.tell_language(game)
             self.emit('game_started',pid=game.pid,invitation_run=invitation_run)
             self.operation_state('live_game')
             if directory_wanted:
@@ -2721,6 +2737,8 @@ def dispatch(desktop,request):
     # enter publication/settings recovery. Their callers need no game object.
     if isinstance(request,dict) and set(request)=={'format','action','data'} and request['format']==REQUEST:
         if request['action']=='update-channel':return desktop.change_update_channel(request['data'])
+        if request['action']=='game-language-save' and isinstance(request['data'],dict) and set(request['data'])=={'language'}:
+            return desktop.game_languages(request['data']['language'])
         if request['data']=={}:
             if request['action']=='update-check':return desktop.check_updates()
             if request['action']=='update-versions':return desktop.list_update_versions()
@@ -2728,6 +2746,7 @@ def dispatch(desktop,request):
             if request['action']=='recovery-status':return desktop.recovery_status()
             if request['action']=='diagnostics':return desktop.diagnostics()
             if request['action']=='remaster-status':return desktop.remaster_data_state()
+            if request['action']=='game-language':return desktop.game_languages()
             if request['action']=='support-bundle':return desktop.support_bundle()
     with desktop.verification():
         desktop.operation_state('cancellable')
