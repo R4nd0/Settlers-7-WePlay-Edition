@@ -508,7 +508,7 @@ def make_data(root, files, *, python=None, tick=None, remaster=True, again=False
         shares = shares or {}
         going = [name for name in weights if 0 < shares.get(name, 0) < 1]
         # Parts made at the same time finish about in the order of the table: name one until it is done.
-        shown = shown if shown in going else next(iter(going), None)
+        shown = shown if shown in going and shown != MOTION else next(iter(going), None)
         whole = sum(weights.get(name, 1) for name in shares)
         best = max(best, sum(share * weights.get(name, 1) for name, share in shares.items()) / whole if whole else 0)
         tick(dict(part=shown, done=sum(share >= 1 for share in shares.values()), parts=len(shares), share=best,

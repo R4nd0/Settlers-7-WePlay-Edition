@@ -378,7 +378,7 @@ class FarmTests(unittest.TestCase):
             farm.close()
 
     def test_the_pc_stays_usable(self):
-        self.assertEqual([build_data.workers(count) for count in (1, 2, 4, 8, 16)], [1, 1, 3, 6, 14])
+        self.assertEqual([build_data.workers(count) for count in (1, 2, 4, 8, 16, 32)], [1, 1, 3, 6, 14, 16])
         self.assertGreaterEqual(build_data.processors(), 1)
 
     def test_a_long_job_goes_first_and_then_part_after_part(self):

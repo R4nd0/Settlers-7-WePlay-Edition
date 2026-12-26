@@ -76,7 +76,7 @@ and below normal priority.
 
 `build_data.Farm` is one queue for the jobs of all parts: shader programs in threads (the Windows compiler works
 outside Python's lock) and the maps of one texture each in a process per thread. Up to four processors one stays
-free, above that two. The parts are finished one after the other, cheap ones first, so that a
+free, above that two, and more than 16 are not used. The parts are finished one after the other, cheap ones first, so that a
 stopped build keeps many of them; a job so long that everything would wait for it goes first.
 
 The programs for ATI, ATIx and NV differ only in names the compiler never reads. `Farm` compares what is left after
@@ -98,18 +98,19 @@ Assembling a payload now needs numpy on the build PC and takes about 9 s longer.
 
 ## 5. Measured
 
-On the development PC, with the package's own Python 3.14.10:
+2026-12-26, development PC (8 cores, 16 threads), the package's Python, the nine archive parts, the former and the
+present generator one right after the other:
 
-| | Time |
-|---|---|
-| First start, motion data alone (as before) | 11.5 s |
-| First start, motion and remaster data | 11.6 s |
-| Remaster data alone after an update (motion data cached) | about 9 s |
-| Every later start | 5 ms, plus 0.6 ms to check the files in `prepare` |
+| | Before | Now |
+|---|---:|---:|
+| all processors | 98 s | 24 s |
+| tied to 4 processors | 157 s | 72 s |
+| memory at most, all processors | 755 MB | 804 MB |
 
-The Windows compiler takes about two thirds of the longest part (materials: 63
-programs, 6.5 of 10 s under the profiler); reading the archive's directory takes
-1.3 s per part. The first start already took more than five seconds without a message.
+The pair on 4 processors was taken while another program kept one processor busy. All ten parts together, motion
+data included, took 25 s in one run. The data takes 14.9 MB. A later start only checks it.
+A really slower PC has not been measured. Most of the time went into the Windows compiler, much of it for programs
+that existed already; the archive was opened once per part (1 s each).
 
 | Edition | Motion data | Remaster data |
 |---|---|---|
@@ -118,10 +119,10 @@ programs, 6.5 of 10 s under the profiler); reading the archive's directory takes
 | Gold (another archive) | as pinned | identical |
 
 The copies were only read. "Identical" means byte for byte. Repeated on 2026-12-25
-through `build_remaster` with each copy's own archive for all nine archive parts
+with each copy's own archive for all nine archive parts
 (materials, classes, water, foliage, roads, farground, effects, units, cloth).
-One build took 73 to 75 s while others used the PC, and 116 to 124 s in the first starts below, water last.
-The limit is 240 s; a slower PC gets the missing parts at a later start.
+The present generator gives the same bytes for all nine (compared on 2026-12-26 with the Ubisoft archive; the
+archives of the three editions gave the same before).
 
 Why Gold gives the same: of the 10,870 files of `Gfx.bba` only seven differ, all
 pictures of the interface. In `Shr.bba` only texts and key bindings differ, in
@@ -157,7 +158,7 @@ Gold draws fewer rocks because its copy had Midsummer selected: another sun. The
 are the same; the shadow map holds others. With the sun turned in Gold the same views gave
 520 / 821 / 420 / 467.
 
-### First start in the three editions
+### First start in the three editions (with the former generator)
 
 2026-12-25, separate test copies, a payload assembled as for a release and admitted only in the lab process,
 started through `Desktop.on12_renderer` and `platform_standalone.launch`, On12, level Full, empty cache:
@@ -179,23 +180,26 @@ town view differed by 1.5 of 255 on average from an earlier picture without the 
 frame-identical between starts). Two things differ from a player's PC: the cache lay in a folder of its own, and the
 adapters were the released ones, without the switches of `docs/REMASTER-LOD.md`.
 
-**Slow PC**, simulated on Ubisoft with a limit of 30 s: water and effects were not ready, the launcher warned with
-`on12_remaster_incomplete`, the game started with the other eight parts and ended normally. The next start with the
-usual limit built only the two missing parts (102 s) and had all ten. A part that is never ready within the
-limit is given up after three counted starts, until its key changes.
+### In the launcher window
+
+2026-12-26, a launcher and an installed game copy of their own, real clicks: start, question, progress, cancel after 9 s
+(4 of 10 parts kept), "Continue now", launcher process killed (no generator left, the parts kept), started again,
+"Make data now", window closed while it worked (question, then closed, no generator left), started again,
+"Make data now" to the end. All ten parts complete, all nine archive parts byte-identical to the former ones.
+The window answered at once in every check while the data was made. The game was not started in this run.
 
 ## 6. Not proven
 
-- Another PC: a really slower processor (above only the limit was shortened), an older `d3dcompiler_47.dll`. Another compiler
+- Another PC: a really slower processor (above only fewer processors were allowed), an older `d3dcompiler_47.dll`. Another compiler
   version may give other bytes; every program is checked against the original's
   registers and inputs, not against a fixed hash.
-- A start through the launcher window (section 7 used its backend).
+- A game start from the launcher window with the present generator; the bytes the game gets are the same as before.
 - An archive changed by another mod. Fixtures cover a damaged archive, a missing
-  compiler, a timeout and an interrupted build.
+  compiler, a standstill and an interrupted build.
 
 ## 7. Setting in the launcher
 
-Graphics page, only with On12 selected (players see "D3D12 Remaster") and only if the package's payload carries the remaster.
+Graphics page, only with D3D12 Remaster (On12) selected (players see "D3D12 Remaster") and only if the package's payload carries the remaster.
 **Default** (2026-12-26): who chooses the mode for the first time gets Full. A saved choice stays; one without a level means Off (`LoadOn12` in `tools/desktop/MainForm.On12.cs`).
 
 | Switch of the host | Off | Subtle | Full |
@@ -219,11 +223,10 @@ Graphics page, only with On12 selected (players see "D3D12 Remaster") and only i
   2 strong; strong is not offered. Fog over water (512) is in no level.
 - **Off writes the same bytes as before the setting existed**, checked by
   `RemasterTests.test_off_writes_exactly_the_same_files`; the expected bytes also match the code before it.
-- **Off builds and copies no remaster data**: no 9 s after an update and no 18 MB per start. The same with
+- **Off builds and copies no remaster data**: no question, no waiting, and no copy per start. The same with
   only the filled ultrawide sides, which need no data. Data built earlier stays in `LocalData/On12` and is used
-  again by the next start with a level; if it is missing or outdated, that start builds it.
-- **Lab**: `scene_inputs` and `Session` take `remaster_data`. The launcher passes what `wants_remaster` says
-  about the saved settings. `bench_session` passes True, because it starts as Off and switches
+  again by the next start with a level; if it is missing or outdated, the launcher offers to make it.
+- **Lab**: `scene_inputs` and `Session` take `remaster_data`. `bench_session` passes True, because it starts as Off and switches
   effects on in the running game. There is no environment variable or marker file for it.
 - **Saved** in the On12 settings as `remaster` (`subtle`, `full`). Off leaves the key out, so
   settings of older launchers stay valid and older launchers can still read an Off setting.
@@ -240,7 +243,21 @@ Graphics page, only with On12 selected (players see "D3D12 Remaster") and only i
   the original look. The Remaster includes them, so the box is only shown when it is Off. It is off by default.
 - **Frame generation runs** means `fg_state` 2 and `limiter_generate` in the live report,
   not the setting: on a display where Auto does not generate, mode 2519 (Full: 4055) stays.
-- **First start**: the text `phase_on12_data` while motion or remaster data is built.
+- **Before a start** with a level and missing data the launcher asks (`remaster-status`, then `MainForm.RemasterData.cs`):
+
+  | When | Choices (German / English) |
+  |---|---|
+  | nothing made yet | Daten erstellen und spielen / Make the data and play; Dieses Mal ohne Remaster spielen / Play without the Remaster this time; Zurück zum Launcher / Back to the launcher |
+  | some parts missing, or cancelled | Jetzt fortsetzen / Continue now; Ohne die fehlenden Teile spielen / Play without the missing parts; and the last two above |
+  | a part failed | Noch einmal versuchen / Try again; and the last three above |
+
+- **While it is made** the footer shows part n of 10 with its name, the time used, the remaining time and a bar that
+  moves inside a part; `Abbrechen` / `Cancel` is there from the first moment. Closing the window asks, stops and closes.
+- **Below the fields**: state of the data and size, `Daten jetzt erstellen` / `Make data now` (also repeats failed
+  parts) and `Daten löschen` / `Delete data`. Both work without a game start, also while the level is Off.
+- **Backend actions**: `remaster-status`, `remaster-build` (`again`), `remaster-delete`; `without_remaster` in a start
+  action leaves the level out for this start, the setting stays. The lab and other callers of the backend that skip
+  the launcher window must call `remaster-build` themselves, otherwise the game starts with the parts that exist.
 - **A part is missing**: its switch is not written, the launcher warns with
   `on12_remaster_incomplete`, and `last-start.json` in the support package names part and reason.
 

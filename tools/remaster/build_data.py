@@ -117,16 +117,18 @@ def processors():
 
 
 def workers(count):
-    """Processors for the work: the player's PC stays usable."""
-    return max(1, count - (2 if count > 4 else 1))
+    """Processors for the work: the player's PC stays usable. More than 16 gain nothing and cost memory."""
+    return max(1, min(16, count - (2 if count > 4 else 1)))
 
 
-# Seconds of the long programs and of a class map on the PC of docs/REMASTER-PACKAGE.md; half the time with all threads busy. They only
-# decide the order and weigh the progress; the remaining time follows the speed of this PC.
+# Seconds of the long programs and of a class map on the PC of docs/REMASTER-PACKAGE.md; half the time with all
+# threads busy. They only decide the order and weigh the progress; the remaining time follows the speed of this PC.
 SECONDS = {'River': 12, 'Border': 8, 'FxSkyCover': 7.8, 'Ocean': 3.3, 'UnitsSkinSpecular': 6, 'UnitsSkin': 1.2, 'UnitsSurface': .7,
            'Falls': .6, 'Basin': .6, 'Lava': .6, 'Fx': .3, 'Remaster_PS': .6, 'class': .4}
-# What a part takes in all, and the order in which they are finished (Farm.take); more than the jobs known so far as long as its thread has not asked for all of them.
-WORK = {'farground.bin': 1, 'foliage.bin': 1, 'cloth.bin': 1, 'roads.bin': 2, 'effects.bin': 10, 'materials.bin': 15, 'classes.bin': 48, 'units.bin': 36, 'water.bin': 51}
+# What a part takes in all, and the order in which they are finished (Farm.take); more than the jobs
+# known so far as long as its thread has not asked for all of them.
+WORK = {'farground.bin': 1, 'foliage.bin': 1, 'cloth.bin': 1, 'roads.bin': 2, 'effects.bin': 10,
+        'materials.bin': 15, 'classes.bin': 48, 'units.bin': 36, 'water.bin': 51}
 PART = threading.local()  # .name: the part this thread makes
 
 
