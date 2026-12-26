@@ -29,7 +29,7 @@ internal static class LauncherDiagnostics
         "crossplay_runtime","crossplay_room","crossplay_lobby","crossplay_lobby_service","crossplay_directory","crossplay_content","crossplay_invitation","easytier_elevation",
         "easytier_runtime","internet_room","windows_system","network_elevation","network_peer_policy",
         "isolated_process","platform_standalone","host_runtime","graphics_profile","graphics_choice",
-        "quality_settings","gold_graphics","reshade_runtime","display_settings","compatibility",
+        "quality_settings","gold_graphics","strongest_card","reshade_runtime","display_settings","compatibility",
         "update_client","game_directory","memory_guard","release_policy","gold_support"
     };
     private static readonly string[] ReportFields=[
