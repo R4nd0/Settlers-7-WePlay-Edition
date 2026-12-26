@@ -121,8 +121,8 @@ that existed already; the archive was opened once per part (1 s each).
 The copies were only read. "Identical" means byte for byte. Repeated on 2026-12-25
 with each copy's own archive for all nine archive parts
 (materials, classes, water, foliage, roads, farground, effects, units, cloth).
-The present generator gives the same bytes for all nine (compared on 2026-12-26 with the Ubisoft archive; the
-archives of the three editions gave the same before).
+Repeated on 2026-12-26 with the present generator, run from the packed payload after the fix for pale cloth, on the archives of
+all three editions: ten of ten parts each in 24 to 27 s, the same bytes in all three and equal to the development files.
 
 Why Gold gives the same: of the 10,870 files of `Gfx.bba` only seven differ, all
 pictures of the interface. In `Shr.bba` only texts and key bindings differ, in
@@ -188,12 +188,20 @@ adapters were the released ones, without the switches of `docs/REMASTER-LOD.md`.
 "Make data now" to the end. All ten parts complete, all nine archive parts byte-identical to the former ones.
 The window answered at once in every check while the data was made. The game was not started in this run.
 
+### In the game with the present generator
+
+2026-12-26, one start of the Ubisoft test copy through `Desktop.on12_renderer`, the backend call behind the launcher's start button, empty cache,
+level Full, 1280x720 window: data made in 29 s, main menu, one map, castle, forest and town views. All parts active, nothing
+missing, every `*_failed` and `failure` 0, exit 0, DXVK back, saves and options unchanged.
+
 ## 6. Not proven
 
 - Another PC: a really slower processor (above only fewer processors were allowed), an older `d3dcompiler_47.dll`. Another compiler
   version may give other bytes; every program is checked against the original's
   registers and inputs, not against a fixed hash.
-- A game start from the launcher window with the present generator; the bytes the game gets are the same as before.
+- A click on start in the launcher window that ends in the running game, with the present generator. The window (above) and the
+  game start through the backend were each tried on their own. A freshly installed copy first needs its Windows network filter,
+  which asks for administrator rights.
 - An archive changed by another mod. Fixtures cover a damaged archive, a missing
   compiler, a standstill and an interrupted build.
 
