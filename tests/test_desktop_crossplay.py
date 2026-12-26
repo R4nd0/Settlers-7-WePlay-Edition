@@ -119,7 +119,7 @@ class DesktopCrossplayTests(unittest.TestCase):
         # Restore the method for this test; other launcher boundaries stay mocked.
         self.desktop.crossplay_game=backend.Desktop.crossplay_game.__get__(self.desktop)
         import platform_standalone,memory_guard
-        game=Mock(pid=123);game.poll.return_value=0;game.wait.return_value=0
+        game=Mock(pid=123,game_language_problem='');game.poll.return_value=0;game.wait.return_value=0
         order=[]
         def launch(*args,**kwargs):
             self.assertIs(kwargs['crossplay'],self.owner.binding)
@@ -143,7 +143,7 @@ class DesktopCrossplayTests(unittest.TestCase):
     def test_post_start_private_pipe_failure_waits_for_original_game_exit(self):
         self.desktop.crossplay_game=backend.Desktop.crossplay_game.__get__(self.desktop)
         import platform_standalone,memory_guard
-        game=Mock(pid=123);game.poll.return_value=None
+        game=Mock(pid=123,game_language_problem='');game.poll.return_value=None
         def wait(**_kwargs):game.poll.return_value=0;return 0
         game.wait.side_effect=wait
         self.owner.binding.edition=3
