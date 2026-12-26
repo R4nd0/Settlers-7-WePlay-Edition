@@ -542,7 +542,9 @@ def make_data(root, files, *, python=None, tick=None, remaster=True, again=False
                 except (OSError, ValueError) as error:
                     failed(name, 'result not stored: ' + type(error).__name__)
             else:
-                failed(name, result.get('failed', 'unknown'), result.get('final', False))
+                reason = result.get('failed', 'unknown')
+                # EOFError: a helper process of the generator went away without an answer. The next start may well succeed.
+                failed(name, reason, result.get('final', False) and not reason.startswith('EOFError'))
             write_state()
 
         def write_state():

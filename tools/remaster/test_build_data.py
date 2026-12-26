@@ -314,6 +314,15 @@ class FailureTests(Case):
         self.build(again=True)
         self.assertEqual(len(self.runs), on12.REMASTER_TRIES + 1)
 
+    def test_a_lost_helper_is_no_final_failure(self):
+        # Seen once on 2026-12-26 with much other work on the PC; the payload's generator calls it final.
+        self.fake({**{name: 'data' for name in OTHERS}, 'materials.bin': dict(failed='EOFError: Ran out of input', final=True)})
+        self.assertEqual(self.build()['materials.bin']['failed'], 'EOFError: Ran out of input')
+        self.assertEqual(self.state()['todo'], ['materials.bin'])
+        self.fake({'materials.bin': 'now'})
+        self.build()
+        self.assertEqual(self.runs[1:], [['materials.bin']])
+
     def test_a_generator_that_ends_early(self):
         self.fake({'materials.bin': 'done'}, code=5)
         state = self.build()
