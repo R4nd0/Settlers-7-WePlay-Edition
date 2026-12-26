@@ -487,13 +487,20 @@ int main(int arguments, char**) {
     {   // the shadow of a tree ends later than its model, but only with the longest band of the engine
         auto band = [](float from, float to) { return ShadowBand{1 / (to * to - from * from), -from * from / (to * to - from * from)}; };
         CHECK(LongShadows(band(9000, 18000)) && !LongShadows(band(9000, 13500)) && !LongShadows(band(6000, 9000)) && !LongShadows({}));
-        uint32_t last = Levels, end = Levels;
-        for (float d = 9000; d < 24000; d += 20) {                               // never more than an eighth at once, none at the end
-            const uint32_t now = LongShadowLeft(d * d), own = ShortShadowLeft(shadow_band, d * d);
-            CHECK(now <= last && last - now <= 8 && (now == 0) == (d >= ShadowTo));
-            CHECK(own <= end && end - own <= 8 && (own == 0) == (d >= 18000)); last = now; end = own;
+        float last = 1, end = 4;
+        for (float d = 9000; d < 24000; d += 20) {
+            const float now = LongShadowLeft(d * d), own = ShortShadowLeft(shadow_band, d * d);
+            CHECK(now <= last && (now <= 0) == (d >= ShadowTo)); CHECK(own <= end && (own <= .001f) == (d >= 18000)); last = now; end = own;
         }
-        CHECK(LongShadowLeft(16900.f * 16900.f) == Levels && ShortShadowLeft(shadow_band, 15000.f * 15000.f) == Levels);
+        CHECK(LongShadowLeft(16900.f * 16900.f) == 1 && ShortShadowLeft(shadow_band, 15000.f * 15000.f) >= 1);
+        // The ends of the trees lie evenly in the band, those of neighbours apart.
+        uint32_t parts[8]{}; float apart = 0;
+        for (int i = 0; i < 8000; ++i) {
+            const float place[] = {3000.f + i % 100 * 170.f, 5000.f + i / 100 * 230.f}, next[] = {place[0] + 170.f, place[1]}, share = OwnShare(place);
+            CHECK(share >= 0 && share < 1 && share == OwnShare(place)); ++parts[static_cast<int>(share * 8)]; apart += std::fabs(share - OwnShare(next));
+        }
+        for (const auto n : parts) CHECK(n > 900 && n < 1100);
+        CHECK(apart / 8000 > .3f && apart / 8000 < .37f);                        // a third: no pattern
     }
     {   // the shadow of a rock gets thinner in four steps before it ends
         const float end = 2.f * rock_shadow; uint32_t last = Levels;

@@ -88,7 +88,7 @@ int main() {
     }
     {   // trees
         Trees trees; int resource = 0, mesh_a = 0, mesh_b = 0; alignas(16) char owner[4][16];
-        uint32_t left = 64, shade = 64;
+        uint32_t left = 64; bool shade = true;
         auto model = [&](const void*) { return TreeFacts{&resource, left, shade}; };
         std::vector<Item> list(64); uint32_t count = 0;
         auto frame = [&](uint32_t time, std::vector<Item> wanted) {
@@ -122,14 +122,23 @@ int main() {
         frame(1552, near_); CHECK(count == 6 + 2 + 1);
         frame(1652, far_); CHECK(count == 5 + 3 + 1);                              // way back
         frame(9000, near_); CHECK(count == 6);
-        shade = 12; frame(9008, near_);                                           // its shadow alone gets thinner, then ends
-        for (uint32_t i = 0; i < 5; ++i) CHECK((list[i].bits & 0xff) == (Shadow(near_[i]) ? TreeCode(12, false) : 0u) && Passes(list[i]) == Passes(near_[i]));
-        shade = 0; frame(9012, near_); for (uint32_t i = 0; i < 5; ++i) CHECK((Passes(list[i]) == 0) == Shadow(near_[i]));
-        shade = 64;
-        left = 20; frame(9016, near_); CHECK(count == 6);
-        for (uint32_t i = 0; i < 6; ++i) CHECK((list[i].bits & 0xff) == TreeCode(20, false) && Passes(list[i]) == Passes(near_[i]));
+        // Its shadow alone leaves in time, turns round, stays away without a code, and comes back in time.
+        auto shadow = [&](uint32_t code, bool drawn) {
+            CHECK(count == 6);
+            for (uint32_t i = 0; i < 5; ++i) CHECK(Passes(list[i]) == (Shadow(near_[i]) && !drawn ? 0u : Passes(near_[i])) && (!Passes(list[i]) || (list[i].bits & 0xff) == (Shadow(near_[i]) ? code : 0u))); };
+        shade = false; frame(9008, near_); shadow(TreeCode(1, true), true);
+        frame(9208, near_); shadow(TreeCode(32, true), true);
+        shade = true; frame(9216, near_); shadow(TreeCode(Progress(9216, Reversed(9216, 9008, 400), 400), false), true);
+        frame(9620, near_); shadow(0, true);
+        shade = false; frame(9630, near_); frame(10040, near_); shadow(0, false); frame(10050, near_); shadow(0, false);
+        shade = true; frame(10060, near_); shadow(TreeCode(1, false), true); frame(10470, near_); shadow(0, true);
+        shade = false; trees.budget.limit = 0; frame(10480, near_); shadow(0, true); trees.budget.limit = 100;   // no room: it stays
+        frame(12000, near_); shadow(0, false);                                   // first seen beyond its end: away from the start
+        shade = true; frame(14000, near_);
+        left = 20; frame(14016, near_); CHECK(count == 6);
+        for (uint32_t i = 0; i < 6; ++i) CHECK((list[i].bits & 0xff) == (Shadow(near_[i]) ? 0u : TreeCode(20, false)) && Passes(list[i]) == Passes(near_[i]));
         CHECK(list[5].mesh == &mesh_a && Kind(list[5]) == 4);
-        left = 0; frame(9032, near_); for (uint32_t i = 0; i < 6; ++i) CHECK(!Passes(list[i]));
+        left = 0; shade = false; frame(16000, near_); for (uint32_t i = 0; i < 6; ++i) CHECK(!Passes(list[i]));
     }
     {
         Keys keys; int a, b; keys.Reset();

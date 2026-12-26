@@ -250,8 +250,9 @@ public:
 };
 
 // What the engine knows about the tree of an item: its model and how much of it is left at the end of the range.
-// `shadow` is the same for its shadow, which may end before the tree does.
-struct TreeFacts { const void* resource; uint32_t end, shadow = Levels; };
+// Its shadow is whole or gone and changes in time: a share would split it from its batch.
+struct TreeFacts { const void* resource; uint32_t end; bool shadow = true; };
+constexpr Part Nothing{};                                                  // the version of a shadow that is gone
 // Works on the engine's unsorted list of a frame. `facts(owner)` is asked once per tree.
 class Trees {
     Table<TreeEntry> table_{1u << 14};
@@ -298,7 +299,7 @@ public:
             const Item like = items[i];
             i = j;
             if (!fits) continue;
-            const uint32_t left = shadow && tree.shadow < tree.end ? tree.shadow : tree.end;
+            const uint32_t left = shadow ? Levels : tree.end;
             if (left < Levels) {                             // going: one version, less and less of it
                 for (uint32_t p = 0; p < parts; ++p) {
                     if (!left) { items[at[p]].bits &= 0x00ffffffu; continue; }
@@ -313,11 +314,13 @@ public:
             bool fresh = false;
             auto* entry = table_.Get(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(owner)) | (shadow ? 1u : 0u), clock.frame, fresh);
             if (!entry) continue;
-            const uint32_t part = Choose(*entry, fresh, tree.resource, wanted, parts, clock, duration, budget);
-            if (part >= Levels && entry->version == Version(wanted, parts)) continue;
+            const bool gone = shadow && !tree.shadow;
+            const uint32_t part = Choose(*entry, fresh, tree.resource, gone ? &Nothing : wanted, gone ? 1 : parts, clock, duration, budget);
+            if (part >= Levels && !gone && entry->version == Version(wanted, parts)) continue;
             // Not what the engine wrote: put the shown and the old version in its place.
             uint32_t place = 0;
             auto put = [&](const Part& source, bool old) {
+                if (!source.key) return;                     // nothing
                 uint32_t target;
                 if (place < parts) target = at[place++];
                 else if (end + 2 < room) target = end++;

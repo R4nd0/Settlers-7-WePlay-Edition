@@ -630,23 +630,29 @@ void RecordFrame(uint32_t trees_listed) {
 // The engine ends a tree's shadow with the change from tree to card, at 180 m at most: every wood lost its shadows in a
 // ring. The shadow maps reach 512 m. Its band (share gone over the squared distance along the ground, TreeBand and
 // the next number of the renderer) thins only the leaves out, by their threshold; trunk and branches, so all of a dead tree, stay whole
-// to its end and went at once. So the whole shadow dissolves here, in eight steps (each step is a batch of its own).
+// to its end and went at once. So the shadow of each tree has an end of its own, spread over the band, and leaves there in
+// time, as models do. A share by distance had the same look, but its steps split nearly every batch: 1,400 more draws.
 struct ShadowBand { float slope, start; };
 ShadowBand shadow_band{1 / (18000.f * 18000.f - 9000.f * 9000.f), -1.f / 3};      // as the engine at high quality, until the first frame
 const float* const shadow_slope = &shadow_band.slope;
 const float* const shadow_start = &shadow_band.start;
-// Beyond 25000, measured in space to its middle, a map cell of 3200 becomes part of a ready-made group without shadows.
-constexpr float ShadowFrom = 17000, ShadowTo = 22700;
-uint32_t ShadowSteps(float left) { return left <= 0 ? 0 : (std::min)(static_cast<uint32_t>(left * 8), 7u) * (Levels / 8) + Levels / 16; }
+// Beyond 25000, measured in space to its middle, a map cell of 3200 becomes part of a ready-made group without shadows: its
+// nearest tree at 22737. The last shadow begins to leave before that, and a tree out of a group comes back without one.
+constexpr float ShadowFrom = 17000, ShadowTo = 21000;
 // Only where the engine's band is its longest one (high quality) the shadows last longer: lower settings keep theirs.
 bool LongShadows(const ShadowBand& card) { return card.slope > 0 && (1 - card.start) / card.slope > 17000.f * 17000.f; }
-uint32_t LongShadowLeft(float square) {
-    return square <= ShadowFrom * ShadowFrom ? Levels : ShadowSteps((ShadowTo - std::sqrt(square)) / (ShadowTo - ShadowFrom));
+// Share of the shadows that are left at a distance.
+float LongShadowLeft(float square) {
+    return square <= ShadowFrom * ShadowFrom ? 1.f : (ShadowTo - std::sqrt(square)) / (ShadowTo - ShadowFrom);
 }
 // The engine's own band: the last quarter of it.
-uint32_t ShortShadowLeft(const ShadowBand& band, float square) {
-    const float gone = square * band.slope + band.start;
-    return gone < .75f ? Levels : ShadowSteps((1 - gone) * 4);
+float ShortShadowLeft(const ShadowBand& band, float square) { return (1 - square * band.slope - band.start) * 4; }
+// Where in the band the shadow of a tree ends, 0 to 1: by its place, so it is the same in every game.
+float OwnShare(const float* place) {
+    uint32_t bits[2]; std::memcpy(bits, place, sizeof(bits));
+    uint32_t mixed = (bits[0] ^ bits[0] >> 16) * 0x9E3779B1u ^ bits[1];
+    mixed = (mixed ^ mixed >> 15) * 0x85EBCA6Bu;
+    return static_cast<float>(mixed >> 22) / 1024;
 }
 // `frame` is the stack frame of the engine's collection; TreeCamera below it is the camera position it used.
 void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, Item* end) {
@@ -685,7 +691,8 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
             const float size = model[0] ? *reinterpret_cast<const float*>(model[0] + 0x248) * scale : 0;
             const float nearer = size > near_size ? near_size / size : 1;
             const float z = tree[2] - camera[2];
-            if (!plain) facts.shadow = wide ? LongShadowLeft(square + z * z) : ShortShadowLeft(band, square * nearer * nearer);
+            const float left = plain ? 1.f : wide ? LongShadowLeft(square + z * z) : ShortShadowLeft(band, square * nearer * nearer);
+            facts.shadow = (std::min)(left, static_cast<float>(facts.end) / Levels) > OwnShare(tree);
             return facts;
         });
         end = begin + count;
