@@ -89,9 +89,9 @@ models (`on12-cards`). The data are byte for byte the same for all three edition
 ## 4. Adapter and level of detail
 
 Five switches of the adapter (`S7_LOD_DISSOLVE`, `S7_KEEP_PROPS`, `S7_SHADOW_CASTERS`, `S7_FINE_GROUND`, `S7_ROCK_SHADING`) and
-two of the host (`on12-dissolve`, `on12-shadow`) belong together. The full level sets them, subtle does not, and only when the
+two of the host (`on12-dissolve`, `on12-shadow`) belong together. Both levels, Full and Subtle, set them, and only when the
 adapter's hash is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. The owner approved both adapters on 2026-12-26
-(`f5b0ac1a` for Ubisoft and Steam, `77997cf9` for Gold): on in the development state, not yet in a published package. Detail: [LOD](REMASTER-LOD.md), [ground mesh](REMASTER-GROUND.md),
+(`15b3caaf` for Ubisoft and Steam, `46a83029` for Gold): on in the development state, not yet in a published package. Detail: [LOD](REMASTER-LOD.md), [ground mesh](REMASTER-GROUND.md),
 [detail distance and shadows](graphics/ENGINE.md#detail-distances).
 
 ## 5. Launcher and package
@@ -165,9 +165,9 @@ copy, windowed. A film passes two gates: little changes from step to step, **and
 | All parts of level Full in the game | yes | yes | yes |
 | First start with an empty cache | 10 of 10 parts | 10 of 10 | 10 of 10 |
 | Campaign maps opened | 11 of 12 | save 69, maps 7 and 12 | save 69, maps 7 and 12 |
-| Smooth changes of detail: adapter | `f5b0ac1a` | the same file | `77997cf9` |
-| ... same picture, nothing missing | films of save 69, maps 7 and 12 with an earlier build; map 7 at +400 % repeated with this one | maps 7 and 12 | maps 7 and 12 |
-| ... turn checksums off and on | equal, about 3,000 turns; up to 5,649 with the earlier build | equal, about 3,000 | equal, about 3,000 |
+| Smooth changes of detail: adapter | `15b3caaf` | the same file | `46a83029` |
+| ... same picture, nothing missing | films of save 69, maps 7 and 12 with earlier builds; save 69 repeated with this one | maps 7 and 12 with an earlier build | maps 7 and 12 with an earlier build |
+| ... turn checksums off and on | equal, about 1,000 turns; 3,000 to 5,649 with earlier builds | equal, about 1,000; 3,000 with the earlier build | equal, about 1,000; 3,000 with the earlier build |
 | Host of a room with the remaster | yes, 468 turns | **not run** | yes, 592 turns |
 
 **Rooms.** Laboratory run `room-r1`, 2026-12-25, all copies on one PC, three editions and one computer player in each room.

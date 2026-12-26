@@ -248,7 +248,7 @@ Verschickt wird sie nur von dir selbst.
 ## Bekannte Grenzen
 
 - Getestet auf einem einzigen PC mit einer AMD-Karte, siehe oben.
-- Weiche Übergänge: Ohne erhöhte Details beim Herauszoomen ändern einzelne Felsen in der Ferne ihre Form noch sichtbar. Sonst war auf den gefilmten Strecken kein Umspringen zu sehen. Gefilmt sind nur wenige Karten, Schnee noch nicht. Schaust du genau hin, siehst du beim Übergang kurz ein feines Punktmuster.
+- Weiche Übergänge: Einzelne ferne Felsen springen noch um, einer davon auf Kampagnenkarte 7. Sonst war auf den gefilmten Strecken kein Umspringen zu sehen. Gefilmt sind nur wenige Karten, Schnee noch nicht. Schaust du genau hin, siehst du beim Übergang kurz ein feines Punktmuster.
   Feines Gras und Bodenstruktur werden mit der Entfernung weiterhin schwächer.
 - Nasse Oberflächen bei Regen, einige sehr seltene Pflanzen und ein kleines Himmelsbild sind noch original.
 - Im laufenden Spiel noch nicht angesehen, nur im Testprogramm: Blitze, Lava und Brunnen an Modellen.
@@ -514,7 +514,7 @@ Only you send it.
 ### Known limits
 
 - Tested on one single PC with an AMD card, see above.
-- Soft changes: without raised detail when zooming out, single rocks in the distance still visibly change shape. Apart from that, no popping was seen on the filmed camera paths. Only a few maps were filmed, and none with snow. If you look closely, you briefly see a fine dot pattern during a change.
+- Soft changes: a few distant rocks still jump, one of them on campaign map 7. Apart from that, no popping was seen on the filmed camera paths. Only a few maps were filmed, and none with snow. If you look closely, you briefly see a fine dot pattern during a change.
   Fine grass and ground structure still fade with distance.
 - Wet surfaces in rain, some very rare plants and a small sky picture are still original.
 - Not looked at in the running game yet, only in the test program: lightning, lava and fountains on models.
