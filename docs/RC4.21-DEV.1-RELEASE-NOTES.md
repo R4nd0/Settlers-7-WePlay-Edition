@@ -62,6 +62,6 @@ It is best if everyone uses rc4.21-dev.1. In WePlay Online you can also play tog
 
 **Update:** Close Settlers 7 before updating, then click "Update / repair" once. Saves are kept.
 
-Bei Problemen hilft das Supportpaket aus dem Launcher. / If something goes wrong, send us the launcher's support package.
+Bei Problemen hilft das Supportpaket aus dem Launcher (enthält `S7-Diagnose.json`). / If something goes wrong, send us the launcher's support package (it contains `S7-Diagnose.json`).
 
-[Remaster: Anleitung / guide](REMASTER-GUIDE.md)
+[Remaster: Anleitung / guide](REMASTER-GUIDE.md) · [Launcher: Anleitung / guide](LAUNCHER-GUIDE.md)
