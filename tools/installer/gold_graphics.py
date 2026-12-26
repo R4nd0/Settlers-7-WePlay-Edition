@@ -104,9 +104,12 @@ def launch_environment(root,inherited=None,*,renderer='dxvk',renderer_package=No
                                                            display_adapter=display_adapter)
     import quality_settings as quality
     quality.prepare(root,smaa=smaa,force_game_aa=fallback)
-    return environment
+    return choice.automatic_card(selected,environment,renderer=renderer)
 
 
 def launch_options(root):
     selected=validate(root,choice._load_choice(root))
-    return dict(device_name=selected['choice'],anisotropic_filtering=selected.get('anisotropic_filtering',False))
+    # platform_standalone.launch sets the name from here; an identity filter of
+    # launch_environment stays in the environment beside it.
+    device=selected['choice'] or choice.automatic_card(selected,{}).get('DXVK_FILTER_DEVICE_NAME')
+    return dict(device_name=device,anisotropic_filtering=selected.get('anisotropic_filtering',False))

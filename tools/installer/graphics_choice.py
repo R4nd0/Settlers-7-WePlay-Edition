@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import graphics_profile as graphics
 import compatibility as content
 import display_settings as display
+import strongest_card
 
 FORMAT = 's7-graphics-choice-v1'
 CHOICE_FILE = 'LocalData/graphics-choice.json'
@@ -225,13 +226,25 @@ def saved_launch_environment(root, inherited=None, *, renderer='dxvk', renderer_
         environment,smaa,fallback=compatibility_aa(root,renderer,renderer_package,smaa,environment,
                                                     display_adapter=output['adapter'] if output else None)
     _prepare_quality(root,smaa,fallback)
-    return environment
+    return automatic_card(selected,environment,renderer=renderer)
 
 
 def _prepare_quality(root, smaa, fallback=False):
     if smaa or fallback or graphics._plain(root/'LocalData/graphics-quality.json').exists():
         import quality_settings
         quality_settings.prepare(root,smaa=smaa,force_game_aa=fallback)
+
+
+def automatic_card(selected, environment, *, renderer='dxvk'):
+    """Automatic means the strongest card, on whichever display the game opens.
+
+    Only DXVK reads the filter: Windows' own Direct3D 9, also below On12, always
+    uses the card that drives the display. An explicit choice is never replaced,
+    not even under a variant that does not apply it.
+    """
+    if selected['choice'] is not None or renderer not in ('dxvk', *graphics.ASYNC_RENDERERS):
+        return environment
+    return strongest_card.automatic(environment, renderer)
 
 
 def alternate_environment(root, renderer, inherited):
@@ -386,5 +399,5 @@ def choose_launch_environment(root, inherited=None):
         print(effect_issue,flush=True)
     _prepare_quality(root,smaa and effect_issue is None,smaa and effect_issue is not None)
     graphics.atomic_write(target, graphics.encoded(selected), data)
-    environment = visual_environment(selected, environment)
+    environment = automatic_card(selected, visual_environment(selected, environment))
     return environment if effect_issue is not None else tone_environment(root, selected, mode, environment)

@@ -181,12 +181,13 @@ def layout(root):
     return value['edition'], executable
 
 
-def start_gold(root, arguments, renderer, started):
-    """Gold has no local service: the launcher starts it directly, and so does this. Gives its exit code."""
+def start_gold(root, arguments, renderer, started, extra=None):
+    """Gold has no local service: the launcher starts it directly, and so does this. Gives its exit code.
+    extra: DXVK_ variables of this start; those of the calling shell never reach the game."""
     import platform_standalone
     inherited = {name: value for name, value in os.environ.items()
                  if not name.upper().startswith(('DXVK_', 'WEPLAY_'))}
-    game = platform_standalone.launch(root, environment=inherited, arguments=arguments, renderer=renderer)
+    game = platform_standalone.launch(root, environment={**inherited, **(extra or {})}, arguments=arguments, renderer=renderer)
     try:
         started(game)
         return game.wait(close=False)

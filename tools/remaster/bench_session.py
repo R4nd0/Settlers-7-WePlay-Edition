@@ -73,6 +73,25 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def dxvk_card(root, folder):
+    """The launcher's card for this copy as DXVK variables, and DXVK's log beside the results."""
+    import graphics_choice
+    selected = graphics_choice._read_choice(root)
+    chosen = {'DXVK_FILTER_DEVICE_NAME': selected['choice']} if selected['choice'] else {}
+    return {**graphics_choice.automatic_card(selected, chosen), 'DXVK_LOG_PATH': str(folder)}
+
+
+def used_card(folder):
+    """The cards DXVK found and the one it opened, from its own log."""
+    log = Path(folder) / 'Settlers7R_d3d9.log'
+    if not log.is_file():
+        return None
+    lines = [line.partition('info:')[2].strip() for line in log.read_text(encoding='utf-8', errors='replace').splitlines()]
+    found = [line[len('Found device: '):].rpartition(' (')[0] for line in lines if line.startswith('Found device: ')]
+    used = [after.rstrip(':') for line, after in zip(lines, lines[1:]) if line == 'Creating device:']
+    return dict(found=found, used=used[-1] if used else None)
+
+
 class Start(cadence.Game):
     """The cadence tool's launcher start with bench settings, or the same start with DXVK."""
     def __init__(self, root, case, size, config):
@@ -93,6 +112,7 @@ class Start(cadence.Game):
             self.case, self.root, self.code, self.error, self.pid, self.session = case, root, None, None, None, None
             displays = display_settings.enumerate_displays()
             device = next(d for d in displays if d['primary'])['device']
+            self.dxvk = dxvk_card(root, case)
             display_settings.prepare_windowed(root)
             self.arguments = ('-vSynch',) + tuple(display_settings.game_arguments(
                 dict(device=device, width=size[0], height=size[1], mode='windowed'), displays))
@@ -106,7 +126,7 @@ class Start(cadence.Game):
             return super().run()
         if self.edition == 'gold':
             try:
-                self.code = cadence.start_gold(self.root, self.arguments, None, self.started)
+                self.code = cadence.start_gold(self.root, self.arguments, None, self.started, self.dxvk)
             except Exception as error:
                 self.error = f'{type(error).__name__}: {error}'
             return
@@ -114,7 +134,7 @@ class Start(cadence.Game):
         import launch_local
         spawn = launch_local.spawn_game
         # The launcher's fixed DXVK setting; without it DXVK draws black water (docs/graphics/DX9-LOOKS.md).
-        dxvk = dict(DXVK_CONFIG=graphics_profile.SHADER_COMPATIBILITY + '; d3d9.samplerAnisotropy = -1')
+        dxvk = dict(self.dxvk, DXVK_CONFIG=graphics_profile.SHADER_COMPATIBILITY + '; d3d9.samplerAnisotropy = -1')
         launch_local.spawn_game = lambda root, _, environment, **options: spawn(root, self.arguments, {**environment, **dxvk}, **options)
         try:
             self.code = launch_local.run(argparse.Namespace(
@@ -240,6 +260,11 @@ class Session:
         self.report.update(exit_code=self.start.code, launch_error=self.start.error, still_running=self.start.is_alive(),
                            on12_reason=self.start.session.reason if self.start.session else None,
                            dxvk_restored=digest(self.executable.with_name('d3d9.dll')) == DXVK_SHA256)
+        if self.start.session:  # Direct3D 9, also below On12, uses the card of the display the window opens on
+            import display_settings
+            self.report['card'] = dict(display=next(d['adapter'] for d in display_settings.enumerate_displays() if d['primary']))
+        else:
+            self.report['card'] = used_card(self.case)
         if not self.start.is_alive():
             if self.edition == 'gold':  # the window size of the bench is not the copy's own setting
                 own = 'LocalData/ProfileRoot/Profiles/Options.ini'

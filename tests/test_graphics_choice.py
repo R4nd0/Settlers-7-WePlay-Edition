@@ -19,6 +19,10 @@ class GraphicsChoiceTests(unittest.TestCase):
     def setUp(self):
         fixtures.GraphicsProfileTests.setUp(self)
         self.install()
+        # No card determined: every start as before. test_strongest_card.py has the PCs with cards.
+        cards = patch.object(choice.strongest_card, 'cards', return_value=[])
+        self.cards = cards.start()
+        self.addCleanup(cards.stop)
         enumeration = patch.object(choice.display, 'enumerate_displays', return_value=[{
             'device': r'\\.\DISPLAY1', 'adapter': 'Fixture GPU', 'primary': True,
             'x': 0, 'y': 0, 'width': 1920, 'height': 1080, 'resolutions': [[1280,720],[1920,1080]]}])

@@ -228,6 +228,17 @@ before blaming a change.
 - `renderer=dxvk` is **open**. The start works, and water and animation were
   right in a check with the launcher's DXVK setting, but no full comparison has
   run since. It has no frame limit and no FSR.
+- **Which card DXVK used.** DXVK 3.1.1 gives display number i its card number i
+  and does not look at the cable. With two cards in the PC a start without a
+  filter could therefore run on the integrated chip. The bench now takes the launcher's
+  choice (`strongest_card.py`: discrete first, then most memory) and writes the
+  cards found and the one used into `card` of `session.json`; for On12 it notes the card
+  of the display the window opens on. The "168 FPS" of unlimited DXVK above
+  (2026-12-24) was measured without recording the card. Every readable DXVK log from
+  2026-12-22 16:07 to 2026-12-23 22:30 names the RX 9070 XT alone, and the driver of the
+  integrated chip was installed again on 2026-12-25 00:10, so it was most likely the
+  RX 9070 XT, but this is **not proven**. It is the only DXVK speed in the `REMASTER*.md` documents;
+  the On12 figures do not depend on DXVK.
 - `--full` has not run in the game yet.
 - The bench proves "different", "steady" and "costs". Whether it looks better
   remains a decision by eye on the page.
