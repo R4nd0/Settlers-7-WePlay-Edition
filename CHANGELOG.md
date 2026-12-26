@@ -7,6 +7,18 @@ What changed for players, newest version first. Dates are the dates of the Git t
 - **Rule for every version: all players in one multiplayer match need the same WePlay version.** After most updates the launcher offers **Update / repair** once; it renews your separate game copy and keeps saves and settings. Close Settlers 7 before updating.
 - Regel für jede Version: Alle Spieler einer Mehrspielerpartie brauchen dieselbe WePlay-Version. Nach den meisten Updates bietet der Launcher einmal **Aktualisieren / reparieren** an; Spielstände und Einstellungen bleiben erhalten. Schließe Siedler 7 vor dem Update.
 
+## rc4.21-dev.3 (2026-12-26)
+
+Development-Version. / Development version. [Notes](docs/RC4.21-DEV.3-RELEASE-NOTES.md)
+
+**Deutsch**
+
+- **Bildkorrekturen im D3D12 Remaster:** Nebel, Rauch und Wasserfälle ohne Schattenflecken, ruhiger Fels aus der Nähe, Symbole über Trägern zittern nicht mehr mit, keine dunklen Kieselflecken, Stein, Holz und Gebäude weniger kontrastreich und bunt.
+
+**English**
+
+- **Picture fixes in the D3D12 Remaster:** fog, smoke and waterfalls without shadow patches, steady rock from near, icons above carriers no longer tremble, no dark pebble patches, stone, wood and buildings with less contrast and colour.
+
 ## rc4.21-dev.2 (2026-12-26)
 
 Development-Version. / Development version. [Notes](docs/RC4.21-DEV.2-RELEASE-NOTES.md)

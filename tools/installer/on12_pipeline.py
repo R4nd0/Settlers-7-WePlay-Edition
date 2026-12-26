@@ -117,6 +117,9 @@ QUALIFIED_PAYLOADS = {
     # Host 8853c6b0: dissolving objects ask for no motion of their own, the picture stays whole while the camera turns or
     # zooms (docs/REMASTER-LOD.md). Every other file as in d1369ea3. Owner approved 2026-12-26 for rc4.21-dev.2.
     '46966776bc7675b17f434817e878f57235a029376cc4c98e3aa1fec442421708',
+    # Host 286809b9, worker 2311928f, two generator sources (d8e91181): light behind fog, smoke and falls, near rock,
+    # goods in generated frames, pebbles, calmer surfaces. Owner approved the release rc4.21-dev.3 on 2026-12-26.
+    'a074b5f4365c089bf85182e41c5997cc16855eff931a8380c51a91232d026496',
 }
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).

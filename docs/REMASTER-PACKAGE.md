@@ -288,4 +288,4 @@ environment of the game (`S7_LOD_DISSOLVE`, `S7_KEEP_PROPS`, `S7_SHADOW_CASTERS`
 (`on12-dissolve`, `on12-shadow`). Both halves are set together or not at all. The launcher sets them only when the
 adapter of this copy is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. The owner approved two on
 2026-12-26: `04bc2496` (Ubisoft and Steam) and `666824e5` (Gold), see [LOD](REMASTER-LOD.md), section 5. Both levels therefore switch the changes on in the
-development state. The payload manifest `d1369ea3` was approved the same day for the development release. They are in rc4.21-dev.1; rc4.21-dev.2 has the payload `46966776` with a corrected host (approved 2026-12-26).
+development state. The payload manifest `d1369ea3` was approved the same day for the development release. They are in rc4.21-dev.1; rc4.21-dev.2 has the payload `46966776` with a corrected host, rc4.21-dev.3 `a074b5f4` with picture fixes (both approved 2026-12-26).
