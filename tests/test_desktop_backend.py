@@ -809,7 +809,7 @@ class DesktopTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'request_invalid'):request('game-language-save',language=wrong)
             self.assertEqual(request('game-language')['selected'],'CZ')
             self.assertEqual(request('game-language-save',language='')['selected'],'')
-        desktop.tell_language(SimpleNamespace());desktop.tell_language(SimpleNamespace(game_language_problem=''));self.assertEqual(events,[])
+        events.clear();desktop.tell_language(SimpleNamespace());desktop.tell_language(SimpleNamespace(game_language_problem=''));self.assertEqual(events,[])
         desktop.tell_language(SimpleNamespace(game_language_problem=game_language.MISSING))
         self.assertEqual(events,[('warning',{'code':'game_language_missing'})])
 

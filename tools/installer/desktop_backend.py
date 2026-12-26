@@ -2737,7 +2737,8 @@ def dispatch(desktop,request):
     # enter publication/settings recovery. Their callers need no game object.
     if isinstance(request,dict) and set(request)=={'format','action','data'} and request['format']==REQUEST:
         if request['action']=='update-channel':return desktop.change_update_channel(request['data'])
-        if request['action']=='game-language-save' and isinstance(request['data'],dict) and set(request['data'])=={'language'}:
+        if request['action']=='game-language-save' and isinstance(request['data'],dict) and set(request['data'])=={'language'} \
+                and isinstance(request['data']['language'],str):
             return desktop.game_languages(request['data']['language'])
         if request['data']=={}:
             if request['action']=='update-check':return desktop.check_updates()
