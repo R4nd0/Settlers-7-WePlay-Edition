@@ -237,7 +237,7 @@ float3 UnitsSurfaceGloss(float3 lit, Unit u)
 #define UNITS_SURFACE(entry, game, colour, amount) float4 entry(PSStandardIn i) : COLOR { \
     float4 c = game(i), mask = amount; Unit u = {colour, mask.r, mask.g * g_Specular.x, i.m_ColorMark.rgb, i.m_Normal, i.m_View, i.m_TexCoord, GetShadowFactor(i.m_ShadowCoord, g_ShadowMap).x, GetSSAO(i.m_ScreenCoord)};
 #define UNITS_COLOUR UnitsColour(i.m_TexCoord)
-#define UNITS_OWN lerp(UNITS_COLOUR, i.m_PlayerColor, mask.r)
+#define UNITS_OWN lerp(UNITS_COLOUR, SurfacePlayer(i.m_PlayerColor), mask.r)
 #define UNITS_MASK tex2D(g_MaskMap, i.m_TexCoord)
 #define UNITS_DULL c.rgb = UnitsSurface(c.rgb, u); return c; }
 #define UNITS_BRIGHT float marked = saturate(8 * max(abs(u.mark.r), max(abs(u.mark.g), abs(u.mark.b)))); c.rgb = lerp(UnitsSurface(UnitsSurfaceGloss(c.rgb, u), u), c.rgb, marked); return c; }

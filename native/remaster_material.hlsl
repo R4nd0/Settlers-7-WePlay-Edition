@@ -316,7 +316,17 @@ float4 SurfaceSquare(float kind, float2 at, float2 dx, float2 dy)  // 448 of 512
     return tex2Dgrad(g_SurfaceDraw, float2(fmod(slot, 4) * .25f, floor(slot / 4) / 3) + float2(.015625f, .0208333f) + frac(at) * float2(.21875f, .2916667f),
                      dx * float2(.21875f, .2916667f), dy * float2(.21875f, .2916667f)) * 2 - 1;
 }
-float SurfaceLuma(float2 uv, float2 dx, float2 dy) { return dot(tex2Dgrad(g_BaseMap, uv, dx, dy).rgb, Grey); }
+// The game paints cloth in player colours black and mixes the colour in by the mask. Forms are measured on what is seen:
+// the black below would count as a deep hollow and darken the colour a second time.
+static float4 s_SurfacePlayer = 0;  // the player's colour, 1 in programs that mix one in
+float3 SurfacePlayer(float3 colour) { s_SurfacePlayer = float4(colour, 1); return colour; }
+float3 SurfacePaint(float2 uv, float2 dx, float2 dy)
+{
+    float3 paint = tex2Dgrad(g_BaseMap, uv, dx, dy).rgb;
+    if (s_SurfacePlayer.a > 0) paint = lerp(paint, s_SurfacePlayer.rgb, tex2Dgrad(g_MaskMap, uv, dx, dy).r);
+    return paint;
+}
+float SurfaceLuma(float2 uv, float2 dx, float2 dy) { return dot(SurfacePaint(uv, dx, dy), Grey); }
 // Mean brightness around a place, w across.
 float SurfaceAround(float2 uv, float w)
 {
@@ -368,7 +378,7 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
 
                     float4 own = SurfacePiece[min(kind, 7)];
                     // The game's picture as crisp as the pixel allows, and its forms of 3 to 30 pixels clearer.
-                    float3 paint = tex2Dgrad(g_BaseMap, uv, d.xy, d.zw).rgb;
+                    float3 paint = SurfacePaint(uv, d.xy, d.zw);
                     float plain = dot(paint, Grey), crisp = SurfaceLuma(uv, d.xy * .6f, d.zw * .6f);
                     float small = SurfaceAround(uv, max(pixel * 2.5f, .03f) / metres), large = SurfaceAround(uv, clamp(pixel * 8, .12f, .55f) / metres);
                     float fine = clamp(log((crisp + .05f) / (small + .05f)), -.6f, .3f), middle = clamp(log((small + .05f) / (large + .05f)), -.6f, .3f);
@@ -394,6 +404,9 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     float rose = (kind < 2.5f ? 1 : kind > 3.5f && kind < 4.5f ? .5f : 0) * smoothstep(.20f, .34f, plain) * smoothstep(.64f, .74f, paint.b / max(paint.g, .01f)) * (1 - smoothstep(.84f, .94f, paint.b / max(paint.g, .01f))) * smoothstep(1.16f, 1.28f, paint.r / max(paint.g, .01f)) * (1 - smoothstep(1.5f, 1.75f, paint.r / max(paint.g, .01f)));
                     pale = max(pale, rose);
                     shape *= shape > 0 ? 1 - .75f * max(smooth_, pale) : 1 - .25f * near_;
+                    // Folds that suit brown canvas look like dirt on pale cloth.
+                    float calm = kind > 6.5f && kind < 7.5f ? 1 - .65f * smoothstep(.25f, .55f, plain) : 1;
+                    shape *= calm;
                     float tone = shape * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) - .08f * rose : kind < 1.5f ? .02f + .04f * max(smooth_, pale) + .05f * rose : kind < 2.5f ? .01f + .06f * rose : .01f);
                     s_ClassHollow = saturate(-(fine + middle * .5f + ridge) * 3 - .25f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
@@ -432,8 +445,8 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     {
                         float3 own_tone = 1; float2 own_slope = 0; float own_gloss = 1;
                         PropMiddle(kind, at * 2, dx * 2, dy * 2, piece, own_tone, own_slope, own_gloss);
-                        s_ClassTone *= lerp(1, own_tone, all);
-                        slope += float2(co * own_slope.x + si * own_slope.y, co * own_slope.y - si * own_slope.x) * (s_ClassKeep * g_Surface.y);
+                        s_ClassTone *= lerp(1, own_tone, all * calm);
+                        slope += float2(co * own_slope.x + si * own_slope.y, co * own_slope.y - si * own_slope.x) * (s_ClassKeep * g_Surface.y * calm);
                         s_ClassGloss *= lerp(1, own_gloss, s_ClassKeep);
                     }
                     s_ClassSlope = slope;

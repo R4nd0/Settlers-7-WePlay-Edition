@@ -54,6 +54,7 @@ CRAFT = 'RemasterCraft(i.m_TexCoord.xy, i.m_View.xyz, i.m_Normal.xyz, 1);\n    '
 # Own drawn surfaces: the derivatives before the relief moves the coordinates.
 FLAT = 'float4 wide = float4(ddx(i.m_TexCoord.xy), ddy(i.m_TexCoord.xy));\n    '
 DRAWN = 'RemasterSurfaces(i.m_TexCoord.xy, wide, 1);\n    '
+PLAYER = 'SurfacePlayer(i.m_PlayerColor.rgb);\n    '  # what the game mixes into the picture belongs to its forms
 # Fortifications mix two places of one picture: the drawing follows the stronger one.
 FLAT_WALL = FLAT + 'float4 wide2 = float4(ddx(i.m_TexCoord2.xy), ddy(i.m_TexCoord2.xy));\n    '
 DRAWN_WALL = ('float second = i.m_TexCoord2.z > .5f; RemasterSurfaces(lerp(i.m_TexCoord.xy, i.m_TexCoord2.xy, second), lerp(wide, wide2, second), '
@@ -69,7 +70,7 @@ PROGRAMS = {
     'Mountain': {'PSMountain0Main': ('PSMountain0In', ROCK, 'RemasterRockUV(i.m_TexCoord.xy * 15, i.m_Tangent, i.m_Binormal);')},
     'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, (ON_PAVING if n == 'BumpLayer' else '') + LAYER.format('i.m_WSView.xyz' if n == 'Layer' else '0')) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
     'Clutter': {'PSGrassMain': ('PSGrassIn', GROUND, 'RemasterTuft(i.m_TerrainTexCoord.zw * 64);')},  # 64 tiles of 32 m
-    'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT + FLAT + (ON_CUT if 'Alpha' in n else ON_STONE) + DRAWN) for n in (
+    'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT + FLAT + (ON_CUT if 'Alpha' in n else ON_STONE) + PLAYER * ('Player' in n) + DRAWN) for n in (
         'DiffuseNormalSpecularStandard', 'DiffuseNormalSpecularAlphaStandard',
         'DiffuseNormalSpecularPlayerColor', 'DiffuseNormalSpecularAlphaPlayerColor')},
         **{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT.replace('i.m_View.xyz', '0').replace('1);', '0);') + FLAT + DRAWN) for n in ('DiffuseNormalStandard', 'DiffuseNormalAlphaStandard')},

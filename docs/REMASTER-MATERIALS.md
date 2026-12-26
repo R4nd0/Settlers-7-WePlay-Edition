@@ -393,7 +393,10 @@ The picture itself stays: no enlarged and no exchanged textures.
 - **Middle scale** (`RemasterSurfaces`, 0.1 to 3 m, what the normal zoom shows): tone, warmth and a small tilt
   per stone, tile and plank; the painted forms of 3 to 30 pixels clearer (two rings of reads around the place);
   hollows darker and edges lighter, from the curvature of the normal map; the picture read
-  crisper than the sampler does. `SurfaceAge`: streaks of rain down walls, olive moss in the
+  crisper than the sampler does. All of it is measured with the player's colour mixed in as the game
+  does it: cloth in player colours is black in the picture, and counted as a hollow it made pale
+  stripes nearly black (the round tent, 2026-12-26). Folds and hollows on pale cloth have about a third of
+  their strength on brown canvas. `SurfaceAge`: streaks of rain down walls, olive moss in the
   joints of stone, tile and board the sun does not reach, bleached boards. Whole up to 16 cm per pixel, gone at 45 cm.
   Small objects have `PropMiddle` (`remaster_material_props.hlsl`) on top.
 - **Fine drawing**: two sizes (2 m and 6.9 m) turned along the grain; steps back in painted joints.
