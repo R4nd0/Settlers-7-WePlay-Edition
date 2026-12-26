@@ -190,7 +190,7 @@ HRESULT NativeBegin(){
     if(reactive_probe)reactive_probe->Begin(presents+1);
     if(motion_pose)motion_pose->Begin(presents+1);
     if(projection_jitter){const auto phases=context&&context->ReconstructionReady()?On12Graphics::Temporal::UpscaleJitterPhases(render_width,render_height,output_width,output_height):8u;
-        const bool jitter_allowed=temporal_reject_run<120||(presents%240)<16;if(!jitter_allowed)++jitter_suspended_frames;
+        const bool jitter_allowed=rejected_scene.Jitter(presents);if(!jitter_allowed)++jitter_suspended_frames;
         const bool hold=pacing_camera_still&&jitter_sequence&&projection_jitter_remaining==0&&!StillViewCycles();pacing_camera_still=false;
         if(hold)++jitter_held_frames;else ++jitter_sequence;
         projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,(automatic_continuous&&jitter_allowed)||projection_jitter_remaining!=0,phases,jitter_sequence);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
@@ -211,14 +211,16 @@ bool GameTemporalInput(On12Graphics::TemporalSceneSettings& input){
     const auto frame=presents+1;
     if(!temporal_frame_active)return false;
     const auto reject=[&]{++temporal_skipped;temporal_hr=S_FALSE;return false;};
+    // The composite closes every picture of the world and comes before the first interface draw.
+    const bool scene_drawn=composite_draw_calls!=temporal_composites||temporal_camera_frame==frame;temporal_composites=composite_draw_calls;
     // Diagnostic: which input condition rejected the last temporal frame.
     temporal_reject_reason=(!automatic_depth||!temporal_static_surface||!reactive_surface||!automatic_surface?1u:0u)|(!temporal_camera_valid||temporal_camera_frame!=frame?2u:0u)
         |(FAILED(automatic_hr)||FAILED(reactive_hr)?4u:0u)|(automatic_history.ready_frame!=frame?8u:0u)|(!automatic_history.frame_valid?16u:0u)|(reactive_ready_frame!=frame?32u:0u)
         |(!NativeFrameBalanced()?64u:0u)|((!automatic_continuous_desired&&(automatic_bad_pixels||reactive_bad_pixels))||automatic_delivery.queued!=automatic_delivery.consumed?128u:0u)
         |(automatic_projection_stats.verified_frame!=frame||!(automatic_projection_stats.verified_banks&1)||automatic_projection_stats.readback_result!=S_OK?256u:0u)
         |(automatic_projection_stats.applied!=automatic_projection_stats.restored?512u:0u);
-    if(temporal_reject_reason){for(size_t n=0;n<temporal_reject_counts.size();++n)if(temporal_reject_reason&(1u<<n))++temporal_reject_counts[n];++temporal_reject_run;return reject();}
-    temporal_reject_run=0;
+    if(temporal_reject_reason){for(size_t n=0;n<temporal_reject_counts.size();++n)if(temporal_reject_reason&(1u<<n))++temporal_reject_counts[n];rejected_scene.Rejected(scene_drawn);return reject();}
+    rejected_scene.Accepted();
     const auto jitter=projection_jitter->Jitter();const bool consecutive=temporal_previous_frame+1==frame;
     if(!On12Graphics::Temporal::BuildCamera(temporal_camera,consecutive?temporal_previous_camera:temporal_camera,temporal_depth_scale,
         render_width,render_height,jitter[0],jitter[1],0,input.camera))return reject();

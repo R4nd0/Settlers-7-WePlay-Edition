@@ -247,6 +247,18 @@ inline bool Refine(const Source& in, unsigned split, const Settings& s, Mesh& ou
     return true;
 }
 
+// The first frames of a world: every rock in view wants its mesh at once, so more work is allowed than later.
+struct Opening {
+    static constexpr unsigned Pause = 30, Frames = 90;
+    unsigned pause = Pause, age = Frames;
+    // Once per frame; `world`: this frame drew one.
+    bool Next(bool world) {
+        if (!world) { if (pause < Pause) ++pause; return false; }
+        if (pause >= Pause) age = 0; else if (age < Frames) ++age;
+        pause = 0; return age < Frames;
+    }
+};
+
 // The same part of the denser mesh for a draw of the original; false: that draw cannot be served.
 struct Range { std::uint32_t minimum = 0, vertices = 0, first = 0, triangles = 0; };
 inline bool Map(unsigned copies, unsigned split, unsigned copy_vertices, unsigned source_vertices, unsigned source_indices, int base, std::uint32_t vertices, std::uint32_t minimum, std::uint32_t first, std::uint32_t triangles, Range& out) {

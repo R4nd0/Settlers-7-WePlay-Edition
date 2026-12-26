@@ -87,3 +87,36 @@ they were ready after 100 ms; the game's thread spent 6 ms on 681 requests and n
 
 Not cured: while the world loads the game reads 3136 textures back one by one (1.2 s of waiting for
 the GPU in one frame).
+
+## The first seconds of a world
+
+Measured with the build of rc4.21-dev.3 (save 69, 1600x900, frame generation on, about 40 frames/s; the live report comes
+every 20 frames). The world opened near frame 638.
+
+| after the world is visible | what changed in the picture | cause |
+|---|---|---|
+| 0 to 1.7 s | 30 of 46 rocks change shape one after another | one mesh was read and one uploaded per frame |
+| about 3 s, in one frame | upscaler, antialiasing, all worker effects and generated frames begin | the jitter rule below |
+
+**The jitter rule.** A scene that is refused 120 frames in a row gets no jitter, or it would only shimmer; it is tried again in 16
+of every 240 frames. Loading pictures were counted as refused scenes. After one that lasted longer than two
+seconds the world therefore waited for the next multiple of 240: 82 to 84 frames in 26 of 28 stored starts, up to 224. Worker,
+shaders and inputs were ready: in its second frame the only reason for refusal was the missing jitter (256). Frames
+without a scene now end the count (`RejectedScene`, `native/on12_projection_jitter.h`). A scene is a composite or a depth camera.
+
+**Switched on in the menu.** The launcher sent the scene command only after the first composite. Where the menu draws no world
+that cost the first 20 to 25 frames of the map (two stored starts). The first interface draw is enough now.
+
+**Rocks.** In the first 90 frames of a world, counted anew after 30 frames without one, meshes are read and uploaded until
+8 ms are used, with 16 in work at most. Later it is one of each per frame as before. `geometry_start_frames` tells after how many
+frames the last one was waiting.
+
+**Smaller, left as they are.** Season tint and extent of the far ground: known after one frame. Histories of upscaler and
+light: they fill during the first frames. Own programs: made at the first draw that needs them, which costs time but shows no wrong
+picture. Far tree cards are complete before the world opens. The castle under the mouse pointer turns bright in the
+first pictures: that comes from the game (the dissolve of `REMASTER-LOD.md` changed no draw there).
+
+No picture is held or faded over the start. The host cannot tell a multiplayer match, where the view must not be covered.
+
+**To check:** in the live report `scene_light_frames` - `reconstruction_submitted` (was 82, a few frames expected),
+`jitter_suspended_frames` (was 274, 0 expected), `geometry_start_frames`. Tested so far by fixtures only, not in the game.
