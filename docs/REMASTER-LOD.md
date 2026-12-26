@@ -187,6 +187,10 @@ Second gate against the original, 17 stops each, everything on but the fine grou
 With the fine ground on, 14,000 to 67,000 pixels count, nearly all of them feet of rocks: the fine ground has the true
 height far away too and covers them, as it does near by in the original. No object is missing there.
 
+Repeat on Ubisoft with the final adapter f5b0ac1a, +400 %, all five switches on, 2026-12-26 (renderer built from the sources of the
+release payload, 6de55cdf, plus the marker): map 12 counts 24,887 pixels, save 69 counts 17,244, by far the most of them feet of rocks. In the
+picture pairs of the largest places nothing is gone. The gate without the fine ground was not repeated with this file.
+
 Cost on map 12 at +400 %, three views, all on but the fine ground against off: main thread between -0.24 and +0.28 ms, GPU up
 to +0.25 ms (view to the horizon, 5,930 against 3,551 models). That setting stayed below 8,192 models; the cost above
 that is not measured.
@@ -235,6 +239,10 @@ Second gate, 17 stops each, against the same path with everything off:
 So the figures of the last column come from the true shape of the ground alone (feet of rocks, edges of hills). At one place of
 map 12, 831 m away, that shows bare ground where the coarse hill of the original lets rocks look out.
 
+**Remaster Subtle**, map 7, zoom, 2026-12-26, adapter f5b0ac1a, payload w44: 237 pixels a step at +400 % (3,715 with the
+switches off) and 319 at the default detail (3,382). All switches active, no errors. Second gate at +400 %, 29 stops, all but the fine ground: 201 pixels,
+all people that had moved. Second gate at the default detail and cost with Subtle: not measured, waived by the owner 2026-12-26.
+
 **Cost**, camera still, 1920x1080, +400 %, two starts each, three stops of the zoom; mean of the least value of each start:
 
 | Place | Main thread, on against off | GPU, on against off |
@@ -242,6 +250,11 @@ map 12, 831 m away, that shows bare ground where the coarse hill of the original
 | Map 7 | +0.7, +0.5, +0.4 ms (of 8.5 to 9.4; third stop: one start with everything on, and one of the two pairs with an adapter from the same day) | +1.5, +1.9, +2.8 ms (of 3.5) |
 | Map 12 | +1.0, +0.6, +0.3 ms (of 7.7 to 10.0) | +1.6, +1.9, +2.5 ms (of 4.7) |
 | Save 69 (large town) | **+1.9, +1.8, +1.6 ms** (of 7.9 to 9.0) | +1.4, +2.1, +2.8 ms (of 3.2) |
+| Save 69, repeated 2026-12-26 | **+1.6, +1.6, +1.3 ms** (of 8.0 to 9.0) | +1.3, +1.8, +2.8 ms (of 3.1 to 3.4) |
+
+The repeat used the release payload and adapter f5b0ac1a, starts off, on, on, off in one hold, no laboratory switches in the adapter. The first row of
+save 69 may have been disturbed by a leftover script that kept one core busy that evening. While the camera zooms, save 69 costs
++2.5 to +2.7 ms on the main thread and +2.0 ms GPU; a frame takes 18.2 to 19.7 ms instead of 15.0 to 16.6 ms.
 
 The aim of +1 ms on the main thread is met on maps 7 and 12 and missed on save 69. There the shadows of far rocks and
 beyond the engine's distance are 0.5 to 0.9 ms of it (switched within one start).
@@ -331,7 +344,14 @@ and the laboratory's list of adapters, not from a log inside the game.
 
 ## 9. Open points (nothing is cured here any more before the release)
 
-- Main thread on a large town (save 69) at +400 %: up to +1.9 ms instead of +1 ms.
+- **Rocks still change their shape at once at 350 m of true distance, at the default detail.** There a map cell becomes part of a
+  ready-made group, which has each rock in the shape for 373 m; a rock that still had a finer shape changes hard, as in the
+  original. Map 7 with Subtle: about 80 pixels a step, rocks of up to 25 pixels in height. Not seen at +400 %, where both
+  shapes are the same. It lies in the adapter, so Full has it too (not filmed there). A cure would let single rocks dissolve
+  into the shape of their group before 325 m; that needs a new adapter.
+- Subtle uses the same switches as Full. It has neither the remodelled tree cards nor the ground shadows of far trees: trees
+  change their shape more while they dissolve, and woods beyond 227 m stand without shadows.
+- Main thread on a large town (save 69) at +400 %: +1.3 to +1.6 ms with the camera still and +2.5 to +2.7 ms while it moves, instead of +1 ms.
 - Trees in ready-made groups (beyond 250 m to the middle of their cell) cast no shadow; shadows of trees dissolve before, from 170 m on.
 - Buildings, bridges and huts end at 1,641 m. More than 8,192 models at once were not measured for cost.
 - The films, costs and most checksums on Ubisoft are of the adapter before the merge (`e59886d2`). With the merged one (`f5b0ac1a`) were repeated: checksums on
