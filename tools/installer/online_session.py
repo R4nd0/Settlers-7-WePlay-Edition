@@ -75,6 +75,8 @@ _REASON_OF = {
     'directory_join_unavailable': 'no_answer', 'lobby_gone': 'lobby_gone', 'crossplay_lobby_gone': 'lobby_gone',
     'crossplay_lobby_closed': 'host_left', 'crossplay_lobby_lost': 'connection_lost', 'crossplay_lobby_kicked': 'kicked',
     'crossplay_lobby_refused': 'lobby_gone', 'crossplay_lobby_started': 'started', 'lan_lobby_unavailable': 'lobby_gone',
+    # The menu archive has no text of its own for this; the launcher window says who needs what.
+    'crossplay_lobby_version': 'files_changed',
     'crossplay_lobby_full': 'lobby_full', 'crossplay_lobby_name_taken': 'name_taken',
     # The lobby or its room could not be set up on one of the two sides: trying again is the answer.
     'crossplay_lobby_busy': 'overlay_failed', 'crossplay_lobby_failed': 'overlay_failed', 'crossplay_lobby_abort': 'overlay_failed',

@@ -66,8 +66,8 @@ class Bridge:
     def set_status(self, state, reason=''):
         self.status.append((state, reason))
 
-    def block(self, identifier):
-        self.blocked.append(identifier)
+    def block(self, identifier, version=False):
+        self.blocked.append((identifier, 'version') if version else identifier)
 
 
 class Steps:
@@ -229,6 +229,12 @@ class LateJoinTests(unittest.TestCase):
         until(lambda: backend.states()[-1:] == [('failed', 'no_answer')])
         # Blocked right after the failure is shown.
         until(lambda: bridge.blocked == [GAME_ID])
+
+    def test_a_room_with_other_versions_says_so_in_the_list(self):
+        steps = Steps(failure=ValueError('crossplay_lobby_version'))
+        backend, game, bridge, join = self.run_join(steps, GAME_ID)
+        until(lambda: backend.states()[-1:] == [('failed', 'files_changed')])
+        until(lambda: bridge.blocked == [(GAME_ID, 'version')])
 
     def test_an_unexpected_failure_does_not_end_the_thread_and_the_player_may_click_again(self):
         steps = Steps(failure=KeyError('boom'))

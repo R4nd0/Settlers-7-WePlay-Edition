@@ -8,7 +8,9 @@ import hashlib
 import hmac
 import ipaddress
 from pathlib import Path
+import re
 import socket
+import subprocess
 import sys
 import time
 import types
@@ -98,6 +100,18 @@ class InvitationTests(unittest.TestCase):
                 lobby.parse_invitation(bad)
 
 
+def released(tag):
+    """crossplay_lobby.py exactly as a release shipped it."""
+    root = Path(__file__).resolve().parents[1]
+    shown = subprocess.run(['git', '-C', str(root), 'show', tag + ':tools/installer/crossplay_lobby.py'], capture_output=True)
+    if shown.returncode:
+        raise unittest.SkipTest(tag + ' is not in this checkout')
+    module = types.ModuleType('crossplay_lobby_' + re.sub(r'\W', '_', tag))
+    module.__file__ = str(root / 'tools/installer/crossplay_lobby.py')
+    exec(compile(shown.stdout.decode('utf-8'), module.__file__, 'exec'), module.__dict__)
+    return module
+
+
 class RosterTests(unittest.TestCase):
     def roster(self, edition=2, capacity=4):
         return lobby.Roster(edition=edition, name='Host', content=CONTENT, map_path=r'Maps\Skirmish\m', capacity=capacity)
@@ -125,10 +139,59 @@ class RosterTests(unittest.TestCase):
     def test_any_edition_hosts_and_slots_follow_join_order(self):
         for host in (1, 2, 3):
             roster = self.roster(host)
-            a = roster.join(None, self.hello(1, 'A'))
-            b = roster.join(None, self.hello(3, 'B'))
+            a = roster.join(None, dict(self.hello(1, 'A'), gold_rooms=True))
+            b = roster.join(None, dict(self.hello(3, 'B'), gold_rooms=True))
             self.assertEqual((a.slot, b.slot), (2, 3))
             self.assertEqual([m['edition'] for m in roster.public()['members']], [host, 1, 3])
+
+    def test_an_older_version_never_shares_a_gold_hosts_room_with_a_second_gold(self):
+        new = lambda edition, name: dict(self.hello(edition, name), gold_rooms=True)
+        old_text, new_text = 'crossplay_content_changed', 'crossplay_lobby_version'
+        for code, *order in ((old_text, self.hello(1, 'A')), (old_text, new(1, 'A'), self.hello(2, 'B')),
+                             (new_text, self.hello(2, 'A'), new(1, 'B')), (old_text, dict(self.hello(1, 'A'), gold_rooms=1))):
+            roster = self.roster(1)
+            for message in order[:-1]:
+                roster.join(None, message)
+            before = dict(roster.members)
+            with self.assertRaisesRegex(lobby.LobbyError, code):
+                roster.join(None, order[-1])
+            self.assertEqual(roster.members, before)  # nobody moves, the seat stays free
+            self.assertEqual(roster.join(None, new(2, 'C')).slot, len(order) + 1)
+        roster = self.roster(1)  # without a second Gold, and at a History host, older versions play as before
+        roster.join(None, self.hello(2, 'A')); roster.join(None, self.hello(3, 'B'))
+        roster = self.roster(2)
+        roster.join(None, self.hello(1, 'A')); roster.join(None, self.hello(1, 'B'))
+
+    def test_rc4_20_and_this_version_share_every_room_without_a_second_gold(self):
+        old = released('rc4.20')
+        self.assertFalse(hasattr(old, 'GOLD_ROOMS'))
+        def launch(edition):
+            return types.SimpleNamespace(edition=edition, key=b'k' * 32, native_identity=b'i' * 16, content=CONTENT)
+        for host in (1, 2, 3):
+            for guests in ((2,), (3,), (2, 3)) if host == 1 else ((1,), (1, 2), (1, 1), (3, 2)):
+                for mine, theirs, word in ((old, lobby, {'gold_rooms': True}), (lobby, old, {})):
+                    roster = mine.Roster(edition=host, name='Host', content=CONTENT, map_path=r'Maps\m')
+                    for n, edition in enumerate(guests, 2):
+                        member = roster.join(None, dict(self.hello(edition, f'P{n}'), renames=True, **word))
+                        self.assertEqual(member.slot, n)
+                        extra = {'gold_host': host == 1} if mine is lobby else {}
+                        start = mine.start_message(member, launch=launch(edition), session=b's' * 16, generation=4, host_slot=1,
+                            map_path=r'Maps\m', map_slots_=(1, 2, 3), capacity=4, seat=b't' * 32, **extra)
+                        self.assertNotIn('gold_rooms', start)
+                        self.assertEqual(theirs.parse_start(start, edition=edition, content=CONTENT)['slot'], n)
+                    self.assertTrue(theirs.valid_roster(roster.public()))
+        # What a refused rc4.20 player reads: a code its launcher knows.
+        self.assertEqual(old.refusal_code('crossplay_content_changed'), 'crossplay_content_changed')
+        self.assertEqual(old.refusal_code('crossplay_lobby_version'), 'crossplay_lobby_refused')
+
+    def test_only_a_gold_hosts_start_message_to_a_gold_guest_carries_the_word(self):
+        for host in (True, False):
+            for edition in (1, 2, 3):
+                launch = types.SimpleNamespace(edition=edition, key=b'k' * 32, native_identity=b'i' * 16, content=CONTENT)
+                message = lobby.start_message(lobby.Member(2, edition, 'B'), launch=launch, session=b's' * 16, generation=4,
+                    host_slot=1, map_path=r'Maps\m', map_slots_=(1, 2), capacity=4, seat=b't' * 32, gold_host=host)
+                self.assertEqual('gold_rooms' in message, host and edition == 1)
+                lobby.parse_start(message, edition=edition, content=CONTENT)
 
     def test_join_refusals(self):
         roster = self.roster(capacity=3)
@@ -298,6 +361,40 @@ class PeerIsolationTests(unittest.TestCase):
         self.assertEqual([m.name for m in members], ['LocalPlayer 2', 'LocalPlayer 3'])
         self.assertEqual({m.asked for m in members}, {'LocalPlayer'})
         self.assertEqual(lobby.numbered_name('A' * 24, {'A' * 24}), 'A' * 22 + ' 2')
+
+    def test_a_refused_older_gold_leaves_the_seated_players_alone(self):
+        owner = self.host()
+        seated, seated_client = self.channels()
+        owner.roster.join(seated, self.hello(name='Seated', gold_rooms=True))
+        server, client = self.channels()
+        client.send(self.hello(edition=1, name='Older'))
+        client.pump()
+        owner.unidentified.append((server, time.monotonic() + 15))
+        until(lambda: not owner.unidentified, owner.pump)
+        self.assertEqual(client.pump(), [{'t': 'refused', 'code': 'crossplay_content_changed'}])
+        self.assertEqual(([m.name for m in owner.roster.members.values()], owner.roster.state), (['Host', 'Seated'], 'open'))
+        self.assertFalse(seated.closed or seated_client.closed)
+        self.assertEqual(owner.roster.join(None, self.hello(edition=1, name='Newer', gold_rooms=True)).slot, 3)
+
+    def test_a_gold_guest_of_an_older_gold_host_stops_with_a_text(self):
+        for host_edition, own, word, starts in ((1, 1, False, False), (1, 1, True, True), (2, 1, False, True), (1, 2, False, True)):
+            for start_first in (True, False):
+                with self.subTest(host=host_edition, own=own, word=word, start_first=start_first):
+                    host, client = self.channels()
+                    guest = object.__new__(lobby.LobbyGuest)
+                    guest.channel, guest.closed, guest.roster, guest.edition, guest.content = client, False, None, own, CONTENT
+                    launch = types.SimpleNamespace(edition=own, key=b'k' * 32, native_identity=b'i' * 16, content=CONTENT)
+                    start = lobby.start_message(lobby.Member(2, own, 'B'), launch=launch, session=b's' * 16, generation=4,
+                        host_slot=1, map_path=r'Maps\m', map_slots_=(1, 2), capacity=4, seat=b't' * 32, gold_host=word)
+                    roster = lobby.Roster(edition=host_edition, name='Host', content=CONTENT, map_path=r'Maps\m').public()
+                    for message in (start, roster) if start_first else (roster, start):
+                        host.send(message)
+                    host.pump()
+                    events = []
+                    until(lambda: len(events) >= 2, lambda: events.extend(guest.pump()))
+                    self.assertEqual({e['t'] for e in events}, {'roster', 'start' if starts else 'refused'})
+                    if not starts:
+                        self.assertEqual(events[-1]['code'], 'crossplay_lobby_version')
 
     def test_the_guest_takes_only_well_formed_rosters_and_known_refusals(self):
         host, client = self.channels()

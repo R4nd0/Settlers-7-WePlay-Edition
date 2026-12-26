@@ -710,17 +710,7 @@
     }
 
     bool ReadyRoomSupported(const Crossplay::RoomSnapshot& room) const {
-        if(!room.Has(room.host_slot))return CrossplayDiag::Mark(__LINE__);
-        const auto edition=room.members[room.host_slot-1].edition;
-#ifdef S7_CROSSPLAY_ROOM_WORLD
-        if(edition!=Crossplay::Edition::Gold)
-            return edition==Crossplay::Edition::SteamHistory || edition==Crossplay::Edition::UbisoftHistory;
-#else
-        if(edition!=Crossplay::Edition::Gold)return CrossplayDiag::Mark(__LINE__);
-#endif
-        for(unsigned i=0;i<room.member_count;++i)
-            if(room.Has(i+1) && i+1!=room.host_slot && room.members[i].edition==Crossplay::Edition::Gold)return CrossplayDiag::Mark(__LINE__);
-        return true;
+        return CrossplayRoomEditions::Supported(room) || CrossplayDiag::Mark(__LINE__);
     }
 
     bool PrepareRoomHistoryRows(bool saved=false){
@@ -1098,7 +1088,8 @@
             return true;
         }
         if(room_team_phase!=TeamPhase::Idle)return PumpRoomTeams(room);
-        if(!ReadyRoomSupported(room))return true;
+        // Never wait in silence: a room that cannot work ends, and the lobby page says so ("room-end").
+        if(!ReadyRoomSupported(room))return false;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         if(!BindRoomGoldGuestRows() || !PrepareRoomHistoryRows())return CrossplayDiag::Mark(__LINE__);
 #endif
