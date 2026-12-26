@@ -1949,3 +1949,29 @@ Observed in the games, with the adapters of rc4.20-dev.2 (History 989a0965, Gold
 
 All 13 compared replays agree on every turn. The pictures of the saved lobby show the lines about missing players, the
 save on its way and players that are not ready. One PC over loopback; no Internet connection, no LAN between two PCs.
+
+## A Gold guest in a Gold host's room (2026-12-26, player report for rc4.20-dev.2, code reading)
+
+Reported from two PCs in one home network: the host's page was fine, the guest's page stayed at "Joining the lobby ..."
+and "NEO-Logistics: settings are being compared" without seats, and the room ended after 84 and 101 seconds.
+
+**Cause.** `ReadyRoomSupported` in `native/crossplay_production_room_lobby.inc` came with the first room a Gold host
+could open and allowed no Gold guest there. The adapter then waited for ever instead of ending the room, so the console
+answer `room-ready-action` stayed `0`, and the page waits for that answer before it shows the seats. Every member's
+adapter has this check, also a History guest's in such a room. A History host with several Gold guests was never
+refused. All labs before had exactly one Gold copy, so none could see it.
+
+**Cure.** `native/crossplay_room_editions.h` allows every mix of the three editions; a room it does not know ends with
+the usual text instead of waiting. The room traffic of the adapters is unchanged.
+
+**rc4.20 and this version.** Both have the same room ID and meet. The launcher says `gold_rooms` in the hello of every
+join, and a Gold host says it to a Gold guest in the start message. Without it the join into a room with a Gold host and
+a Gold guest ends at once with a reason, nobody seated moves and the seat stays free. rc4.20 then shows its text about
+game files that do not match the WePlay version; this version also lists the lobby as "Other WePlay version".
+
+**Next build that needs new menu pins anyway:** add a text of its own to the in-game page, for example "Everybody in this
+room needs the newest WePlay version" (`r_...` in `mixed_lobby_choice.lua` and the History page), and map
+`crossplay_lobby_version` to it in `online_session.py`. New menus alone would give the rooms a new ID, and rc4.20 could
+not join at all.
+
+Open: not yet seen in a running game, neither the fault nor the cure; two PCs in one LAN with this version.
