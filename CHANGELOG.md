@@ -7,6 +7,18 @@ What changed for players, newest version first. Dates are the dates of the Git t
 - **Rule for every version: all players in one multiplayer match need the same WePlay version.** After most updates the launcher offers **Update / repair** once; it renews your separate game copy and keeps saves and settings. Close Settlers 7 before updating.
 - Regel für jede Version: Alle Spieler einer Mehrspielerpartie brauchen dieselbe WePlay-Version. Nach den meisten Updates bietet der Launcher einmal **Aktualisieren / reparieren** an; Spielstände und Einstellungen bleiben erhalten. Schließe Siedler 7 vor dem Update.
 
+## rc4.21-dev.2 (2026-12-26)
+
+Development-Version. / Development version. [Notes](docs/RC4.21-DEV.2-RELEASE-NOTES.md)
+
+**Deutsch**
+
+- **Behoben: kaputtes Bild bei bewegter Kamera** im D3D12 Remaster, beim Drehen mit gedrückter Maustaste und beim Zoomen mit dem Mausrad.
+
+**English**
+
+- **Fixed: broken picture while the camera moves** in the D3D12 Remaster, when turning with a mouse button held and when zooming with the mouse wheel.
+
 ## rc4.21-dev.1 (2026-12-26)
 
 Development-Version. / Development version. [Notes](docs/RC4.21-DEV.1-RELEASE-NOTES.md)

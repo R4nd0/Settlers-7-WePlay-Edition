@@ -114,6 +114,9 @@ QUALIFIED_PAYLOADS = {
     # player's own game (docs/REMASTER-PACKAGE.md). One PC with an AMD card, all three editions; crossplay room-r3 and
     # gold-r4c. Owner approved in chat 2026-12-26 for the development release.
     'd1369ea30504eb1927505c5d86f8aed630db1c38fcee3e67ff4f3047c4e3b143',
+    # Host 8853c6b0: dissolving objects ask for no motion of their own, the picture stays whole while the camera turns or
+    # zooms (docs/REMASTER-LOD.md). Every other file as in d1369ea3. Owner approved 2026-12-26 for rc4.21-dev.2.
+    '46966776bc7675b17f434817e878f57235a029376cc4c98e3aa1fec442421708',
 }
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).
