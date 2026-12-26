@@ -153,15 +153,24 @@ wurden alle Teile im Spiel gestartet. Am ausführlichsten ist die Ubisoft-Editio
 
 ## Der erste Start
 
-Beim ersten Start mit „Dezent“ oder „Voll“ bereitet WePlay Grafikdaten aus deinen eigenen Spieldateien vor. Das passiert einmal und danach nur
-nach manchen Updates.
+„Dezent“ und „Voll“ brauchen eigene Grafikdaten. WePlay erstellt sie aus deinen eigenen Spieldateien, einmal und danach nur nach manchen Updates.
 
-- Es dauert einige Minuten. Auf dem Test-PC waren es rund zwei Minuten, während andere Programme liefen. Ein langsamer PC braucht länger.
-- Wird ein Teil nicht fertig, startet das Spiel trotzdem und zeigt dort die Originalgrafik.
+1. Klicke auf **S7 starten** oder **Im LAN spielen**. Fehlen die Daten, fragt der Launcher nach.
+2. Wähle **Daten erstellen und spielen**. Unten im Fenster siehst du, welcher Teil gerade entsteht und wie lange es noch dauert.
+3. Sind die Daten fertig, startet das Spiel. Spätere Starts überspringen diesen Schritt.
 
-*Dieser Schritt wird gerade überarbeitet. Geplant sind eine Fortschrittsanzeige, Abbrechen und späteres Fortsetzen.*
+**Wie lange dauert das?** Der Launcher nennt eine halbe Minute bis drei Minuten. Auf dem Test-PC waren es 25 Sekunden, auf vier Prozessor-Threads beschränkt etwas über eine Minute.
+Auf einem wirklich langsamen PC wurde es nicht gemessen. Es gibt kein Zeitlimit. Die Daten belegen rund 15 MB.
 
-<!-- GAP K6 first start -->
+**Keine Zeit?** Klicke auf **Abbrechen**. Fertige Teile bleiben erhalten, auch wenn du den Launcher schließt. Danach hast du die Wahl:
+
+- **Jetzt fortsetzen**: Nur die fehlenden Teile werden erstellt.
+- **Ohne die fehlenden Teile spielen**: Dort siehst du die Originalgrafik.
+- **Dieses Mal ohne Remaster spielen**: Deine Einstellung bleibt gespeichert.
+- **Zurück zum Launcher**
+
+Du kannst die Daten auch vorher erstellen: unter **Einstellungen → Grafik** mit **Daten jetzt erstellen**. Dort steht auch, wie viele Teile fertig sind. **Daten löschen** gibt den Platz wieder frei;
+dein Spiel und deine Spielstände bleiben unverändert.
 
 ## Mehrspieler und Crossplay
 
@@ -179,7 +188,8 @@ Wie du online oder im Heimnetz spielst, steht in der [Launcher-Anleitung](LAUNCH
 **Das Spiel startet ohne Remaster.** D3D12 Remaster war für diesen Start nicht verfügbar; der Launcher sagt es dir. Aktualisiere den
 Grafiktreiber und versuche es noch einmal.
 
-**„Ein Teil des Remasters ließ sich nicht vorbereiten.“** Du kannst spielen; dieser Teil sieht aus wie im Original. Starte später noch einmal.
+**„Ein Teil des Remasters ließ sich nicht vorbereiten.“** Du kannst spielen; dieser Teil sieht aus wie im Original. Wähle beim nächsten Start **Noch einmal versuchen**
+oder unter **Einstellungen → Grafik** den Knopf **Daten jetzt erstellen**.
 Bleibt die Meldung, schick uns das Supportpaket.
 
 **Das Bild ist zu dunkel.** Dunkle Flecken, die langsam über das Land ziehen, sind Wolkenschatten und gehören zu „Voll“. Mit „Dezent“ sind sie weg,
@@ -383,15 +393,24 @@ game in all three. The Ubisoft edition is the one checked most.
 
 ### The first start
 
-At the first start with "Subtle" or "Full", WePlay prepares graphics data from your own game files. This happens once, and later only after
-some updates.
+"Subtle" and "Full" need graphics data of their own. WePlay makes it from your own game files, once, and later only after some updates.
 
-- It takes some minutes. On the test PC it took about two minutes while other programs were running. A slow PC needs longer.
-- If a part does not get ready, the game starts anyway and shows the original graphics there.
+1. Click **Start S7** or **Play on LAN**. If the data is missing, the launcher asks you.
+2. Choose **Make the data and play**. At the bottom of the window you see which part is being made and how long it will still take.
+3. When the data is ready, the game starts. Later starts skip this step.
 
-*This step is being reworked. A progress display, cancelling and continuing later are planned.*
+**How long does it take?** The launcher says half a minute to three minutes. On the test PC it took 25 seconds, and a little over a minute when limited to four processor threads.
+It was not measured on a really slow PC. There is no time limit. The data takes about 15 MB.
 
-<!-- GAP K6 first start -->
+**No time?** Click **Cancel**. Finished parts are kept, even if you close the launcher. Then you can choose:
+
+- **Continue now**: only the missing parts are made.
+- **Play without the missing parts**: you see the original graphics there.
+- **Play without the Remaster this time**: your setting stays saved.
+- **Back to the launcher**
+
+You can also make the data beforehand: under **Settings → Graphics** with **Make data now**. It also shows how many parts are ready. **Delete data** frees the space again;
+your game and your saves stay unchanged.
 
 ### Multiplayer and crossplay
 
@@ -409,7 +428,8 @@ How to play online or on your home network: [README](../README.md#play), [LAN gu
 **The game starts without the remaster.** D3D12 Remaster was not available for this start; the launcher tells you so. Update the graphics
 driver and try again.
 
-**"Part of the Remaster could not be prepared."** You can play; that part looks as in the original. Start again later.
+**"Part of the Remaster could not be prepared."** You can play; that part looks as in the original. At the next start choose **Try again**,
+or use **Make data now** under **Settings → Graphics**.
 If the message stays, send us the support package.
 
 **The picture is too dark.** Dark patches that drift slowly over the land are cloud shadows and belong to "Full". With "Subtle" they are gone
