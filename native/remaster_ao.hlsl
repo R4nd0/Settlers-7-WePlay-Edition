@@ -43,14 +43,19 @@ float3 Side(int2 p,float centre,int2 step,int2 limit,out float error){
 // Where depth based shading would be wrong: tree crowns, hedges and grass
 // (depth jumps at almost every pixel) and water (the depth is that of the bed).
 // There is no material class yet, so jumps and a strong blue stand in for it.
-// t0 distance, t5 scene colour -> u0 share of such pixels around, quarter size
-[numthreads(8,8,1)] void Broken(uint3 id:SV_DispatchThreadID){
-    int2 c=int2(id.xy)*4+2,size=int2(g_size.xy);float near=t0[min(c,size-1)];
+// t0 distance, t5 scene colour -> u0 1 where the pixel is one of them, half size: every pixel is asked once, not by each neighbour
+[numthreads(8,8,1)] void Jumps(uint3 id:SV_DispatchThreadID){
+    int2 size=int2(g_size.xy),p=min(int2(id.xy)*2+int2(id.y&1,(id.x^id.y)&1),size-1);float d=t0[p];u0[id.xy]=0;if(Sky(d))return;
     // Near the camera a leaf covers many pixels: compare at 15 cm there.
-    int reach=clamp(int(.15/g_forward.w*g_right.w/near),2,9);int2 limit=size-1-reach;float count=0;
-    [loop]for(int y=-2;y<2;++y)[loop]for(int x=-2;x<2;++x){int2 q=clamp(c+((int2(x,y)*3*reach)>>1)+1,reach,limit);float d=t0[q];if(Sky(d))continue;
-        float across=abs(d/t0[q-int2(reach,0)]+d/t0[q+int2(reach,0)]-2),down=abs(d/t0[q-int2(0,reach)]+d/t0[q+int2(0,reach)]-2);
-        float3 colour=t5[q].rgb;bool water=colour.b>colour.r*1.35&&colour.b>colour.g*1.03;count+=water||min(across,down)>.0025;}
+    int reach=clamp(int(.15/g_forward.w*g_right.w/d),2,9);int2 q=clamp(p,reach,size-1-reach);d=t0[q];
+    float across=abs(d/t0[q-int2(reach,0)]+d/t0[q+int2(reach,0)]-2),down=abs(d/t0[q-int2(0,reach)]+d/t0[q+int2(0,reach)]-2);
+    float3 colour=t5[q].rgb;u0[id.xy]=min(across,down)>.0025||(colour.b>colour.r*1.35&&colour.b>colour.g*1.03);
+}
+// t0 distance, t1 marks (1/2) -> u0 share of such pixels around, quarter size
+[numthreads(8,8,1)] void Broken(uint3 id:SV_DispatchThreadID){
+    int2 c=int2(id.xy)*4+2,size=int2(g_size.xy);int reach=clamp(int(.15/g_forward.w*g_right.w/t0[min(c,size-1)]),2,9);uint2 half_;t1.GetDimensions(half_.x,half_.y);float count=0;
+    // Between four marks: the mean of 64 of them keeps the share calm while the camera moves.
+    [unroll]for(int y=-2;y<2;++y)[unroll]for(int x=-2;x<2;++x)count+=t1.SampleLevel(g_linear,float2((c+((int2(x,y)*3*reach)>>1)+1)>>1)/float2(half_),0);
     u0[id.xy]=count/16;
 }
 // t0 -> u0, 5x5 tent
@@ -335,12 +340,15 @@ float Ground(int2 p,float4 scene,float lit){
 // t5 finer light -> n0
 [numthreads(8,8,1)] void EmitHalf(uint3 id:SV_DispatchThreadID){uint2 size;t5.GetDimensions(size.x,size.y);n0[id.xy]=t5.SampleLevel(g_linear,(id.xy*2+1)/float2(size),0);}
 uint Sectors(float from,float to){uint a=uint(saturate(from)*32+.5),b=uint(saturate(to)*32+.5);return b<=a?0:b-a>=32?0xffffffffu:((1u<<(b-a))-1)<<a;}
+// Traced and filtered at half size, for the pixel whose distance Halve picked; Indirect brings it back to full size
+// along the surfaces (Found). At full size this one stage took more than a quarter of the time of all passes.
+int2 Picked(int2 h){return min(h*2+int2(h.y&1,(h.x^h.y)&1),int2(g_size.xy)-1);}
 // t0..t3 distance full to 1/8, t4 normals, t5 t6 t9 light 1/2 to 1/8 -> n0 light, visibility
 [numthreads(8,8,1)] void Trace(uint3 id:SV_DispatchThreadID){
-    const uint Slices=2,Steps=7;uint2 p=id.xy;float d=t0[p];n0[p]=float4(0,0,0,1);if(Sky(d)||d>=i_share.y)return;
+    const uint Slices=2,Steps=7;uint2 h=id.xy,p=Picked(h);float d=t0[p];n0[h]=float4(0,0,0,1);if(Sky(d)||d>=i_share.y)return;
     float3 centre=ViewPosition(p,d*.9995),view=-normalize(centre),normal=ToView(t4[p].xyz*2-1),upward=ToView(float3(0,0,1));
     float reach=min(i_reach.x*g_right.w/d,i_reach.w);if(reach<2)return;
-    float turn=((((p.x+p.y)&3)<<2)+(p.x&3)+.5)/16,along=(((p.y-p.x)&3)+.5)/4,hidden=0,whole=0;float3 light=0;
+    float turn=((((h.x+h.y)&3)<<2)+(h.x&3)+.5)/16,along=(((h.y-h.x)&3)+.5)/4,hidden=0,whole=0;float3 light=0;
     [loop]for(uint s=0;s<Slices;++s){
         float phi=(s+turn)*Pi/Slices;float2 axis2;sincos(phi,axis2.y,axis2.x);float3 direction=float3(axis2,0);
         float3 ortho=direction-dot(direction,view)*view,axis=normalize(cross(ortho,view)),projected=normal-axis*dot(normal,axis);
@@ -359,34 +367,43 @@ uint Sectors(float from,float to){uint a=uint(saturate(from)*32+.5),b=uint(satur
             light+=shine*(part*(1-near*near)*saturate(.25-dot(ToView(t4[uint2(q)].xyz*2-1),way)));
         }
     }
-    float seen=1-smoothstep(i_share.x,i_share.y,d);n0[p]=float4(light/whole*seen,1-saturate(hidden/whole)*seen);
+    float seen=1-smoothstep(i_share.x,i_share.y,d);n0[h]=float4(light/whole*seen,1-saturate(hidden/whole)*seen);
 }
 // Neighbours on the plane of this pixel, as Denoise. t0 distance, t5 signal -> n0
 float2 Slope(int2 p,float inverse,int2 limit){
     float2 slope=float2(1/t0[min(p+int2(1,0),limit)]-inverse,1/t0[min(p+int2(0,1),limit)]-inverse),other=float2(inverse-1/t0[max(p-int2(1,0),0)],inverse-1/t0[max(p-int2(0,1),0)]);
     return float2(abs(slope.x)<abs(other.x)?slope.x:other.x,abs(slope.y)<abs(other.y)?slope.y:other.y);
 }
-// Every 4x4 window holds each value of the noise tile once.
+// Every 4x4 window holds each value of the noise tile once. t0 is the distance at half size here and in Spread.
 [numthreads(8,8,1)] void Untile(uint3 id:SV_DispatchThreadID){
-    int2 p=id.xy,limit=int2(g_size.xy)-1;float d=t0[p];if(Sky(d)){n0[p]=float4(0,0,0,1);return;}
+    uint2 size;t0.GetDimensions(size.x,size.y);int2 p=id.xy,limit=int2(size)-1;float d=t0[p];if(Sky(d)){n0[p]=float4(0,0,0,1);return;}
     float inverse=1/d,weight=1e-3;float2 slope=Slope(p,inverse,limit);float4 sum=t5[p]*1e-3;
     [unroll]for(int y=-2;y<2;++y)[unroll]for(int x=-2;x<2;++x){int2 q=clamp(p+int2(x,y),0,limit);
         float w=saturate(1.2-abs(1/t0[q]-inverse-dot(slope,float2(x,y)))*d*100);sum+=t5[q]*w;weight+=w;}
     n0[p]=sum/weight;
 }
 // Light is smooth over much more than the tile; the occlusion stays as it is.
+// Not across an edge: at this step the foot of a wall is still on the plane of the ground.
 void Spread(int2 p,int spread){
-    int2 limit=int2(g_size.xy)-1;float d=t0[p];float4 own=t5[p];if(Sky(d)){n0[p]=own;return;}
-    float inverse=1/d,weight=4;float2 slope=clamp(Slope(p,inverse,limit),-inverse*.02,inverse*.02);float3 sum=own.rgb*4;
+    uint2 size;t0.GetDimensions(size.x,size.y);int2 limit=int2(size)-1;float d=t0[p];float4 own=t5[p];float3 normal=t4[Picked(p)].xyz*2-1;if(Sky(d)){n0[p]=own;return;}
+    float inverse=1/d,weight=4;float2 slope=clamp(Slope(p,inverse,limit),-inverse*.04,inverse*.04);float3 sum=own.rgb*4;
     [unroll]for(int y=-1;y<=1;++y)[unroll]for(int x=-1;x<=1;++x)if(x||y){int2 o=int2(x,y)*spread,q=clamp(p+o,0,limit);
-        float w=(x&&y?1:2)*saturate(1.2-abs(1/t0[q]-inverse-dot(slope,float2(o)))*d*40);sum+=t5[q].rgb*w;weight+=w;}
+        float w=(x&&y?1:2)*saturate(1.2-abs(1/t0[q]-inverse-dot(slope,float2(o)))*d*40)*saturate(.1+dot(t4[Picked(q)].xyz*2-1,normal)*2);sum+=t5[q].rgb*w;weight+=w;}
     n0[p]=float4(sum/weight,own.a);
 }
-[numthreads(8,8,1)] void SpreadA(uint3 id:SV_DispatchThreadID){Spread(id.xy,4);}
-[numthreads(8,8,1)] void SpreadB(uint3 id:SV_DispatchThreadID){Spread(id.xy,9);}
-// t0 distance, t3 reactive, t4 normals, t5 colour, t6 light and visibility, t8 crowns -> c0
+[numthreads(8,8,1)] void SpreadA(uint3 id:SV_DispatchThreadID){Spread(id.xy,2);}
+[numthreads(8,8,1)] void SpreadB(uint3 id:SV_DispatchThreadID){Spread(id.xy,5);}
+// The found light at a full pixel: from the four half pixels around, those on its own surface.
+float4 Found(int2 p,float d){
+    uint2 size;t1.GetDimensions(size.x,size.y);int2 base=(p>>1)+(p&1)-1;float4 sum=0;float weight=0;
+    [unroll]for(uint n=0;n<4;++n){int2 q=clamp(base+int2(n&1,n>>1),0,int2(size)-1);float2 away=abs(float2(Picked(q)-p));
+        float w=(saturate(1-away.x*.4)*saturate(1-away.y*.4)+.02)*(.0005+saturate(1.2-abs(t1[q]/d-1)*40));sum+=t6[q]*w;weight+=w;}
+    // A thin thing none of the four met stands free: what lies behind it says nothing about its shade.
+    return lerp(float4(0,0,0,1),sum/weight,saturate(weight*12));
+}
+// t0 distance, t1 distance (1/2), t3 reactive, t4 normals, t5 colour, t6 light and visibility (1/2), t8 crowns -> c0
 [numthreads(8,8,1)] void Indirect(uint3 id:SV_DispatchThreadID){
-    uint2 p=id.xy;float4 colour=t5[p],found=t6[p];float d=t0[p];if(Sky(d)){c0[p]=r_view==11?0:colour;return;}
+    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p];if(Sky(d)){c0[p]=r_view==11?0:colour;return;}float4 found=Found(p,d);
     float crown=t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);
     // What the game lit this surface with, in its own display space: that gives the surface
     // colour, and how much of the light is ambient.
@@ -428,20 +445,31 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
     }
     u0[p]=saturate(taken)*saturate(facing*8)*(1-smoothstep(i_share.x,i_share.y,d));
 }
-// t0 distance, t1 share -> u0, as Untile
-[numthreads(8,8,1)] void SunSoft(uint3 id:SV_DispatchThreadID){
-    int2 p=id.xy,limit=int2(g_size.xy)-1;float d=t0[p];if(Sky(d)){u0[p]=0;return;}float inverse=1/d,weight=1e-3,sum=t1[p]*1e-3;float2 slope=Slope(p,inverse,limit);
-    [unroll]for(int y=-2;y<2;++y)[unroll]for(int x=-2;x<2;++x){int2 q=clamp(p+int2(x,y),0,limit);float w=saturate(1.2-abs(1/t0[q]-inverse-dot(slope,float2(x,y)))*d*100);sum+=t1[q]*w;weight+=w;}
-    u0[p]=sum/weight;
+// t0 distance, t1..t3 shares of sun contact, shadows from afar, foot of things -> c0.xyz, as Untile. The 4x4 window
+// is four gathers; most of the picture has no share at all and ends after them.
+[numthreads(8,8,1)] void GroundSoft(uint3 id:SV_DispatchThreadID){
+    int2 p=id.xy;c0[p]=0;float4 share[3][4];float most=0;float2 at[4];
+    [unroll]for(uint n=0;n<4;++n){at[n]=(float2(p)+float2(n&1?1:-1,n>>1?1:-1))*g_size.zw;share[0][n]=t1.GatherRed(g_point,at[n]);share[1][n]=t2.GatherRed(g_point,at[n]);share[2][n]=t3.GatherRed(g_point,at[n]);
+        most+=dot(share[0][n]+share[1][n]+share[2][n],1);}
+    [branch]if(most<=0)return;float d=t0[p];if(Sky(d))return;
+    int2 limit=int2(g_size.xy)-1;float inverse=1/d,weight=1e-3;float2 slope=Slope(p,inverse,limit);float3 sum=0;
+    // A gather returns its texels as (0,1) (1,1) (1,0) (0,0).
+    [unroll]for(uint k=0;k<4;++k){float2 base=float2(k&1?0:-2,k>>1?0:-2);float4 away=base.x+float4(0,1,1,0),down=base.y+float4(1,1,0,0);
+        float4 w=saturate(1.2-abs(1/t0.GatherRed(g_point,at[k])-inverse-(slope.x*away+slope.y*down))*d*100);
+        sum+=float3(dot(share[0][k],w),dot(share[1][k],w),dot(share[2][k],w));weight+=dot(w,1);}
+    c0[p]=float4(sum/weight,0);
 }
-// t0 distance, t1 share, t3 reactive, t4 normals, t5 colour -> c0. The sun is taken out of the light the
-// game gave, so the shadow has the tone of the game's own and ends where those begin.
-[numthreads(8,8,1)] void SunApply(uint3 id:SV_DispatchThreadID){
-    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p],taken=t1[p];if(r_view==13){c0[p]=float4(1-taken.xxx,colour.a);return;}if(Sky(d)||taken<=0){c0[p]=colour;return;}
-    float3 n=t4[p].xyz*2-1,ambient=max(Ambient(n),.1),sun=max(g_sun_colour.rgb,0)*saturate(dot(n,g_sun.xyz));float lit=r_mask?Sunlit(p,d):1;sun*=lit;
-    taken*=Ground(p,colour,r_mask?lit:1);
+// t0 distance, t3 reactive, t4 normals, t5 colour, t6 shares -> c0. The sun is taken out of the light the game gave, so
+// a shadow has the tone of the game's own and ends where those begin. r_shade.w: strength at the foot of things.
+[numthreads(8,8,1)] void GroundShade(uint3 id:SV_DispatchThreadID){
+    uint2 p=id.xy;float4 colour=t5[p];float3 share=t6[p].xyz;if(r_view==13||r_view==15||r_view==16){c0[p]=float4(1-(r_view==13?share.x:r_view==15?share.y:share.z).xxx,colour.a);return;}
+    float d=t0[p];[branch]if(!any(share>0)||Sky(d)){c0[p]=colour;return;}
+    float3 n=t4[p].xyz*2-1,ambient=max(Ambient(n),.1),sun=max(g_sun_colour.rgb,0)*saturate(dot(n,g_sun.xyz));float lit=r_mask?Sunlit(p,d):1;sun*=lit;float3 rest=ambient/(ambient+sun);
     // In the shade there is no sun to take, but the foot of a wall still sees less of the sky.
-    c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),taken)*(1-taken*i_receive.w*(1-lit)),colour.a);
+    float taken=share.x*Ground(p,colour,lit);colour.rgb*=lerp(1,rest,taken)*(1-taken*i_receive.w*(1-lit));
+    // Dark ground lies in shade already and keeps its drawing.
+    float hidden=share.z*r_shade.w*Ground(p,colour,lit)*lerp(.4,1,smoothstep(.06,.25,dot(colour.rgb,Grey)));colour.rgb*=1-hidden*float3(.96,1,1);
+    colour.rgb*=lerp(1,rest,share.y*Ground(p,colour,lit));c0[p]=colour;
 }
 
 // ---- the foot of low things ----
@@ -454,11 +482,12 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
     float flat=smoothstep(.45,.8,t4[p].z*2-1),smooth=1-t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);if(flat*smooth<=.01)return;
     float reach=min(r_shade.x*g_right.w/d,64);if(reach<1.5)return;
     float turn=((((p.x+p.y)&3)<<2)+(p.x&3)+.5)/16,along=(((p.y-p.x)&3)+.5)/4,sum=0;float3 centre=ViewPosition(p,d),upward=ToView(float3(0,0,1)),own=t5[p].rgb;
-    [unroll]for(uint k=0;k<12;++k){
+    [loop]for(uint k=0;k<12;++k){
         // A ring in the plane of the ground: seen flat it stays round on the ground, not in the picture.
         float2 way;sincos((k+turn)*Pi/6,way.y,way.x);float far_=r_shade.x*sqrt((frac(k*.618+along)+.08)/1.08);
         float2 q=round(PixelOf(centre+ToView(float3(way*far_,0))));if(any(q<0)||any(q>=g_size.xy)||all(q==float2(p)))continue;
         float z=t0[uint2(q)];if(Sky(z))continue;float3 delta=ViewPosition(q,z)-centre;float rise=dot(delta,upward);
+        [branch]if(rise<=r_shade.y||rise>=r_shade.z*2)continue;  // open ground, most of the picture
         // What hides the ground from the camera stands before it: its foot is nearer than the point that is seen.
         float2 other_=ToWorld(delta).xy;float near=saturate(2-1.4*length(other_)/r_shade.x);
         float leaf=1-t8.SampleLevel(g_linear,(q+.5)*g_size.zw,0);float3 other=t5[uint2(q)].rgb;float step_=length(Hue(other)-Hue(own))+abs(dot(other-own,Grey))*.5;
@@ -466,13 +495,6 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
     }
     u0[p]=(1-exp(-sum*.65))*flat*smooth*(1-smoothstep(i_share.x,i_share.y,d));
 }
-// t0 distance, t1 share, t3 reactive, t4 normals, t5 colour -> c0
-[numthreads(8,8,1)] void FootApply(uint3 id:SV_DispatchThreadID){
-    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p],hidden=t1[p];if(r_view==16){c0[p]=float4(1-hidden.xxx,colour.a);return;}if(Sky(d)||hidden<=0){c0[p]=colour;return;}
-    // Dark ground lies in shade already and keeps its drawing.
-    hidden*=r_shade.w*Ground(p,colour,r_mask?Sunlit(p,d):1)*lerp(.4,1,smoothstep(.06,.25,dot(colour.rgb,Grey)));c0[p]=float4(colour.rgb*(1-hidden*float3(.96,1,1)),colour.a);
-}
-
 // ---- shadows from afar ----
 // The game gives trees no shadow once they are cards, and nothing one behind the end of its shadow range.
 // Here a ray goes from the ground towards the sun and looks for something in the picture that stands in its way.

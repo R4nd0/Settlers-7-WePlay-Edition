@@ -7,7 +7,7 @@ namespace On12Graphics::Remaster {
 namespace {
 constexpr UINT TableSize=Graph::MaxReads+Graph::MaxWrites,ConstantStep=256;
 constexpr UINT SlotConstants=ConstantStep*(1+Graph::MaxPasses);
-constexpr UINT SlotQueries=2*(Graph::MaxPasses+1);
+constexpr UINT SlotQueries=2*(1+Graph::MaxPasses+Graph::MaxStages);
 D3D12_HEAP_PROPERTIES HeapType(D3D12_HEAP_TYPE type){D3D12_HEAP_PROPERTIES h{};h.Type=type;h.CreationNodeMask=h.VisibleNodeMask=1;return h;}
 D3D12_RESOURCE_DESC BufferDesc(UINT64 bytes){D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=bytes;d.Height=1;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;return d;}
 UINT Divided(UINT size,UINT divisor){return (size+divisor-1)/divisor;}
@@ -92,13 +92,13 @@ HRESULT Graph::Add(PassDesc desc){
 bool Graph::Enable(const std::string& name,bool on){const int at=Find(name);if(at<0||passes_[at].desc.helper)return false;passes_[at].enabled=on;return true;}
 bool Graph::Enabled(const std::string& name)const{const int at=Find(name);return at>=0&&passes_[at].enabled;}
 void Graph::EnableAll(bool on){for(auto& p:passes_)if(!p.desc.helper)p.enabled=on;}
-void Graph::Profile(ID3D12CommandQueue* queue){
+void Graph::Profile(ID3D12CommandQueue* queue,bool stages){
     UINT64 frequency=0;if(!device_||!queue||queries_||FAILED(queue->GetTimestampFrequency(&frequency))||!frequency)return;
     const UINT count=static_cast<UINT>(slots_.size())*SlotQueries;const D3D12_QUERY_HEAP_DESC desc{D3D12_QUERY_HEAP_TYPE_TIMESTAMP,count,0};
     const auto heap=HeapType(D3D12_HEAP_TYPE_READBACK);const auto buffer=BufferDesc(static_cast<UINT64>(count)*8);
     Ptr<ID3D12QueryHeap> queries;if(FAILED(device_->CreateQueryHeap(&desc,IID_PPV_ARGS(&queries))))return;
     if(FAILED(device_->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&buffer,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&readback_))))return;
-    queries_=queries;tick_ms_=1000./static_cast<double>(frequency);
+    queries_=queries;stage_times_=stages;tick_ms_=1000./static_cast<double>(frequency);
 }
 
 // Bit per pass that will run for this frame.
@@ -108,7 +108,7 @@ std::uint32_t Graph::Select(const Frame& frame)const{
     std::uint32_t able=0,active=0;
     for(size_t n=0;n<passes_.size();++n){const auto& p=passes_[n];if((p.desc.inputs&~have)==0&&(p.needs&~able)==0)able|=1u<<n;}
     for(size_t n=0;n<passes_.size();++n){const auto& p=passes_[n];const std::uint32_t bit=1u<<n;if(!(able&bit))continue;
-        if(p.follows?((p.follows&active)!=0&&(p.desc.helper||p.enabled)):(p.enabled&&!p.desc.helper))active|=bit;}
+        if(p.follows?((p.follows&active)!=0&&(p.desc.helper||p.enabled)):(p.enabled&&!p.desc.helper&&!(p.desc.idle&&p.desc.idle(frame))))active|=bit;}
     for(size_t n=passes_.size();n--;)if(active&(1u<<n))active|=passes_[n].needs;
     return active;
 }
@@ -163,8 +163,8 @@ HRESULT Graph::Record(ID3D12GraphicsCommandList* list,const Frame& frame,ID3D12R
     const UINT64 table_base=static_cast<UINT64>(slot_index)*MaxStages*TableSize*step_;cpu.ptr+=static_cast<SIZE_T>(table_base);gpu.ptr+=table_base;
     const UINT first_query=static_cast<UINT>(slot_index)*SlotQueries;const auto stamp=[&](UINT n){if(queries_)list->EndQuery(queries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,first_query+n);};
     Barriers barriers;int current=-1;unsigned next=0;  // chain_ index of the present scene colour, -1 = the input
-    std::vector<std::string> names{"total"};stamp(0);UINT query=2;
-    for(size_t n=0;n<passes_.size();++n){if(!(active&(1u<<n)))continue;auto& pass=passes_[n];ran_names_.push_back(pass.desc.name);stamp(query++);
+    std::vector<std::string> names{"total"};stamp(0);  // entry n lies between the queries 2n and 2n+1
+    for(size_t n=0;n<passes_.size();++n){if(!(active&(1u<<n)))continue;auto& pass=passes_[n];ran_names_.push_back(pass.desc.name);const UINT entry=static_cast<UINT>(names.size());names.push_back(pass.desc.name);stamp(2*entry);
         const UINT64 at=constant_base+ConstantStep*(1+n);std::memset(mapped_+at,0,ConstantStep);if(pass.desc.constants)pass.desc.constants(frame,mapped_+at,MaxConstants);
         list->SetComputeRootConstantBufferView(1,upload_->GetGPUVirtualAddress()+at);
         for(size_t s=0;s<pass.desc.stages.size();++s){const auto& stage=pass.desc.stages[s];auto view=cpu;bool writes_colour=false;
@@ -186,16 +186,18 @@ HRESULT Graph::Record(ID3D12GraphicsCommandList* list,const Frame& frame,ID3D12R
                     resource=p.resource.Get();format=t.desc.format;barriers.Move(resource,p.state,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);p.written=serial_;writes_colour|=id==ColorOut;}
                 D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};uav.Format=format;uav.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;device_->CreateUnorderedAccessView(resource,nullptr,&uav,view);
             }
+            if(stage_times_){stamp(2*static_cast<UINT>(names.size()));names.push_back(pass.desc.name+'/'+stage.name);}
             barriers.Flush(list);list->SetPipelineState(pass.pipelines[s].Get());list->SetComputeRootDescriptorTable(2,gpu);
             if(stage.fixed)list->Dispatch(Divided(stage.fixed,8),Divided(stage.fixed,8),1);else list->Dispatch(Divided(Divided(frame.width,stage.divisor),8),Divided(Divided(frame.height,stage.divisor),8),1);
             cpu.ptr+=static_cast<SIZE_T>(TableSize)*step_;gpu.ptr+=static_cast<UINT64>(TableSize)*step_;
+            if(stage_times_)stamp(2*static_cast<UINT>(names.size())-1);
             if(writes_colour){current=static_cast<int>(next);next^=1;}
         }
-        names.push_back(pass.desc.name);stamp(query++);
+        stamp(2*entry+1);
     }
     if(current>=0){auto& p=chain_[current].physical[0];barriers.Move(p.resource.Get(),p.state,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);barriers.Flush(list);*colour=p.resource.Get();}
     stamp(1);
-    if(queries_){list->ResolveQueryData(queries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,first_query,query,readback_.Get(),static_cast<UINT64>(first_query)*8);slot.names=std::move(names);slot.queries=query;}
+    if(queries_){const UINT query=2*static_cast<UINT>(names.size());list->ResolveQueryData(queries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,first_query,query,readback_.Get(),static_cast<UINT64>(first_query)*8);slot.names=std::move(names);slot.queries=query;}
     return S_OK;
 }
 }

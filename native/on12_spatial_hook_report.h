@@ -7,7 +7,7 @@ std::string LimiterReport(){
     static_assert(std::size(names)==std::tuple_size_v<decltype(temporal_reject_counts)>);
     t<<",\"limiter_enabled\":"<<(frame_limiter.Enabled()?"true":"false")<<",\"limiter_cap\":"<<l.cap<<",\"limiter_refreshes\":"<<l.refreshes<<",\"limiter_generate\":"<<(frame_limiter.Current().generate?"true":"false")
         <<",\"limiter_refresh_hz\":"<<l.refresh<<",\"limiter_locked\":"<<(l.locked?"true":"false")<<",\"limiter_clock_error_us\":"<<l.clock_error_us<<",\"limiter_wait_ms\":"<<l.wait_ms
-        <<",\"limiter_frames\":"<<l.frames<<",\"limiter_late\":"<<l.late<<",\"limiter_phase\":"<<l.phase<<",\"limiter_uneven\":"<<l.uneven<<",\"limiter_phase_moves\":"<<l.phase_moves<<",\"limiter_restarts\":"<<l.restarts<<",\"temporal_rejects\":{";
+        <<",\"limiter_frames\":"<<l.frames<<",\"limiter_late\":"<<l.late<<",\"limiter_phase\":"<<l.phase<<",\"limiter_uneven\":"<<l.uneven<<",\"limiter_phase_moves\":"<<l.phase_moves<<",\"limiter_restarts\":"<<l.restarts<<",\"limiter_fps\":"<<l.fps<<",\"limiter_held\":"<<(l.held?"true":"false")<<",\"limiter_holds\":"<<l.holds<<",\"temporal_rejects\":{";
     for(size_t n=0;n<std::size(names);++n)t<<(n?",":"")<<'"'<<names[n]<<"\":"<<temporal_reject_counts[n];t<<'}';
     const auto a=LoadingAids();t<<",\"loading_supported\":"<<(a.size?"true":"false")<<",\"loading_flags\":"<<a.flags<<",\"loading_heaps\":"<<a.heaps<<",\"loading_clean\":"<<a.clean<<",\"loading_placed\":"<<a.placed<<",\"loading_live\":"<<a.live
         <<",\"loading_missed\":"<<a.missed<<",\"loading_buffer_failures\":"<<a.buffer_failures<<",\"loading_fresh_locks\":"<<a.fresh_locks<<",\"loading_known\":"<<a.loaded<<",\"loading_ready\":"<<a.ready<<",\"loading_served\":"<<a.served<<",\"loading_waited\":"<<a.waited

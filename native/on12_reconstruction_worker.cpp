@@ -237,7 +237,8 @@ int Run(const W::Nonce& nonce){
         frame.sequence=packet.sequence;frame.epoch=packet.epoch;frame.reset=packet.flags!=0;frame.jitter_x=packet.jitter_x;frame.jitter_y=packet.jitter_y;frame.frame_ms=packet.frame_ms;frame.pre_exposure=packet.pre_exposure;frame.view_units_to_meters=packet.units_to_meters;
         frame.camera_moves=packet.camera!=last_camera;frame.camera_pixels=!frame.camera_moves?0.f:On12Graphics::Temporal::CameraPixelMotion(packet.camera,last_camera,packet.depth_scale,bind.width,bind.height);last_camera=packet.camera;
         frame.game=frame.color;frame.look_changed=passes.Adopt()||look_changed;look_changed=false;
-        queue.Begin();L::HR(queue.queue->Wait(shared.ready.Get(),packet.ready_value),"SDK wait source frame");
+        {const auto from=std::chrono::steady_clock::now();queue.Begin();passes.Waited(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-from).count());}
+        L::HR(queue.queue->Wait(shared.ready.Get(),packet.ready_value),"SDK wait source frame");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),D3D12_RESOURCE_STATE_COMMON,r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         if(light&&(extras.fields&X::HasFog)){haze={extras.fog_colour[0],extras.fog_colour[1],extras.fog_colour[2]};haze_known=true;}
         if(passes.Active()){On12Graphics::Remaster::Frame scene;scene.inputs[On12Graphics::Remaster::Color]=frame.color;scene.inputs[On12Graphics::Remaster::Depth]=frame.depth;

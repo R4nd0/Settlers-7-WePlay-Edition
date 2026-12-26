@@ -34,6 +34,36 @@ inline Choice Choose(double refresh_hz,unsigned mode,double preferred=PreferredF
     }
     c.cap=refresh_hz/c.refreshes;if(mode==2)c.generate=c.refreshes%2==0&&c.cap>=MinimumGeneratedFps;return c;
 }
+// Choose knows the planned rate, this watches the one the game really reaches. Below about 40 real frames a
+// second the generator guesses too far between two pictures, so it is held off until the game has room again.
+// The way back needs more frames than the way out and a longer time, and longer each time it was taken too
+// early: a game at the border does not switch back and forth. Loading and pauses (one long frame) do not count.
+class GenerationGuard {
+public:
+    static constexpr double WindowMs=1000,GapMs=250,ReturnFps=48,Reached=.92,Free=.96,SettledMs=60000;static constexpr unsigned LowWindows=3,HighWindows=5,MostWindows=60;
+    // Another display or setting: a fresh start, the count of the report stays.
+    void Reset(){const auto holds=holds_;*this={};holds_=holds;}
+    bool Held()const{return held_;}double Fps()const{return fps_;}unsigned Holds()const{return holds_;}
+    // Below which rate generation ends, and from which it may return. The cap itself can lie just above 40 (165 Hz: 41.25).
+    static double Low(double generated_cap){return (std::fmin)(MinimumGeneratedFps,Reached*generated_cap);}
+    static double High(double plain_cap){return (std::fmin)(ReturnFps,Free*plain_cap);}
+    // Once per real frame: the time since the one before, whether the setting generates on this display, its cap
+    // with and the cap without generation. True when Held() changed.
+    bool Sample(double ms,bool generates,double generated_cap,double plain_cap){
+        if(!(ms>0))return false;
+        if(ms>GapMs){time_=0;frames_=0;return false;}
+        time_+=ms;++frames_;if(!held_)since_+=ms;if(time_<WindowMs)return false;
+        fps_=frames_*1000/time_;time_=0;frames_=0;
+        if(!generates){run_=0;return false;}
+        run_=(held_?fps_>=High(plain_cap):fps_<Low(generated_cap))?run_+1:0;
+        if(run_<(held_?wait_:LowWindows))return false;
+        run_=0;held_=!held_;
+        if(held_){++holds_;wait_=returned_&&since_<SettledMs?(wait_*2<MostWindows?wait_*2:MostWindows):HighWindows;}
+        else{returned_=true;since_=0;}
+        return true;}
+private:
+    double time_=0,fps_=0,since_=0;unsigned frames_=0,run_=0,wait_=HighWindows,holds_=0;bool held_=false,returned_=false;
+};
 // Where in a refresh a frame is released decides whether both displayed frames
 // of a pair stay two refreshes apart. The worker presents about GenerationMs
 // later, and the desktop picks a window's frame up about PickupMs before the
