@@ -292,6 +292,47 @@ def part(archive, bases):
         source.close()
 
 
+class Helper:
+    """A process that makes the maps of one texture after another; it gets the texture files, so it never reads the archive."""
+
+    def __init__(self, archive, source):
+        self.source, self.files = source, wanted(source)
+        self.run = subprocess.Popen([sys.executable, '-I', '-B', __file__, '--serve'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+    def __call__(self, base):
+        import pickle
+        files = self.files[base]
+        pickle.dump((base, files, {name: self.source.read(name) for name in files.values()}), self.run.stdin)
+        self.run.stdin.flush()
+        row = pickle.load(self.run.stdout)  # our own process wrote it
+        if isinstance(row, str):
+            raise ValueError(row)
+        return row
+
+    def close(self):
+        self.run.stdin.close()
+        self.run.wait()
+        self.run.stdout.close()
+
+
+def serve(stdin, stdout):
+    import pickle
+    tables = _tables()
+    while True:
+        try:
+            base, files, data = pickle.load(stdin)
+        except EOFError:
+            return
+        try:
+            blocks, across, down, alpha, colours = read(type('Files', (), dict(read=staticmethod(data.__getitem__))), base, files)
+            row = base, colours, *classes(blocks, across, down, alpha, base, tables)
+        except Exception as error:  # noqa: BLE001 - the part names it
+            row = f'{type(error).__name__}: {error}'
+        pickle.dump(row, stdout)
+        stdout.flush()
+
+
 def spread(value):
     """The steps of 32 a card may see: decoders differ by a few units."""
     return {max(0, value - 3) >> 3, min(255, value + 3) >> 3}
@@ -341,6 +382,10 @@ def build(archive, workers=None):
     source = assets_inventory.Source(archive)
     bases = sorted(wanted(source))
     source.close()
+    import materials
+    if workers is None and materials.Compiler.farm:
+        raw, order, alike = pack(materials.Compiler.farm.classes(bases))
+        return raw, dict(textures=len(order), bytes=len(raw), order=order, alike=alike)
     workers = min(workers or max(1, (os.cpu_count() or 1) // 2), 6)
     if workers == 1:
         rows = part(archive, bases)
@@ -356,6 +401,9 @@ def build(archive, workers=None):
 
 
 def main():
+    if sys.argv[1:2] == ['--serve']:
+        serve(sys.stdin.buffer, sys.stdout.buffer)
+        return 0
     if sys.argv[1:2] == ['--part']:
         import pickle
         import assets_inventory

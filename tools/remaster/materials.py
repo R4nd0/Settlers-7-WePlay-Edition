@@ -86,6 +86,7 @@ def source_text():
 class Compiler:
     """d3dcompiler_47 of Windows."""
     LEGACY, O3 = 1 << 12, 1 << 15
+    farm = None  # set by build_data.py: compiles ahead of the parts that wait, every program once
 
     def __init__(self):
         self.dll = ctypes.WinDLL('d3dcompiler_47')
@@ -101,6 +102,21 @@ class Compiler:
         return data
 
     def __call__(self, text, entry, profile='ps_3_0'):
+        return self.farm.program(self, text, entry, profile) if self.farm else self.compile(text, entry, profile)
+
+    def expect(self, text, entries, profile='ps_3_0'):
+        """Tell the farm what will be asked for. Only a hint: a wrong one costs time, nothing else."""
+        for entry in entries if self.farm else ():
+            self.farm.expect(self, text, entry, profile)
+
+    def preprocessed(self, text):
+        """The words the compiler really sees. The vendor variants differ in names it never reads."""
+        code, errors, raw = ctypes.c_void_p(), ctypes.c_void_p(), text.encode('latin1')
+        result = self.dll.D3DPreprocess(raw, ctypes.c_size_t(len(raw)), b'remaster', None, None, ctypes.byref(code), ctypes.byref(errors))
+        data, _ = self._take(code), self._take(errors)
+        return None if result < 0 or not data else b' '.join(re.sub(rb'(?m)^#line.*$', b'', data).split())
+
+    def compile(self, text, entry, profile='ps_3_0'):
         code, errors, raw = ctypes.c_void_p(), ctypes.c_void_p(), text.encode('latin1')
         result = self.dll.D3DCompile(raw, ctypes.c_size_t(len(raw)), b'remaster', None, None, entry.encode(), profile.encode(), self.LEGACY | self.O3, 0, ctypes.byref(code), ctypes.byref(errors))
         data, message = self._take(code), self._take(errors).decode('latin1')
@@ -179,10 +195,14 @@ def build(archive, own=None, samples=None):
     key = lambda code: hashlib.sha256(assets.executable(code)).digest()
     pairs, programs, report, made = {}, [], {}, {}  # made: the vendor variants share most originals
     try:
+        texts = {(vendor, library): compose(flatten(library + '.inc', read), define, own, wanted, dict(Entity='STONE', Terrain='GROUND', Clutter='TUFT').get(library, ''))
+                 for vendor, define in FLAVORS.items() for library, wanted in PROGRAMS.items()}
+        for library, wanted in PROGRAMS.items():
+            compiler.expect(texts[next(iter(FLAVORS)), library], ['Remaster_' + name for name in wanted])
         for vendor, define in FLAVORS.items():
             for library, wanted in PROGRAMS.items():
                 family = scene.Family(source.archive, f'Graphics/Shaders/{library}_{vendor}_High.ShaderLib', source.read)
-                text = compose(flatten(library + '.inc', read), define, own, wanted, dict(Entity='STONE', Terrain='GROUND', Clutter='TUFT').get(library, ''))
+                text = texts[vendor, library]
                 for record in family.records:
                     body = family.body(record)[2].decode('latin1')
                     name = re.search(r'ps_function\s*=\s*"(\w+)"', body)

@@ -19,7 +19,7 @@ internal static class LauncherDiagnostics
         "firewall","probe","verify","diagnostics","support-bundle","update-check","update-versions","update-install",
         "internet-create","internet-join","crossplay-create","crossplay-join","lobby-create","lobby-join",
         "directory-list","directory-connect","directory-join","discord-connect","discord-disconnect",
-        "cleanup","cleanup-automatic","uninstall","reset-installation","recovery-status",
+        "cleanup","cleanup-automatic","remaster-status","remaster-build","remaster-delete","uninstall","reset-installation","recovery-status",
         "recovery-resolve","migrate-record","launcher","unknown"
     };
     private static readonly HashSet<string> Components= new(StringComparer.Ordinal) {

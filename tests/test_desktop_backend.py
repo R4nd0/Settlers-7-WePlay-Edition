@@ -277,7 +277,8 @@ class DesktopTests(unittest.TestCase):
 
     def test_cleanup_is_after_publication_and_failure_keeps_retry_reference(self):
         self.prepare();old=self.desktop.game()
-        def busy(container,name):
+        def busy(container,name,elevate):
+            self.assertFalse(elevate)
             self.assertEqual(Path(container)/name,old)
             self.assertNotEqual(self.desktop.game(),old)
             self.assertTrue((self.desktop.game()/'compatibility.json').is_file())
@@ -739,21 +740,81 @@ class DesktopTests(unittest.TestCase):
         events=[]
         self.desktop.emit=lambda kind,**fields:events.append((kind,fields.get("phase") or fields.get("code"),*([fields["reason"]] if "reason" in fields else [])))
         asked=[]
-        def inputs(root,files,*,python,progress,remaster_data):
+        def inputs(root,files,*,python,tick,remaster_data=False):
             asked.append(remaster_data)
-            if first:progress(['motion']);progress(['water.bin'])
+            if first:
+                for _ in range(3):tick(dict(part='motion.bin',done=0,parts=1,share=.4,elapsed=2,left=None))
             return None,None
         saved=dict(choice._load_choice(self.desktop.game()),display=dict(device=self.screens[0]['device'],width=1280,height=720,mode='windowed'))
         with patch.object(on12_pipeline,'payload',return_value={}),patch.object(on12_pipeline,'compatibility',return_value={'ok':True}), \
                 patch.object(on12_pipeline,'scene_inputs',inputs),patch.object(quality,'load',return_value={'ShaderQuality':2}), \
                 patch.object(choice,'_load_choice',return_value=saved),patch.object(platform_standalone,'load',return_value=(None,self.desktop.game()/'game.exe',None)):
+            self.desktop.last_progress=0
             for first in (True,False):
                 started=self.desktop.on12_renderer();self.assertIsNotNone(started,events);session=started[1]
-            saved['on12']=dict(frame_generation='auto',upscale='quality',remaster='full');self.assertIsNotNone(self.desktop.on12_renderer())
-        self.assertEqual(asked,[False,False,True])
+            saved['on12']=dict(frame_generation='auto',upscale='quality',remaster='full')
+            self.assertEqual(self.desktop.on12_renderer()[1].settings['remaster'],'full')
+            self.desktop.without_remaster=True  # for this start only
+            self.assertIsNone(self.desktop.on12_renderer()[1].settings.get('remaster'))
+        self.assertEqual(asked,[False]*4)  # the start itself never makes the remaster data
         self.assertEqual(events,[('progress','on12_data'),('progress','starting')])
         session.note('on12_remaster_incomplete');session.note('on12_uses_fsr41')
         self.assertEqual(events[2:],[('warning','on12_remaster_incomplete'),('on12_note','on12_uses_fsr41')])
+
+    def test_remaster_data_is_made_with_progress_and_can_be_cancelled_and_deleted(self):
+        self.prepare()
+        import on12_pipeline
+        state={'parts':{'motion.bin':'ready','water.bin':'missing','units.bin':'bad source'},'bytes':5,'todo':['water.bin']}
+        calls=[];events=[];desktop=self.desktop
+        desktop.emit=lambda kind,**fields:events.append((kind,fields))
+        def make(root,files,*,python,tick,again):
+            calls.append(again)
+            tick(dict(part='water.bin',done=1,parts=3,share=.5,elapsed=7.6,left=12.3))
+            if cancel:
+                desktop.cancel.write_text('');tick(dict(part='water.bin',done=1,parts=3,share=.6,elapsed=8,left=11))
+            state['parts']['water.bin']='ready';state['todo']=[]
+        request=lambda action,**data:backend.dispatch(desktop,{'format':backend.REQUEST,'action':action,'data':data})
+        with patch.object(desktop,'supported_renderers',return_value=('dxvk','on12')),patch.object(on12_pipeline,'remaster_available',return_value=True), \
+                patch.object(on12_pipeline,'payload',return_value={}),patch.object(on12_pipeline,'data_state',lambda *_:state), \
+                patch.object(on12_pipeline,'make_data',make),patch.object(on12_pipeline,'delete_data') as delete, \
+                patch.object(choice,'_load_choice',return_value={'on12':dict(frame_generation='auto',upscale='quality',remaster='full')}):
+            told=request('remaster-status')
+            self.assertEqual({**told,'needed':None},{'parts':3,'ready':1,'bytes':5,'missing':['water'],'failed':['units'],'needed':None})
+            self.assertFalse(told['needed'])  # another graphics mode is saved
+            with patch.object(desktop,'installed',return_value={**desktop.installed(),'renderer_policy':'on12'}):self.assertTrue(request('remaster-status')['needed'])
+            cancel=True
+            with self.assertRaises(backend.Cancelled):request('remaster-build',again=False)
+            desktop.cancel.unlink();cancel=False;desktop.last_progress=0
+            self.assertEqual(request('remaster-build',again=True)['ready'],2)
+            self.assertEqual(calls,[False,True])
+            shown=[fields for kind,fields in events if kind=='progress' and fields['phase']=='on12_data']
+            self.assertEqual(shown[0],dict(phase='on12_data',current=500,total=1000,part='water',done=1,parts=3,elapsed=7,left=12))
+            self.assertIn(('operation_state',{'phase':'cancellable'}),events)
+            self.assertNotIn(('operation_state',{'phase':'critical'}),events)
+            request('remaster-delete');delete.assert_called_once()
+            for wrong in ({},{'again':1}):
+                with self.assertRaises(ValueError):request('remaster-build',**wrong)
+            with patch.object(shutil,'disk_usage',return_value=SimpleNamespace(free=1)),self.assertRaisesRegex(ValueError,'disk_low'):request('remaster-build',again=False)
+
+    def test_an_update_never_opens_a_windows_question_and_a_refusal_keeps_the_copy(self):
+        import platform_standalone
+        self.prepare();old=self.desktop.game()
+        def configure(root,action,elevate=True):
+            asked.append(elevate)
+            raise OSError(None,'cancelled',None,1223) if elevate else PermissionError('cleanup_permission')
+        asked=[]
+        with patch.object(platform_standalone,'enabled',lambda root:root==old),patch.object(platform_standalone,'configure',configure):
+            result=self.prepare()
+            self.assertEqual((asked,result['cleanup_permission']),([False],1))
+            self.assertNotIn(('warning',{'code':'cleanup_deferred'}),self.events)
+            # The player agreed in the launcher, and then refused in the Windows prompt.
+            with patch.object(subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'[]')):
+                with self.assertRaisesRegex(ValueError,'cleanup_permission'):self.desktop.clean_old()
+                self.assertTrue((old/'Base/Bin/Settlers7R.exe').exists())
+                self.assertEqual(len(self.desktop.installed()['previous']),1)
+                self.assertTrue(self.desktop.uninstall()['personal_data_kept'])  # uninstalling does not depend on it
+        self.assertEqual(asked[1:],[True,True])
+        self.assertFalse((old/'Base/Bin/Settlers7R.exe').exists())
 
     def test_on12_fallback_names_no_local_path(self):
         self.prepare()

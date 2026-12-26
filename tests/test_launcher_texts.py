@@ -8,7 +8,8 @@ ROOT=Path(__file__).resolve().parents[1]
 DESKTOP=ROOT/'tools/desktop'
 # Keys the code puts together: the prefix, and what may follow it (None: any name found in the sources).
 BUILT={'phase_':None,'online_':None,'lobbyEvent_':None,'settingsRecoveryField_':None,
-       'on12_uses_':None,'on12_missing_':None,'on12_refused_':None,'on12_frame_generation_':{'ml','31','none'}}
+       'on12_uses_':None,'on12_missing_':None,'on12_refused_':None,'on12_frame_generation_':{'ml','31','none'},
+       'remasterPart_':None}
 # Sent by Windows or by an older installed backend, not by the current sources.
 KEPT={'permissionFailed'}
 

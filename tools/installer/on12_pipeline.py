@@ -25,6 +25,7 @@ files written while the game runs are the host's control/state files in
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes as C
 from ctypes import wintypes as W
 import hashlib
@@ -32,12 +33,14 @@ import json
 import math
 import os
 from pathlib import Path
+import queue
 import re
 import secrets
 import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 DIRECTORY = 'Launcher/On12'
@@ -67,7 +70,13 @@ LICENSES = ('Licenses/D3D9On12-LICENSE.txt', 'Licenses/D3D12TranslationLayer-LIC
 # Optional remaster data (docs/REMASTER-PACKAGE.md): the payload's table of parts and its own pictures.
 REMASTER_TABLE, REMASTER_OWN = GENERATOR + '/remaster.json', GENERATOR + '/data/'
 REMASTER_STATE = 'remaster.json'  # in CACHE: what was built, how long it took, and why a part is missing
-REMASTER_TRIES = 3                # starts that retry a failure that may pass (no memory, file in use, time)
+REMASTER_TRIES = 3                # starts that repeat a failed part by themselves; the player can always repeat it
+MOTION, MOTION_STATE = 'motion.bin', 'scene-inputs.json'
+MOTION_FILES = dict(motion='motion-native-assets.bin', reactive='reactive-sources.bin')
+MOTION_SECONDS = 8                # its share of the progress; its generator tells no steps
+DATA_LOCK = 'data.lock'
+TICK = .2                         # seconds between two looks at the generators
+STANDSTILL = 300                  # seconds in which no process of a generator worked at all
 BINARIES = (STUB, WRAPPER, RUNTIME, HOST, WORKER, *FFX, PROBE)
 DEPLOYED = {'d3d9.dll': STUB, 'dxwrapper.dll': WRAPPER, 'd3d9on12.dll': RUNTIME, 'dxwrapper.ini': None}
 
@@ -317,62 +326,42 @@ def _archive(root):
     raise ValueError('on12_game_data_missing')
 
 
-def scene_inputs(root, files, *, python=None, timeout=600, progress=None, remaster_data=False):
+def scene_inputs(root, files, *, python=None, tick=None, remaster_data=False):
     """Return (motion, reactive) paths generated from this copy's own Gfx.bba.
 
     Cached per archive identity; a cached or new result must match the measured
     hashes, so a modified archive disables On12 instead of feeding the host
-    unknown shader pairs. The remaster data is built beside it if remaster_data is set;
-    progress(names) is called, possibly from another thread, before either takes some seconds."""
-    if not remaster_data:
-        return _motion_inputs(root, files, python, timeout, progress)
-    import threading
-    # Two processes side by side: the first start waits for the longer one only.
-    remaster = threading.Thread(target=build_remaster, args=(root, files), kwargs=dict(python=python, progress=progress))
-    remaster.start()
-    try:
-        return _motion_inputs(root, files, python, timeout, progress)
-    finally:
-        remaster.join()
+    unknown shader pairs. The missing remaster data is made beside it if remaster_data is set."""
+    if remaster_data or not _motion_ready(root):
+        make_data(root, files, python=python, tick=tick, remaster=remaster_data)
+    if not _motion_ready(root):
+        raise ValueError('on12_scene_inputs_failed')
+    return tuple(plain(root) / CACHE / name for name in MOTION_FILES.values())
 
 
-def _motion_inputs(root, files, python, timeout, progress=None):
-    root = plain(root)
-    archive = _archive(root)
-    cache = root / CACHE
-    cache.mkdir(parents=True, exist_ok=True)
-    motion, reactive = cache / 'motion-native-assets.bin', cache / 'reactive-sources.bin'
-    state = cache / 'scene-inputs.json'
+def _motion_key(root):
+    archive = _archive(plain(root))
     stat = archive.stat()
-    key = dict(archive=str(archive), size=stat.st_size, mtime=stat.st_mtime_ns)
+    return dict(archive=str(archive), size=stat.st_size, mtime=stat.st_mtime_ns)
+
+
+def _motion_ready(root):
+    cache = plain(root) / CACHE
     try:
-        known = json.loads(state.read_text(encoding='utf-8'))
-        if (known.get('key') == key and motion.is_file() and reactive.is_file()
-                and digest(motion) == SCENE_SHA256['motion'] and digest(reactive) == SCENE_SHA256['reactive']):
-            return motion, reactive
-    except (OSError, ValueError):
-        pass
-    if progress is not None:
-        progress(['motion'])
-    generator = plain(files[RUNTIME].parent / GENERATOR)
-    temporary = cache / ('generate-' + secrets.token_hex(4))
-    temporary.mkdir()
-    try:
-        command = [python or sys.executable, '-I', '-B', str(generator / 'generate.py'), str(archive), str(temporary), FLAVOR]
-        result = subprocess.run(command, capture_output=True, timeout=timeout, creationflags=0x08000000)
-        if result.returncode:
-            raise ValueError('on12_scene_inputs_failed')
-        for name, target, pin in (('motion.bin', motion, SCENE_SHA256['motion']),
-                                  ('reactive.bin', reactive, SCENE_SHA256['reactive'])):
-            produced = temporary / name
-            if digest(produced) != pin:
-                raise ValueError('on12_scene_inputs_unknown')
-            os.replace(produced, target)
-        state.write_text(json.dumps(dict(key=key, motion=SCENE_SHA256['motion'],
-                                         reactive=SCENE_SHA256['reactive'])), encoding='utf-8')
-        return motion, reactive
-    finally:
-        shutil.rmtree(temporary, ignore_errors=True)
+        return (json.loads((cache / MOTION_STATE).read_text(encoding='utf-8')).get('key') == _motion_key(root)
+                and all(digest(cache / name) == SCENE_SHA256[kind] for kind, name in MOTION_FILES.items()))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _keep_motion(root, temporary):
+    cache = plain(root) / CACHE
+    for kind in MOTION_FILES:
+        if digest(temporary / (kind + '.bin')) != SCENE_SHA256[kind]:
+            raise ValueError('on12_scene_inputs_unknown')
+    for kind, name in MOTION_FILES.items():
+        os.replace(temporary / (kind + '.bin'), cache / name)
+    _atomic(cache / MOTION_STATE, json.dumps(dict(key=_motion_key(root), **SCENE_SHA256)).encode('utf-8'))
 
 
 def _remaster(root, files):
@@ -388,7 +377,7 @@ def _remaster(root, files):
             keys[name] = hashlib.sha256(json.dumps([str(archive), stat.st_size, stat.st_mtime_ns, [(n, pins[n]) for n in used]]).encode()).hexdigest()
     try:
         state = json.loads((cache / REMASTER_STATE).read_bytes())
-        state = {n: v for n, v in state.items() if v['key'] == keys.get(n)}
+        state = {n: v for n, v in state.items() if v['key'] == (_motion_key(root) if n == MOTION else keys.get(n))}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         state = {}
     return archive, cache, table, keys, state
@@ -401,59 +390,220 @@ def _remaster_built(cache, state, name):
         return False
 
 
-def build_remaster(root, files, *, python=None, timeout=240, progress=None):
-    """Build missing remaster parts from this copy's own archive (docs/REMASTER-PACKAGE.md).
+def data_state(root, files):
+    """What is there and what is missing: {part: 'ready', 'missing' (to do) or the reason of a failure}, and the size on disk."""
+    _, cache, _, keys, state = _remaster(root, files)
+    ready = {MOTION: _motion_ready(root), **{name: _remaster_built(cache, state, name) for name in keys}}
+    parts = {name: 'ready' if done else state.get(name, {}).get('failed', 'missing') for name, done in ready.items()}
+    names = [*MOTION_FILES.values(), MOTION_STATE, REMASTER_STATE, *keys]
+    return dict(parts=parts, bytes=sum((cache / name).stat().st_size for name in names if (cache / name).is_file()),
+                todo=[name for name, done in ready.items() if not done and _worth_a_try(state, name)])
 
-    Never raises: On12 starts without a part that cannot be built, and
-    LocalData/On12/remaster.json names the reason."""
-    temporary = None
-    try:
-        archive, cache, table, keys, state = _remaster(root, files)
-        wanted = [n for n in keys if not _remaster_built(cache, state, n)
-                  and not (state.get(n, {}).get('final') or state.get(n, {}).get('tries', 0) >= REMASTER_TRIES)]
-        if not wanted:
-            return
-        if progress is not None:
-            progress(wanted)
-        for old in cache.glob('remaster-*'):  # left by an interrupted build
-            shutil.rmtree(old, ignore_errors=True)
-        temporary = cache / ('remaster-' + secrets.token_hex(4))
-        temporary.mkdir(parents=True)
-        script = files[RUNTIME].parent / GENERATOR / 'tools/remaster/build_data.py'
-        command = [python or sys.executable, '-I', '-B', str(script), str(archive), str(temporary), *wanted]
+
+def _worth_a_try(state, name):
+    """Without being asked: not again and again what cannot succeed. The player's own "make now" tries every part."""
+    known = state.get(name, {})
+    return not known.get('final') and known.get('tries', 0) < REMASTER_TRIES
+
+
+def delete_data(root):
+    """Remove all generated data; the next start or "make now" makes it again."""
+    cache = plain(root) / CACHE
+    with _data_lock(cache):
+        for path in list(cache.iterdir()):
+            if path.name.startswith(('remaster-', 'generate-')) and path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+            elif path.is_file() and path.name not in (LAST_START, DATA_LOCK):
+                path.unlink()
+
+
+@contextlib.contextmanager
+def _data_lock(cache, waiting=lambda: None):
+    """One maker per game copy, across processes; Windows frees the lock with its owner, whatever ends it."""
+    cache.mkdir(parents=True, exist_ok=True)
+    with open(cache / DATA_LOCK, 'ab') as stream:
+        while os.name == 'nt':
+            import msvcrt
+            try:
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                waiting()
+                time.sleep(TICK)
+        yield
+
+
+class _Maker:
+    """One generator process in a job object: it and its helpers end with us, whatever ends us."""
+
+    def __init__(self, command):
+        import lan_child_job
+        self.job, self.lines, self.over = lan_child_job.ServiceJob(), queue.SimpleQueue(), False
+        self.used, self.quiet = 0, 0
         try:
-            run = subprocess.run(command, capture_output=True, timeout=timeout, creationflags=0x08000000)
-            output, missing = run.stdout, f'generator ended with code {run.returncode & 0xffffffff}'
-        except subprocess.TimeoutExpired as error:
-            output, missing = error.stdout or b'', f'not ready after {timeout} s'
-        except OSError as error:
-            output, missing = b'', 'generator did not start: ' + type(error).__name__
-        results = {}
-        for line in output.splitlines():
+            self.child = self.job.start(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                        creationflags=0x08000000 | 0x4000)  # no window, below normal priority
+        except BaseException:
+            self.job.close()
+            raise
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        with self.child.stdout as stream:
+            for line in stream:
+                self.lines.put(line)
+        self.lines.put(None)
+
+    def results(self):
+        while not self.lines.empty():
+            line = self.lines.get()
+            if line is None:
+                self.over = True
+                return
             try:
                 value = json.loads(line)
-                results[value.pop('part')] = value
-            except (ValueError, KeyError, TypeError, AttributeError):
+            except ValueError:
                 continue  # a line cut off by the end of the generator
-        progress_made = any('sha256' in value for value in results.values())
-        for name in wanted:
-            result = results.get(name, dict(failed=missing, final=False))
+            if isinstance(value, dict):
+                yield value
+
+    def stands_still(self, seconds):
+        """No work of any process of the job for STANDSTILL. A sleeping PC counts as one tick; a slow one works."""
+        used = _job_seconds(self.job)
+        self.quiet += min(seconds, 5)
+        if used is None or used - self.used > 1:
+            self.used, self.quiet = used or 0, 0
+        return self.quiet > STANDSTILL
+
+    def close(self):
+        self.job.close()
+        self.child.wait()
+
+
+def _job_seconds(job):
+    if os.name != 'nt':
+        return None
+    data = (C.c_int64 * 6)()  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: user and kernel time first
+    if not C.WinDLL('kernel32').QueryInformationJobObject(W.HANDLE(job.handle), 1, data, C.sizeof(data), None):
+        return None
+    return (data[0] + data[1]) / 1e7
+
+
+def make_data(root, files, *, python=None, tick=None, remaster=True, again=False):
+    """Make the missing data from this copy's own archive (docs/REMASTER-PACKAGE.md).
+
+    tick(dict(part, done, parts, share, elapsed, left)) is called several times a second. An exception
+    from it (cancel) ends the generators at once and goes on to the caller. There is no time limit: only
+    generators that do no work at all for STANDSTILL are ended. A finished part is stored, checked by its
+    hash, the moment it is ready, so nothing of it is lost, whatever ends the rest. again: also parts
+    that failed before. A failed part does not raise; LocalData/On12/remaster.json names the reason."""
+    root = plain(root)
+    cache = root / CACHE
+    began, best, shown, weights = time.monotonic(), 0, None, {MOTION: MOTION_SECONDS}
+
+    def tell(shares=None, left=None):
+        nonlocal best, shown
+        if tick is None:
+            return
+        shares = shares or {}
+        going = [name for name in weights if 0 < shares.get(name, 0) < 1]
+        # Parts made at the same time finish about in the order of the table: name one until it is done.
+        shown = shown if shown in going and shown != MOTION else next(iter(going), None)
+        whole = sum(weights.get(name, 1) for name in shares)
+        best = max(best, sum(share * weights.get(name, 1) for name, share in shares.items()) / whole if whole else 0)
+        tick(dict(part=shown, done=sum(share >= 1 for share in shares.values()), parts=len(shares), share=best,
+                  elapsed=time.monotonic() - began, left=left))
+
+    with _data_lock(cache, tell):
+        makers, temporary = {}, cache / ('remaster-' + secrets.token_hex(4))
+        archive, _, _, keys, state = _remaster(root, files)
+        keys = keys if remaster else {}
+        shares = {MOTION: float(_motion_ready(root)), **{name: float(_remaster_built(cache, state, name)) for name in keys}}
+        wanted = [name for name in keys if shares[name] < 1 and (again or _worth_a_try(state, name))]
+        reached, left, spoken = set(), None, time.monotonic()
+
+        def failed(name, reason, final=False):
+            state[name] = dict(key=keys.get(name) or _motion_key(root), failed=reason, final=final, tries=state.get(name, {}).get('tries', 0) + 1)
+
+        def keep(name, result):
+            """Store one part or its failure, and the state with it."""
+            reached.add(name)
             if 'sha256' in result:
                 try:
                     if digest(temporary / name) != result['sha256']:
                         raise ValueError
                     os.replace(temporary / name, cache / name)
+                    shares[name], state[name] = 1.0, dict(key=keys[name], **result)
                 except (OSError, ValueError) as error:
-                    result = dict(failed='result not stored: ' + type(error).__name__, final=False)
-            if 'sha256' not in result:
-                # A slow PC builds a few parts per start: one that was not reached is no failed try.
-                result['tries'] = state.get(name, {}).get('tries', 0) + (name in results or not progress_made)
-            state[name] = dict(key=keys[name], **result)
-        _atomic(cache / REMASTER_STATE, json.dumps(state, indent=1).encode('utf-8'))
-    except Exception:  # noqa: BLE001 - optional data never stops On12; remaster_files() admits checked files only
-        pass
-    finally:
-        if temporary is not None:
+                    failed(name, 'result not stored: ' + type(error).__name__)
+            else:
+                failed(name, result.get('failed', 'unknown'), result.get('final', False))
+            write_state()
+
+        def write_state():
+            try:
+                _atomic(cache / REMASTER_STATE, json.dumps(state, indent=1).encode('utf-8'))
+            except OSError:
+                pass  # a full disk: the part is made again next time
+
+        try:
+            for old in (*cache.glob('remaster-*'), *cache.glob('generate-*')):  # left by an interrupted build
+                shutil.rmtree(old, ignore_errors=True)
+            generator = plain(files[RUNTIME].parent / GENERATOR)
+            jobs = {}
+            if shares[MOTION] < 1:
+                jobs[MOTION] = ['generate.py', temporary / MOTION, FLAVOR]
+            if wanted:
+                jobs['remaster'] = ['tools/remaster/build_data.py', temporary, *wanted]
+            for kind, (script, output, *more) in jobs.items():
+                try:
+                    output.mkdir(parents=True, exist_ok=True)
+                    makers[kind] = _Maker([python or sys.executable, '-I', '-B', str(generator / script), str(archive), str(output), *more])
+                except OSError as error:
+                    for name in wanted if kind != MOTION else [MOTION]:
+                        failed(name, 'generator did not start: ' + type(error).__name__)
+                    write_state()
+            while makers:
+                now = time.monotonic()
+                for kind, maker in list(makers.items()):
+                    for value in maker.results():
+                        if value.get('part') in wanted:
+                            keep(value.pop('part'), value)
+                        elif isinstance(value.get('progress'), dict):
+                            weights = {**value['work'], MOTION: MOTION_SECONDS}
+                            shares.update({name: min(share, .99) for name, share in value['progress'].items() if shares.get(name, 1) < 1})
+                            left = value['left']
+                    if kind == MOTION:
+                        shares[MOTION] = 1 - math.exp(-(now - began) / MOTION_SECONDS)
+                    still = maker.stands_still(now - spoken)
+                    if not (maker.over or still):
+                        continue
+                    maker.close()
+                    del makers[kind]
+                    reason = f'no sign of life for {STANDSTILL} s' if still else f'generator ended with code {maker.child.returncode & 0xffffffff}'
+                    if kind == MOTION:
+                        try:
+                            if maker.child.returncode:
+                                raise ValueError(reason)
+                            _keep_motion(root, temporary / MOTION)
+                            state.pop(MOTION, None)
+                        except (OSError, ValueError) as error:
+                            failed(MOTION, type(error).__name__ if isinstance(error, OSError) else str(error))
+                        shares[MOTION] = float(_motion_ready(root))
+                    else:
+                        for name in wanted:
+                            if name not in reached:
+                                failed(name, reason)
+                                shares[name] = 0.0
+                    write_state()
+                spoken = now
+                tell(shares, left if 'remaster' in makers else None)
+                if makers:
+                    time.sleep(TICK)
+        finally:
+            for maker in makers.values():
+                maker.close()
             shutil.rmtree(temporary, ignore_errors=True)
 
 

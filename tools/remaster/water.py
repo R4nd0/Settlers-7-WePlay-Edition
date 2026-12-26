@@ -46,6 +46,8 @@ def programs(text=None):
         for entry in dict.fromkeys(entry for _, _, entry in MORE.values()):
             define = '#define MORE 1\n' + '#define STRONG 1\n' * (level == STRONG) + '#define OCEAN 1\n' * (entry == 'Ocean')
             wanted.append((f'{entry}-{level}', entry, define, MORE_CONSTANTS))
+    for _, entry, define, _ in wanted:
+        compiler.expect(define + text, [entry])
     for name, entry, define, constants in wanted:
         code = assets.executable(compiler(define + text, entry))
         used = materials.inspect(compiler.listing(code))
@@ -55,13 +57,17 @@ def programs(text=None):
     return result
 
 
-def composed(source, vendor, quality, entry, level, original, compiler, own):
-    """Falling water, basins and lava: own entry behind the player's source, with the inputs and constants of the original."""
-    from tools.graphics_lab import on12_motion_assets as assets
+def scene_text(source, vendor, quality, entry, level, own):
     library = next(row[0] for row in SCENES.values() if row[2] == entry)
     game = materials.flatten(library + '.inc', lambda name: source.read('Graphics/Shaders/' + name).decode('latin1'))
     head = f'#define {materials.FLAVORS[vendor]}\n#define {quality.upper()}\n#define {entry.upper()} 1\n#define STRONG {int(level == STRONG)}\n'
-    code = assets.executable(compiler(head + game + '\n' + own, entry))
+    return head + game + '\n' + own
+
+
+def composed(source, vendor, quality, entry, level, original, compiler, own):
+    """Falling water, basins and lava: own entry behind the player's source, with the inputs and constants of the original."""
+    from tools.graphics_lab import on12_motion_assets as assets
+    code = assets.executable(compiler(scene_text(source, vendor, quality, entry, level, own), entry))
     old, new = materials.inspect(compiler.listing(original)), materials.inspect(compiler.listing(code))
     extra = {180, 218, 219, 220, 221, 223} if entry == 'Lava' else {0, 6, 180} if entry == 'Basin' else {0, 3, 6, 180, *range(160, 176)}
     # The game keeps the camera in c0 and the colour of the sun in c6 for all pixel programs of the scene.
@@ -90,7 +96,16 @@ def build(archive, text=None, samples=None, own=None):
     from tools.graphics_lab import on12_motion_assets as assets, on12_motion_scene as scene, on12_reactive_sources as sources
     import assets_inventory
     own = SCENE.read_text('ascii') if own is None else own
-    source, compiler, made, rows, codes, more = assets_inventory.Source(archive), materials.Compiler(), programs(text), {}, [], {}
+    source, compiler = assets_inventory.Source(archive), materials.Compiler()
+    try:
+        for entry in dict.fromkeys(row[2] for row in SCENES.values()):
+            for quality in QUALITIES:
+                for level in (CALM, STRONG):
+                    compiler.expect(scene_text(source, next(iter(materials.FLAVORS)), quality, entry, level, own), [entry])
+        made, rows, codes, more = programs(text), {}, [], {}
+    except BaseException:
+        source.close()
+        raise
     key = lambda code: hashlib.sha256(assets.executable(code)).digest()
 
     def row(vertex, original, group, code):
