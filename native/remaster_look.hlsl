@@ -7,7 +7,7 @@ cbuffer PassConstants:register(b1){
     float4 g_shaft;           // strength, length in screen heights, sun tint of the haze, open distance
     float4 g_bounce;          // radius, strength, fade start, fade end
     float4 g_finish;          // bloom strength, bloom threshold, local contrast, dither in 1/255
-    float4 g_grade;           // contrast, vibrance, split tone, unused
+    float4 g_grade;           // contrast, vibrance, split tone, 1 = the alpha holds sun and cover
     uint g_use_bloom,g_use_contrast,g_use_grade,g_view;
 };
 Texture2D<float4> t0:register(t0);Texture2D<float4> t1:register(t1);Texture2D<float4> t2:register(t2);Texture2D<float4> t3:register(t3);
@@ -255,6 +255,8 @@ void Base(int2 p,int spread){
         float detail=t3.SampleLevel(g_linear,uv,0).x-tone;
         // Large steps are silhouettes: leave them alone, otherwise they get halos.
         float gain=g_finish.z*detail/(1+detail*detail*1.5);
+        // What shows through smoke and fog stays as faint as they make it.
+        if(g_grade.w>0)gain*=1-CoverOf(source.a);
         c*=exp2(gain*(gain>0?1-smoothstep(.55,1,dot(c,Luminance)):smoothstep(.03,.3,dot(c,Luminance))));
     }
     if(g_use_bloom){

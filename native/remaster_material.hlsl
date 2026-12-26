@@ -73,15 +73,15 @@ float3 RemasterSides(float3 weight, float3 p)
 }
 
 // Relief. The normal maps hold slopes, not heights: the height along a line is the sum of
-// the slopes on it. One line runs along the view and gives the point really seen, a second
-// one from there toward the sun gives its shadow. Lengths are world units (cm); screen
+// the slopes on it. Short lines to all sides give the height of a place above those round it,
+// a longer one toward the sun gives its shadow. Lengths are world units (cm); screen
 // derivatives turn them into texture steps, whatever way the texture lies on the surface.
 struct RemasterFrame
 {
     float3 n, v, px, py;       // surface, to the eye, one pixel right and down
     float3 gram;
     float3 sun;
-    float  range, fade, gain;
+    float  range, fade, gain, shade;   // shade: strength of the relief's own shadows
 };
 
 // reach: longest way in the texture. Small stones and shared textures get a flatter relief,
@@ -92,7 +92,7 @@ RemasterFrame RemasterFrameOf(float3 normal, float3 view, float3 px, float3 py, 
     f.n = normalize(normal); f.v = normalize(view);
     f.px = px; f.py = py;
     f.gram = float3(dot(f.px, f.px), dot(f.px, f.py), dot(f.py, f.py));
-    f.sun = sun; f.gain = gain;
+    f.sun = sun; f.gain = gain; f.shade = 1;
     // Gone where a pixel is as large as the relief, and where the surface is seen from its edge.
     float pixel = sqrt(min(f.gram.x, f.gram.z));
     f.range = min(range, reach * pixel / max(sqrt(length(ddx(uv)) * length(ddy(uv))), 1e-7f));
@@ -111,7 +111,12 @@ RemasterFrame RemasterStart(float3 normal, float3 view, float3 sun, float2 uv, f
 // Ground: its view turns with every slope, so the pixel is measured by the texture, 4 m per repeat.
 RemasterFrame RemasterStartGround(float3 view, float3 sun, float2 uv, float range)
 {
-    return RemasterFrameOf(float3(0, 0, 1), view, float3(ddx(uv) * 400, 0), float3(ddy(uv) * 400, 0), sun, uv, range, 3, .05f);
+    // The same layers hold single light pebbles in soil. As high as paving stones they had black shadows, and those came and
+    // went with the distance. So the shape is flat, its shadow weak and gone before it is as small as a pixel.
+    RemasterFrame f = RemasterFrameOf(float3(0, 0, 1), view, float3(ddx(uv) * 400, 0), float3(ddy(uv) * 400, 0), sun, uv, range, 1.4f, .05f);
+    f.fade *= 1 - smoothstep(.12f, .55f, sqrt(min(f.gram.x, f.gram.z)) / max(f.range, 1e-3f));
+    f.shade = .45f;
+    return f;
 }
 
 // A way in the world as a share of the pixel steps.
@@ -136,45 +141,34 @@ float2 RemasterRough(sampler2D from, float2 uv, float step, float own)
 }
 
 // Returns the way to the visible point in pixel steps; sets s_Sun and s_Pit.
-// moved 0: shadow only, for cut-out textures.
+// moved 0: light only. For rock, whose shape comes from its triangles, and for cut-out textures.
+//
+// The height of a place is its height above the places round it, always the same ones. It was the height
+// above the mean of the line of sight: that line turns with the camera, so every height changed
+// with it, and near rock crept and swelled under a turning view.
 float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, RemasterFrame f, float moved)
 {
     float2 tx = ddx(uv), ty = ddy(uv), found = 0;
     [branch] if (f.fade > 0)
     {
         int k;
-        float step = sqrt(max(length(tx) * length(ty), 1e-12f)), part = 2 / g_RemasterSteps.x;
-        float3 way = (f.v - f.n * dot(f.n, f.v)) * (f.range / max(dot(f.n, f.v), .35f));
-        float2 pixels = RemasterWay(f, way), along = tx * pixels.x + ty * pixels.y, rise = float2(dot(t, way), dot(b, way)) * (part * f.gain);
-        // Heights count from their mean on this line, so the surface as a whole stays in its place.
-        // They are read as coarse as the steps are long. Finer, neighbouring pixels meet other bumps between
-        // the same steps, stop at places that have nothing to do with each other and tear the rock into a comb.
-        float height = 0, mean = 0, wide = max(step, length(along) * part);
-        // No height climbs faster than the ray falls. So the ray meets the surface once, and that place moves
-        // smoothly from pixel to pixel; a second meeting is where near rock tore and looked molten.
-        float most = .7f * f.range * part;
-        [loop] for (k = 0; k < 32; ++k)
+        float step = sqrt(max(length(tx) * length(ty), 1e-12f)), place = 0;
+        const float4 Rings[8] = { float4(1, 0, .35f, 0), float4(-1, 0, .35f, 0), float4(0, 1, .35f, 0), float4(0, -1, .35f, 0), float4(1, 0, 1, 0), float4(-1, 0, 1, 0), float4(0, 1, 1, 0), float4(0, -1, 1, 0) };
+        [unroll] for (k = 0; k < 8; ++k)
         {
-            if (k >= g_RemasterSteps.x) break;
-            height += clamp(dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), wide, own), rise), -most, most);
-            mean += height / g_RemasterSteps.x;
+            // Four ways along the axes of the texture, a near and a far ring.
+            float3 to = (t * Rings[k].x + b * Rings[k].y) * (Rings[k].z * f.range);
+            float2 q = RemasterWay(f, to), go = tx * q.x + ty * q.y;
+            place -= dot(RemasterRough(from, uv + go * .5f, max(step, length(go) * .5f), own), float2(dot(t, to), dot(b, to))) * (f.gain / 8);
         }
-        // The first height above the ray is the one seen.
-        float place = -1, last = -mean - f.range;
-        height = -mean;
-        [loop] for (k = 0; k < 32; ++k)
-        {
-            if (k >= g_RemasterSteps.x) break;
-            height += clamp(dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), wide, own), rise), -most, most);
-            float ray = 1 - (k + 1) * part, over = height - f.range * ray;
-            if (over >= 0) { place = ray + part * saturate(over / max(over - last, 1e-4f)); break; }
-            last = over;
-        }
-        place *= f.fade;
+        place = clamp(place / f.range, -1, .5f) * f.fade;
         s_Deep = f.fade;
-        s_Pit = 1 + .7f * clamp(place, -1, .5f);
-        found = pixels * (place * moved);
-        uv += along * (place * moved);
+        s_Pit = 1 + .7f * f.shade * place;
+        [branch] if (moved > 0)
+        {
+            found = RemasterWay(f, (f.v - f.n * dot(f.n, f.v)) * (f.range / max(dot(f.n, f.v), .35f))) * (place * moved);
+            uv += tx * found.x + ty * found.y;
+        }
 
         // The sun. Steps grow, so that the contact stays sharp.
         float up = dot(f.n, f.sun);
@@ -182,8 +176,7 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
         {
             float3 to = (f.sun - f.n * up) * (1.5f * f.range / max(up, .3f));
             float2 q = RemasterWay(f, to), go = tx * q.x + ty * q.y, climb = float2(dot(t, to), dot(b, to)) * f.gain;
-            float before = 0, cover = 0;
-            height = 0;
+            float before = 0, cover = 0, height = 0;
             [loop] for (k = 0; k < 32; ++k)
             {
                 if (k >= g_RemasterSteps.y) break;
@@ -193,7 +186,7 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
                 cover = max(cover, (height - 1.5f * f.range * now) / (f.range * (.2f + .6f * now)));
                 before = now;
             }
-            s_Sun = 1 - saturate(cover) * f.fade * g_RemasterRelief.w;
+            s_Sun = 1 - saturate(cover) * f.fade * f.shade * g_RemasterRelief.w;
         }
     }
     return found;
@@ -407,6 +400,8 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     // Folds that suit brown canvas look like dirt on pale cloth.
                     float calm = kind > 6.5f && kind < 7.5f ? 1 - .65f * smoothstep(.25f, .55f, plain) : 1;
                     shape *= calm;
+                    // The painter has drawn the shade of joints, boards and grain already. All of it again looked etched.
+                    shape = .5f * shape / (1 + .8f * abs(shape));
                     float tone = shape * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) - .08f * rose : kind < 1.5f ? .02f + .04f * max(smooth_, pale) + .05f * rose : kind < 2.5f ? .01f + .06f * rose : .01f);
                     s_ClassHollow = saturate(-(fine + middle * .5f + ridge) * 3 - .25f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
@@ -478,6 +473,11 @@ void SurfaceAge(float2 uv, float3 t, float3 b, float3 n)
 float3 SurfaceColour(float3 c)
 {
     c *= s_ClassTone;
+    // The game paints stone, plaster, wood and tiles in stronger colours than lit ones have. Strong colours step back most;
+    // cloth, straw, metal and the colours of the players stay.
+    float high = max(c.r, max(c.g, c.b)), rich = (high - min(c.r, min(c.g, c.b))) / max(high, .02f);
+    float calm = (s_Class < 4.5f || (s_Class > 10.5f && s_Class < 11.5f)) * s_ClassKeep * g_Surface.x;
+    c = lerp(c, dot(c, Grey), calm * (.10f + .16f * smoothstep(.25f, .75f, rich)));
     return lerp(c, dot(c, Grey) * float3(1.05f, .97f, .86f), s_ClassGrey);
 }
 
@@ -654,14 +654,20 @@ float3 RemasterFog(float4 fog, float3 colour) { return ApplySimpleFog(fog, Remas
 float RemasterEarthHeight(float2 tile, float2 dx, float2 dy, float paved)
 {
     float h = tex2Dgrad(g_RemasterSoil, tile * 4, dx * 4, dy * 4).a * 5 - 2.5f;
-    // Joints of paving are painted darker than its stones.
-    [branch] if (paved > 0) h = h * .15f + clamp((dot(tex2Dgrad(g_DetailDiffuseMap, tile * 8, dx * 8, dy * 8).rgb, .333f) - .5f) * 5, -1, 1);
+    // Joints of paving are painted darker than its stones. The same layers hold single light pebbles in soil: at full
+    // height those stood 16 cm out of the ground, each with a black shadow.
+    [branch] if (paved > 0)
+    {
+        float drawn = (dot(tex2Dgrad(g_DetailDiffuseMap, tile * 8, dx * 8, dy * 8).rgb, .333f) - .5f) * 5;
+        h = h * .15f + .35f * drawn / (1 + .6f * abs(drawn));
+    }
     return clamp(h, -1, 1);
 }
 float2 RemasterEarthRelief(float2 tile, float2 dx, float2 dy, float3 view, float paved)
 {
     float range = g_RemasterRelief.z, pixel = sqrt(length(dx) * length(dy)) * 3200, up = normalize(view).z, found = 0;
-    float fade = saturate(1.6f - 1.6f * pixel / max(range, 1e-3f)) * saturate(up * 5 - .6f);
+    // Gone before a shadow is as small as a pixel: as single dark dots they came and went with the distance.
+    float fade = (1 - smoothstep(.12f, .55f, pixel / max(range, 1e-3f))) * saturate(up * 5 - .6f);
     float2 way = normalize(view).xy / max(up, .35f) * range / 3200;
     [branch] if (fade > 0)
     {
@@ -682,9 +688,9 @@ float2 RemasterEarthRelief(float2 tile, float2 dx, float2 dy, float3 view, float
             if (k >= g_RemasterSteps.y) break;
             float now = (k + 1) / g_RemasterSteps.y;
             now *= now * 1.5f;
-            cover = max(cover, (RemasterEarthHeight(tile + way * found + to * now, dx, dy, paved) - start - now) / (.15f + .4f * now));
+            cover = max(cover, (RemasterEarthHeight(tile + way * found + to * now, dx, dy, paved) - start - now) / (.35f + .8f * now));
         }
-        s_Sun = 1 - saturate(cover) * fade * g_RemasterRelief.w;
+        s_Sun = 1 - saturate(cover) * fade * g_RemasterRelief.w * .6f;
     }
     return way * found;
 }

@@ -32,7 +32,7 @@ RELIEF = ('[branch] if (g_RemasterRelief.w > 0) {{ RemasterFrame f = RemasterSta
 def relief(range, coord, own, *moves):
     # The derivatives of the coordinates are taken before the branch.
     return ''.join(f'float4 dx{n} = float4(ddx({c}){fill}), dy{n} = float4(ddy({c}){fill}); ' for n, (c, fill) in enumerate(moves)) + RELIEF.format(
-        range=range, gain=dict(x='z', y='w')[range], reach=dict(x='.015', y='.011')[range], coord=coord, own=own, moved=(1 if range == 'x' else .6) if moves else 0, move=' '.join(f'{c} += (dx{n} * way.x + dy{n} * way.y).{dict([("", "xyzw"), (", 0", "xyz"), (", 0, 0", "xy")])[fill]};' for n, (c, fill) in enumerate(moves)))
+        range=range, gain=dict(x='z', y='w')[range], reach=dict(x='.015', y='.011')[range], coord=coord, own=own, moved=0 if range == 'x' or not moves else .6, move=' '.join(f'{c} += (dx{n} * way.x + dy{n} * way.y).{dict([("", "xyzw"), (", 0", "xyz"), (", 0, 0", "xy")])[fill]};' for n, (c, fill) in enumerate(moves)))
 
 
 # Without a view direction there is no relief: the far levels of the cliffs, mountains, surfaces without a highlight.
@@ -49,7 +49,7 @@ UV = 'RemasterRockUV(i.m_TexCoord0.xy * {}, i.m_Tangent.xyz, i.m_Binormal.xyz);'
 ON_PAVING = ('[branch] if (g_RemasterRelief.w > 0) { RemasterFrame f = RemasterStartGround(i.m_TSView.xyz, normalize(i.m_TSLight.xyz), i.m_TexCoord0.zw, g_RemasterRelief.z); '
              'float2 dx = ddx(i.m_TexCoord0.zw), dy = ddy(i.m_TexCoord0.zw); [branch] if (GetAlpha(i.m_TexCoord1.xy) > .02f) { '
              'float2 way = RemasterRelief(g_DetailNormalMap, i.m_TexCoord0.zw, 0, float3(1, 0, 0), float3(0, 1, 0), f, 1); i.m_TexCoord0.zw += dx * way.x + dy * way.y; '
-             'i.m_Weight.y = max(i.m_Weight.y, f.fade); } }\n    ')
+             'i.m_Weight.y = max(i.m_Weight.y, f.fade * .6f); } }\n    ')
 CRAFT = 'RemasterCraft(i.m_TexCoord.xy, i.m_View.xyz, i.m_Normal.xyz, 1);\n    '  # carts and ships only
 # Own drawn surfaces: the derivatives before the relief moves the coordinates.
 FLAT = 'float4 wide = float4(ddx(i.m_TexCoord.xy), ddy(i.m_TexCoord.xy));\n    '

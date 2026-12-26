@@ -22,6 +22,8 @@ with clear ownership, not an interface.
 | `materials` | material table and switch | `MaterialFeature` |
 | `remaster` | wanted worker passes | `RemasterFeature` |
 | `geometry`, `geometry_mesh` | denser rock meshes, their switch, the pool thread work that makes them | `GeometryFeature`, `GeometryDraw` |
+| `cover` | share of the scene still seen behind smoke, fog and falls | `CoverFeature::Draw`, `FinishCover` |
+| `ui` | side fill of ultrawide screens, goods over carriers in generated frames | `UiFeature`, `WorldMarks` |
 | `device` | state block functions | every replaced scene function, `SceneBeforeDraw`, `DrawHooks` |
 | `report` | nothing | `Live` |
 | `lifecycle` | nothing | `HookPresent`, `HookReset`, `Stop` |

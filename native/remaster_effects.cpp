@@ -46,7 +46,7 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
         const float zoom=std::sqrt((std::max)(focus/(120*unit),1.f));
         const float values[]{f.haze[0],f.haze[1],f.haze[2],s.haze_strength,focus*s.haze_start,s.haze_reach_metres*unit*zoom,ground,s.haze_height_metres*unit*zoom,
             s.shaft_strength,s.shaft_length,s.haze_sun_tint,focus*4,s.bounce_metres*unit,s.bounce_strength,s.fade_start_metres*.5f*unit,s.fade_end_metres*.5f*unit,
-            s.bloom_strength,s.bloom_threshold,s.local_contrast,s.dither,s.grade_contrast,s.grade_vibrance,s.grade_split,0};
+            s.bloom_strength,s.bloom_threshold,s.local_contrast,s.dither,s.grade_contrast,s.grade_vibrance,s.grade_split,f.sun_mask?1.f:0.f};
         std::memcpy(c.values,values,sizeof(values));c.bloom=ran("bloom");c.contrast=ran("local_contrast");c.grade=ran("grading");c.view=s.view;std::memcpy(data,&c,sizeof(c));
     };
     HRESULT hr=S_OK;const auto add=[&](PassDesc pass){if(SUCCEEDED(hr))hr=graph.Add(std::move(pass));};

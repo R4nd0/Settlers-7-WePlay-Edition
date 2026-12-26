@@ -121,6 +121,18 @@ half a second is enough. That this was the cause is inferred from the code and t
 Captures of the running game are not a byte proof for 16:9, because candles and
 HUD move between two captures. The fixture is.
 
+## Goods over carriers in generated frames
+
+The game places these small pictures every frame at the figure they belong to, but draws them with the interface. A generated
+frame moves the world and leaves the interface where it was, so goods trembled against the ground while the camera moved.
+`native/remaster_marks.h` finds them by their place in the first interface batch (after the world picture and the clock:
+25 units high, not rotated, with the number that follows) and `WorldMarks` draws them a second time into the picture without
+interface, so the generator moves them with the world. The scan ends at the first quad it does not know: the rest of the
+interface is never touched. Report: `mark_draws`, `mark_failures`.
+
+Observed 2026-12-26 at 1600x900 with a moving camera: before, the picture stood still in every second frame and then moved by two
+pixels; now it moves in each. Left as in the original: over a walking figure it steps with the simulation, about 3 pixels ten times a second.
+
 ## Minimap beyond 3276 pixels
 
 The engine stores rotation centres in tenths of a pixel with 16 bits. Recorded

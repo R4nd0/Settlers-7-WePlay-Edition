@@ -297,9 +297,10 @@ samples (bit 16), for the subtle look and weaker cards. Roads and yards have the
 (REMASTER-ROADS.md).
 
 **How.** The game ships normal maps, which hold slopes, not heights. The height along a
-line is the sum of the slopes on it. For each pixel one line runs along the view and gives
-the point really seen; a second one from there toward the sun gives the shadow. Heights
-count from their mean on the line, so a surface as a whole keeps its place. Lengths are
+line is the sum of the slopes on it. Each place is as high as it stands above eight places
+round it, always the same ones, and is shifted by that height; a line from there toward the
+sun gives the shadow. Until 2026-12-26 heights counted from their mean along the line of
+sight. That line turns with the camera, so near rock crept and swelled under a moving view. Lengths are
 world units: screen derivatives of the view vector turn them into texture steps, whatever
 way the texture lies on the model. Earth uses the height channel of our soil texture,
 paving the game's own normal map, which the game drops beyond 32 m and the relief keeps.
@@ -312,9 +313,11 @@ paving the game's own normal map, which the game drops beyond 32 m and the relie
 - The slopes are read as coarse as the steps are long. Read finer, neighbouring pixels meet
   different bumps between the same steps and near rock tears into a comb (campaign map 6 at
   the waterfall). Fixture mode `streaks` guards it: near, from the side, texture drawn out.
-- No height climbs faster than 0.7 of the ray's fall, so the ray meets the surface once and
-  the shift moves smoothly over the picture. Before, near rock had several meetings, and
-  neighbouring pixels jumped between them. The price: parts no longer hide others with a hard edge.
+- The shift follows one height per place, so it moves smoothly over the picture. The price: parts no longer hide
+  others with a hard edge.
+- Ground (2026-12-26): the paving layers also hold single light pebbles in soil. As high as paving stones they threw
+  hard black shadows, seen as dark patches that came and went with the distance. Their relief is now flatter, its
+  shadow has under half the strength, and it is gone before a stone is as small as a pixel.
 - Where the texture is drawn out over the surface it has no true heights: relief whole up to
   2 : 1, gone at 4 : 1.
 - Cut-out textures (fences, holes in roofs) get the shadow only; their outline stays.
@@ -330,7 +333,7 @@ sets two more constants (c221, c222).
 **Settings** (`Settings` in `native/remaster_material.h`): `relief` = height range in cm of
 rock, stone and ground, and the strength of the shadow; `steps` = samples along the view
 and toward the sun, slope gain of rock and stone. The loops read the step count from the
-constant: bit 16 sets 6 and 5 instead of 16 and 12, with the same programs.
+constant: bit 16 sets 5 instead of 12 steps toward the sun, with the same programs.
 
 **Measured.** Fixture, one full 1707x960 picture: rock 0.06 ms without, 0.29 with bit 16, 0.50
 full; roof 0.06, 0.16, 0.25. Since the cure against torn near rock:
@@ -415,6 +418,10 @@ The picture itself stays: no enlarged and no exchanged textures.
   brightness 0.97 to 1.02. RX 9070 XT, a whole 1707 x 960 picture (1440p with FSR quality) of one house: +0.16 to
   +0.20 ms, 15 m and 55 m across. The processor sets two samplers when houses and ground take turns, nothing per draw.
   Bit off: bit-identical picture.
+
+- **Calmer since 2026-12-26** (the owner found stone, wood and houses too rich in contrast and colour): the added contrast of the painted
+  forms is halved and bent (`.5 x / (1 + .8 |x|)`), strong colours of stone, plaster, wood and tiles step back by 10 to
+  26 %, and the normal maps of stone are sharpened less (.5 instead of .8). The figures in this section are from before.
 
 ### Light stone in the sun
 

@@ -246,6 +246,9 @@ Corrected on 2026-12-25, each seen in the game as a trial before it was merged:
 - Shade over white water: the light passes shaded falls with the ground behind them. `Ground()` in `native/remaster_ao.hlsl` fades them there
   ([frame contract](REMASTER-FRAME-CONTRACT.md), "White water").
 
+- Rock shadows seen through a fall: the light passes now know how much of the ground a fall hides (frame contract, 4.4 "Cover").
+  Seen at one fall of save 69 on 2026-12-26.
+
 Still open or not seen:
 
 - Moonlight was seen on campaign map 4 and on map 7 with the weather set by script; border water at night was not looked at.

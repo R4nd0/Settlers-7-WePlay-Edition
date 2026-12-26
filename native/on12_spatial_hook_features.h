@@ -8,6 +8,7 @@
 #include "on12_spatial_hook_farground.h"
 #include "on12_spatial_hook_cards.h"
 #include "on12_spatial_hook_cloth.h"
+#include "on12_spatial_hook_cover.h"
 #include "on12_spatial_hook_foliage.h"
 #include "on12_spatial_hook_geometry.h"
 #include "on12_spatial_hook_materials.h"
@@ -32,6 +33,8 @@ template<class Feature> struct FeatureHold{static constexpr bool possible=false,
 // idle: exchanges nothing at a scene draw; any other feature without a line here ends the hold.
 template<> struct FeatureHold<SunMaskFeature>{static constexpr bool possible=false,idle=true;static void Count()noexcept{}};
 template<> struct FeatureHold<RemasterFeature>:FeatureHold<SunMaskFeature>{};template<> struct FeatureHold<UiFeature>:FeatureHold<SunMaskFeature>{};template<> struct FeatureHold<DissolveFeature>:FeatureHold<SunMaskFeature>{};
+// Changes states, but only after the first cover of a frame, and then nothing is held (CoverDrawing below).
+template<> struct FeatureHold<CoverFeature>:FeatureHold<SunMaskFeature>{};
 // Its meshes go around the draw in GeometryDraw, outside of this exchange, and touch streams and indices only.
 template<> struct FeatureHold<GeometryFeature>:FeatureHold<SunMaskFeature>{};
 static_assert(std::is_same_v<GeometryFeature::Draw,On12Graphics::HookFeature::Draw>&&std::is_same_v<RemasterFeature::Draw,On12Graphics::HookFeature::Draw>,"idle: no exchange of its own around a draw");
@@ -110,12 +113,13 @@ template<template<class...> class List,class... Feature,size_t... Bit> struct Di
                 Restore();}
             held.emplace(Mask(),d);held_generation=shader_generation;held_target=target_generation;held_epoch=epoch;DissolveFeature::Set(part);}
         ~Draw(){
-            if(held&&draw_cache_enabled&&held->Holdable())return;
+            if(held&&draw_cache_enabled&&!CoverDrawing()&&held->Holdable())return;
             if(!draw_cache_enabled||!ForeignTarget()||(held&&held->Any()))DissolveFeature::End();
             held.reset();}
         Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;};
     static void Report(std::ostringstream& text){All::Report(text);text<<",\"feature_draws_held\":"<<reused;}
 };
 // The sun mask comes first: it reads what the game has bound, before another feature changes it.
-using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,CardsFeature,ShadowFeature,UiFeature,DissolveFeature>>;
+// The cover comes after water and effects, which tell it what they draw.
+using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,CoverFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,CardsFeature,ShadowFeature,UiFeature,DissolveFeature>>;
 }

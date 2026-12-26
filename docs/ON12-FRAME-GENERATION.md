@@ -70,6 +70,8 @@ and writes it into its private copy of the motion texture. The upscaler is not a
 - In the game: the sails of a mill are single and sharp instead of double. .41 to .5 ms GPU at 1696x954.
 - Turning machines have vectors of their own: [REMASTER-PARTICLES.md](REMASTER-PARTICLES.md).
 
+Goods drawn over carriers belong to the interface but move with the world: [REMASTER-UI.md](REMASTER-UI.md), "Goods over carriers".
+
 ## 5. Window, reset, exit
 
 - **New window size**: the session starts a worker for the size the host reports, .3 s after the last change. A size without a smaller scene of the

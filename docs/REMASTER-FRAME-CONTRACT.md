@@ -189,6 +189,11 @@ Not before M or L shows a need: section 6 names what geometric normals lack.
   Observed 2026-12-24 at 1080p: 1,680 frames, none rejected; main thread
   0.0015 ms per copy.
 
+- Cover (2026-12-26, `on12_spatial_hook_cover.h`): smoke, fog, fire and falls multiply the alpha of the scene target by
+  1 - alpha while they are drawn, so at the composite it holds the share of the scene that still shows. No draw is added;
+  other draws leave this alpha alone. The host hands it over in the green channel of the sun mask, the worker packs both into the alpha of
+  its colour texture: `lit + 2 * round(cover * 63)`. Report: `cover_frames`, `cover_draws`, `cover_kept`, `cover_hr`.
+
 ## 5. Protocol extension
 
 `native/remaster_frame_contract.h`. Existing packets keep size, version and
@@ -341,6 +346,9 @@ change between frames.
   `Ground()` in `remaster_ao.hlsl` now fades all three where the mask of blended things says so, and where a
   pixel in shade is brighter than the brightest side of the ambient light could make a white wall. Snow in shade
   stays below that limit and keeps its shade.
+- **What stands behind smoke, fog and falls** (2026-12-26). The mask above is the difference of two pictures and grows with
+  their contrast: behind thin mist the shadows of trees and houses came through in patches. The light passes now use the
+  cover (4.4): they may change only the share of the scene that still shows.
 - **Cloud shadows** (wave 6, off in the subtle level). Patches of 25 to 120 m (noise cell 50 m) with a rather clear edge follow the ground
   along the direction of the sun, on land, water and far mountains alike. Four layers of noise turned against
   each other move at different speeds, so nothing repeats and a cloud changes its form; the seed has no period.

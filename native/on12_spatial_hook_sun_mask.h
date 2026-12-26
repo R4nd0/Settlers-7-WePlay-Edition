@@ -8,6 +8,7 @@
 namespace {
 IDirect3DTexture9* sun_mask_texture=nullptr;IDirect3DSurface9* sun_mask_surface=nullptr;
 std::uint64_t sun_mask_frame=0,sun_mask_tried=0,sun_mask_frames=0,sun_mask_rejects=0;HRESULT sun_mask_hr=S_FALSE;volatile long long sun_mask_ticks=0;bool sun_mask_stopped=false;
+std::uint64_t sun_mask_complete=0;  // the frame whose copy also has the cover in green (on12_spatial_hook_cover.h)
 // A view without any pass asks for the copy alone: for its cost and for the proof that it changes nothing.
 bool SunMaskWanted()noexcept{return (!remaster_enabled&&remaster_view)||((remaster_enabled>>On12Graphics::Remaster::SwitchIndex("sun_and_shade"))&1)!=0;}
 void ReleaseSunMask()noexcept{if(sun_mask_surface)sun_mask_surface->Release();if(sun_mask_texture)sun_mask_texture->Release();sun_mask_surface=nullptr;sun_mask_texture=nullptr;sun_mask_frame=0;}
@@ -28,7 +29,7 @@ void TakeSunMask()noexcept {
 struct SunMaskFeature:On12Graphics::HookFeature {
     static void Release(IDirect3DDevice9*)noexcept{ReleaseSunMask();}
     static void Stop(IDirect3DDevice9*)noexcept{sun_mask_stopped=true;ReleaseSunMask();}
-    static void Scene(On12Graphics::ReconstructionSceneSettings& handover)noexcept{if(sun_mask_surface&&sun_mask_frame==presents+1)handover.sun_mask=sun_mask_surface;}
+    static void Scene(On12Graphics::ReconstructionSceneSettings& handover)noexcept{if(sun_mask_surface&&sun_mask_frame==presents+1&&sun_mask_complete==presents+1)handover.sun_mask=sun_mask_surface;}
     static void Report(std::ostringstream& text){text << ",\"sun_mask_frames\":" << sun_mask_frames << ",\"sun_mask_rejects\":" << sun_mask_rejects << ",\"sun_mask_hr\":" << static_cast<long>(sun_mask_hr) << ",\"sun_mask_ticks\":" << sun_mask_ticks;}
     struct Draw{explicit Draw(IDirect3DDevice9*)noexcept{if(SunMaskWanted()&&scene_light_frame==presents+1&&sun_mask_tried!=presents+1&&!sun_mask_stopped){Guard guard;Scope scope;TakeSunMask();}}};
 };

@@ -1,7 +1,7 @@
 // The side fill for ultrawide screens on a given D3D9On12 runtime (docs/REMASTER-UI.md).
 //   ui_fixture.exe layout
 //   ui_fixture.exe draw <runtime folder or -> <folder with the textures, also for pictures>
-#include "remaster_ui.h"
+#include "remaster_marks.h"
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -35,7 +35,31 @@ Corner Game(int n, UINT w, UINT h, std::int16_t slot = 0, float drag = 0) {
 // Is a side open there, by the shapes alone?
 bool Open(int n, UINT w, UINT h) { const Spot& s = Spots[n]; return Wide(w, h) && (s.centre * w - s.wide * h / 2 > 2 || s.centre * w + s.wide * h / 2 < w - 2.f); }
 
+// Goods over carriers: what of a batch moves with the world. Places as seen in the game at 1600x900.
+void World() {
+    std::vector<Vertex> batch;
+    std::vector<Range> found;
+    const auto add = [&](float x, float y, float w, float h, std::int16_t program = 0) { auto c = Rect(x, y, x + w, y + h, 0); for (auto& v : c) { v.program = program; batch.push_back(v); } };
+    const auto scan = [&](Marks& marks, UINT w, UINT h) { marks.Scan(batch.data(), static_cast<UINT>(batch.size() / Corners), w, h, found); };
+    Marks marks;
+    Check(marks.Open(1), "a new frame begins with the world");
+    add(-1, -1, 1600, 900); add(61, 823, 75, 76); add(56, 879, 7, 9, 1);
+    add(819, 130, 19, 19); add(842, 134, 6, 8, 1); add(582, 428, 18, 19); add(1388, 25, 23, 23); add(300, 300, 19, 19);
+    scan(marks, 1600, 900);
+    Check(found.size() == 1 && found[0].first == 6 && found[0].count == 6, "goods and their number, not the panel in the corner");
+    Check(!marks.Open(1), "nothing after the first unknown quad");
+    batch.clear(); add(-1, -1, 1600, 900); add(700, 400, 6, 8, 1); add(819, 130, 19, 19);
+    Marks text; text.Open(1); scan(text, 1600, 900);
+    Check(found.empty(), "a text without goods ends the scan");
+    batch.clear(); add(-1, -1, 3840, 2160); add(819, 130, 45, 45); add(100, 100, 45, 45);
+    Marks large; large.Open(1); scan(large, 3840, 2160);
+    Check(found.size() == 1 && found[0].count == 4 && large.Open(1), "larger with the screen, and open for the next batch");
+    batch.clear(); add(500, 500, 45, 45); scan(large, 3840, 2160);
+    Check(found.size() == 1 && !found[0].first, "goods of a second batch");
+}
+
 void Layout() {
+    World();
     Quad q;
     std::array<Vertex, Sides> out;
     struct Size { UINT w, h; unsigned open; };  // one bit for each place, lowest first

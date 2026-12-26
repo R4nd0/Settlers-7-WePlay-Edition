@@ -101,40 +101,45 @@ HRESULT ParticleTargets(){
     if(FAILED(hr)){particle_before_surface.Reset();particle_after_surface.Reset();particle_before_texture.Reset();particle_after_texture.Reset();particle_diff_shader.Reset();}
     return hr;
 }
+// One full-screen quad on the raw device. Saves exactly the state it changes (a D3DSBT_ALL state
+// block copies the whole device state every frame). maximum: MAX blend, else it overwrites `channels`.
+HRESULT ScreenPass(IDirect3DSurface9* target,IDirect3DPixelShader9* shader,IDirect3DBaseTexture9* first,IDirect3DBaseTexture9* second,const float (&parameters)[4],DWORD channels,bool maximum){
+    auto* raw=context->NativeDevice();
+    ComPtr<IDirect3DVertexShader9> saved_vs;ComPtr<IDirect3DPixelShader9> saved_ps;ComPtr<IDirect3DVertexDeclaration9> saved_declaration;DWORD saved_fvf=0;
+    std::array<ComPtr<IDirect3DBaseTexture9>,2> saved_textures;std::array<std::array<DWORD,7>,2> saved_samplers{};float saved_constant[4]{};
+    static constexpr D3DSAMPLERSTATETYPE sampler_states[7]{D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER,D3DSAMP_MIPFILTER,D3DSAMP_ADDRESSU,D3DSAMP_ADDRESSV,D3DSAMP_SRGBTEXTURE,D3DSAMP_ADDRESSW};
+    ComPtr<IDirect3DVertexBuffer9> saved_stream;UINT saved_offset=0,saved_stride=0,saved_frequency=1;raw->GetStreamSource(0,&saved_stream,&saved_offset,&saved_stride);raw->GetStreamSourceFreq(0,&saved_frequency);
+    raw->GetVertexShader(&saved_vs);raw->GetPixelShader(&saved_ps);raw->GetVertexDeclaration(&saved_declaration);raw->GetFVF(&saved_fvf);raw->GetPixelShaderConstantF(0,saved_constant,1);
+    for(DWORD n=0;n<2;++n){raw->GetTexture(n,&saved_textures[n]);for(size_t k=0;k<7;++k)raw->GetSamplerState(n,sampler_states[k],&saved_samplers[n][k]);}
+    std::array<ComPtr<IDirect3DSurface9>,4> targets;for(DWORD n=0;n<4;++n)raw->GetRenderTarget(n,&targets[n]);ComPtr<IDirect3DSurface9> depth;raw->GetDepthStencilSurface(&depth);D3DVIEWPORT9 viewport{};raw->GetViewport(&viewport);RECT scissor{};raw->GetScissorRect(&scissor);
+    raw->SetRenderTarget(0,target);for(DWORD n=1;n<4;++n)raw->SetRenderTarget(n,nullptr);raw->SetDepthStencilSurface(nullptr);
+    D3DVIEWPORT9 full{0,0,render_width,render_height,0,1};raw->SetViewport(&full);
+    raw->SetVertexShader(nullptr);raw->SetPixelShader(shader);raw->SetFVF(D3DFVF_XYZRHW|D3DFVF_TEX1);if(saved_frequency!=1)raw->SetStreamSourceFreq(0,1);
+    raw->SetTexture(0,first);raw->SetTexture(1,second);
+    for(DWORD n=0;n<2;++n){raw->SetSamplerState(n,D3DSAMP_MINFILTER,D3DTEXF_POINT);raw->SetSamplerState(n,D3DSAMP_MAGFILTER,D3DTEXF_POINT);raw->SetSamplerState(n,D3DSAMP_MIPFILTER,D3DTEXF_NONE);
+        raw->SetSamplerState(n,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);raw->SetSamplerState(n,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);raw->SetSamplerState(n,D3DSAMP_SRGBTEXTURE,FALSE);}
+    raw->SetPixelShaderConstantF(0,parameters,1);
+    const std::pair<D3DRENDERSTATETYPE,DWORD> states[]{{D3DRS_ZENABLE,FALSE},{D3DRS_ZWRITEENABLE,FALSE},{D3DRS_ALPHATESTENABLE,FALSE},{D3DRS_CULLMODE,D3DCULL_NONE},{D3DRS_STENCILENABLE,FALSE},
+        {D3DRS_SCISSORTESTENABLE,FALSE},{D3DRS_COLORWRITEENABLE,channels},{D3DRS_ALPHABLENDENABLE,maximum},{D3DRS_BLENDOP,maximum?D3DBLENDOP_MAX:D3DBLENDOP_ADD},{D3DRS_SRCBLEND,D3DBLEND_ONE},{D3DRS_DESTBLEND,maximum?D3DBLEND_ONE:D3DBLEND_ZERO},
+        {D3DRS_SEPARATEALPHABLENDENABLE,FALSE},{D3DRS_SRGBWRITEENABLE,FALSE},{D3DRS_FOGENABLE,FALSE},{D3DRS_CLIPPLANEENABLE,0}};
+    std::array<DWORD,std::size(states)> saved_states{};for(size_t n=0;n<std::size(states);++n)raw->GetRenderState(states[n].first,&saved_states[n]);
+    for(const auto& state:states)raw->SetRenderState(state.first,state.second);
+    struct Vertex{float x,y,z,w,u,v;};const float w=static_cast<float>(render_width),h=static_cast<float>(render_height);
+    const Vertex quad[4]{{-.5f,-.5f,0,1,0,0},{w-.5f,-.5f,0,1,1,0},{-.5f,h-.5f,0,1,0,1},{w-.5f,h-.5f,0,1,1,1}};
+    const auto hr=raw->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,quad,sizeof(Vertex));
+    for(size_t n=0;n<std::size(states);++n)raw->SetRenderState(states[n].first,saved_states[n]);
+    for(DWORD n=0;n<2;++n){raw->SetTexture(n,saved_textures[n].Get());for(size_t k=0;k<7;++k)raw->SetSamplerState(n,sampler_states[k],saved_samplers[n][k]);}
+    raw->SetPixelShaderConstantF(0,saved_constant,1);raw->SetVertexShader(saved_vs.Get());raw->SetPixelShader(saved_ps.Get());
+    if(saved_declaration)raw->SetVertexDeclaration(saved_declaration.Get());else raw->SetFVF(saved_fvf);
+    raw->SetStreamSource(0,saved_stream.Get(),saved_offset,saved_stride);if(saved_frequency!=1)raw->SetStreamSourceFreq(0,saved_frequency);   // DrawPrimitiveUP resets stream 0
+    for(DWORD n=0;n<4;++n)raw->SetRenderTarget(n,targets[n].Get());raw->SetDepthStencilSurface(depth.Get());raw->SetViewport(&viewport);raw->SetScissorRect(&scissor);   // a new target resets both
+    return hr;
+}
 void ParticleDiff()noexcept{
     if(particle_snapshot_frame!=presents+1||!reactive_colour||!reactive_surface)return;On12Graphics::On12Ticks particle_timer(particle_diff_ticks);
-    try{auto* raw=context->NativeDevice();
-        particle_diff_hr=raw->StretchRect(reactive_colour,nullptr,particle_after_surface.Get(),nullptr,D3DTEXF_NONE);if(FAILED(particle_diff_hr))return;
-        // Save exactly the state this pass changes (a D3DSBT_ALL state block
-        // copies the whole device state every frame).
-        ComPtr<IDirect3DVertexShader9> saved_vs;ComPtr<IDirect3DPixelShader9> saved_ps;ComPtr<IDirect3DVertexDeclaration9> saved_declaration;DWORD saved_fvf=0;
-        std::array<ComPtr<IDirect3DBaseTexture9>,2> saved_textures;std::array<std::array<DWORD,7>,2> saved_samplers{};float saved_constant[4]{};
-        static constexpr D3DSAMPLERSTATETYPE sampler_states[7]{D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER,D3DSAMP_MIPFILTER,D3DSAMP_ADDRESSU,D3DSAMP_ADDRESSV,D3DSAMP_SRGBTEXTURE,D3DSAMP_ADDRESSW};
-        ComPtr<IDirect3DVertexBuffer9> saved_stream;UINT saved_offset=0,saved_stride=0;raw->GetStreamSource(0,&saved_stream,&saved_offset,&saved_stride);
-        raw->GetVertexShader(&saved_vs);raw->GetPixelShader(&saved_ps);raw->GetVertexDeclaration(&saved_declaration);raw->GetFVF(&saved_fvf);raw->GetPixelShaderConstantF(0,saved_constant,1);
-        for(DWORD n=0;n<2;++n){raw->GetTexture(n,&saved_textures[n]);for(size_t k=0;k<7;++k)raw->GetSamplerState(n,sampler_states[k],&saved_samplers[n][k]);}
-        std::array<ComPtr<IDirect3DSurface9>,4> targets;for(DWORD n=0;n<4;++n)raw->GetRenderTarget(n,&targets[n]);ComPtr<IDirect3DSurface9> depth;raw->GetDepthStencilSurface(&depth);D3DVIEWPORT9 viewport{};raw->GetViewport(&viewport);
-        raw->SetRenderTarget(0,reactive_surface);for(DWORD n=1;n<4;++n)raw->SetRenderTarget(n,nullptr);raw->SetDepthStencilSurface(nullptr);
-        D3DVIEWPORT9 full{0,0,render_width,render_height,0,1};raw->SetViewport(&full);
-        raw->SetVertexShader(nullptr);raw->SetPixelShader(particle_diff_shader.Get());raw->SetFVF(D3DFVF_XYZRHW|D3DFVF_TEX1);
-        raw->SetTexture(0,particle_before_texture.Get());raw->SetTexture(1,particle_after_texture.Get());
-        for(DWORD n=0;n<2;++n){raw->SetSamplerState(n,D3DSAMP_MINFILTER,D3DTEXF_POINT);raw->SetSamplerState(n,D3DSAMP_MAGFILTER,D3DTEXF_POINT);raw->SetSamplerState(n,D3DSAMP_MIPFILTER,D3DTEXF_NONE);
-            raw->SetSamplerState(n,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);raw->SetSamplerState(n,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);raw->SetSamplerState(n,D3DSAMP_SRGBTEXTURE,FALSE);}
-        const float scale=On12NativeMotion::GradeParticleScale(reactive_grade);const float parameters[4]{4.0f,scale,0,0};raw->SetPixelShaderConstantF(0,parameters,1);
-        const std::pair<D3DRENDERSTATETYPE,DWORD> states[]{{D3DRS_ZENABLE,FALSE},{D3DRS_ZWRITEENABLE,FALSE},{D3DRS_ALPHATESTENABLE,FALSE},{D3DRS_CULLMODE,D3DCULL_NONE},{D3DRS_STENCILENABLE,FALSE},
-            {D3DRS_SCISSORTESTENABLE,FALSE},{D3DRS_COLORWRITEENABLE,0xf},{D3DRS_ALPHABLENDENABLE,TRUE},{D3DRS_BLENDOP,D3DBLENDOP_MAX},{D3DRS_SRCBLEND,D3DBLEND_ONE},{D3DRS_DESTBLEND,D3DBLEND_ONE},
-            {D3DRS_SEPARATEALPHABLENDENABLE,FALSE},{D3DRS_SRGBWRITEENABLE,FALSE},{D3DRS_FOGENABLE,FALSE},{D3DRS_CLIPPLANEENABLE,0}};
-        std::array<DWORD,std::size(states)> saved_states{};for(size_t n=0;n<std::size(states);++n)raw->GetRenderState(states[n].first,&saved_states[n]);
-        for(const auto& state:states)raw->SetRenderState(state.first,state.second);
-        struct Vertex{float x,y,z,w,u,v;};const float w=static_cast<float>(render_width),h=static_cast<float>(render_height);
-        const Vertex quad[4]{{-.5f,-.5f,0,1,0,0},{w-.5f,-.5f,0,1,1,0},{-.5f,h-.5f,0,1,0,1},{w-.5f,h-.5f,0,1,1,1}};
-        particle_diff_hr=raw->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,quad,sizeof(Vertex));
-        for(size_t n=0;n<std::size(states);++n)raw->SetRenderState(states[n].first,saved_states[n]);
-        for(DWORD n=0;n<2;++n){raw->SetTexture(n,saved_textures[n].Get());for(size_t k=0;k<7;++k)raw->SetSamplerState(n,sampler_states[k],saved_samplers[n][k]);}
-        raw->SetPixelShaderConstantF(0,saved_constant,1);raw->SetVertexShader(saved_vs.Get());raw->SetPixelShader(saved_ps.Get());
-        if(saved_declaration)raw->SetVertexDeclaration(saved_declaration.Get());else raw->SetFVF(saved_fvf);
-        raw->SetStreamSource(0,saved_stream.Get(),saved_offset,saved_stride);   // DrawPrimitiveUP resets stream 0
-        for(DWORD n=0;n<4;++n)raw->SetRenderTarget(n,targets[n].Get());raw->SetDepthStencilSurface(depth.Get());raw->SetViewport(&viewport);
+    try{particle_diff_hr=context->NativeDevice()->StretchRect(reactive_colour,nullptr,particle_after_surface.Get(),nullptr,D3DTEXF_NONE);if(FAILED(particle_diff_hr))return;
+        const float parameters[4]{4.0f,On12NativeMotion::GradeParticleScale(reactive_grade),0,0};
+        particle_diff_hr=ScreenPass(reactive_surface,particle_diff_shader.Get(),particle_before_texture.Get(),particle_after_texture.Get(),parameters,0xf,true);
         if(SUCCEEDED(particle_diff_hr))++particle_diff_frames;
     }catch(...){particle_diff_hr=E_OUTOFMEMORY;}
 }

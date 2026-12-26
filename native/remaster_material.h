@@ -78,7 +78,7 @@ template<class Shader> bool Identity(Shader* shader, Key& out) {
 
 struct Settings {
     // Rock: slope, albedo, cavity, second scale. Stone: normal sharpening, highlight, sky reflection, highlight filter.
-    float rock[4] = {1.1f, .25f, .8f, 1}, stone[4] = {.8f, 1, .5f, 2};
+    float rock[4] = {1.1f, .25f, .8f, 1}, stone[4] = {.5f, 1, .5f, 2};
     // Slope, tone, height blend, colour border in metres; ground: gain of the game's detail, second size, soft, warm tips.
     float meadow[4] = {.5f, .32f, .6f, .3f}, earth[4] = {.55f, .28f, .6f, .3f}, ground[4] = {.8f, .7f, .15f, 0};
     // Relief (needs the switch bit Relief): height range in cm of rock, stone, ground; strength of its sun shadow.

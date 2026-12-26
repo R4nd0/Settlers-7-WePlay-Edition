@@ -130,6 +130,7 @@ class Effects {
 
 public:
     Counters counters;
+    bool covers = false;  // the draw since the last Begin is smoke, fog or fire: its alpha hides what lies behind
     float sun[3] = {-.4f, .45f, .8f};
 
     bool Open(const std::wstring& programs, const Settings& wanted) {
@@ -161,9 +162,10 @@ public:
         DWORD filter = 0;
         pointed = entry.particle && settings.full && SUCCEEDED(device->GetSamplerState(1, D3DSAMP_MAGFILTER, &filter)) && filter == D3DTEXF_POINT && SUCCEEDED(device->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
         ++counters.draws; counters.particles += entry.particle; counters.pointed += pointed;
-        return true;
+        return covers = entry.particle, true;
     }
     void End(IDirect3DDevice9* device) {
+        covers = false;
         if (pointed && FAILED(device->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_POINT))) broken = true;
         pointed = false;
         if (FAILED(device->SetPixelShader(saved.Get()))) broken = true;  // never replace again

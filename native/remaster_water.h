@@ -372,6 +372,7 @@ public:
         return known != seen.end() && !known->second.replacement && !known->second.rain;
     }
 
+    bool covers = false;  // the draw since the last Begin is falling water: its alpha hides what lies behind
     // vertex, pixel: the game's shaders. device: the one that really draws. distance: the scene's of this frame, for the ocean of medium quality.
     bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel, IDirect3DTexture9* distance = nullptr) {
         if (!settings.enabled || !Ready() || !vertex || !pixel) return false;
@@ -388,10 +389,11 @@ public:
         if (!Prepare(device, entry) || FAILED(device->GetPixelShader(&saved))) return false;
         if (entry.flat && !Lend(device, distance)) { saved.Reset(); return false; }
         if (FAILED(device->SetPixelShader(entry.replacement.Get()))) { Return(device); saved.Reset(); return false; }
-        ++counters.draws;
+        ++counters.draws; covers = entry.falls;
         return true;
     }
     void End(IDirect3DDevice9* device) {
+        covers = false;
         if (FAILED(device->SetPixelShader(saved.Get()))) broken = true;  // never replace again
         Return(device);
         saved.Reset();

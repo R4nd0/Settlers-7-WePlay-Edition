@@ -1,6 +1,8 @@
 #pragma once
 // Puts the game's own shadow result into the alpha of the worker's colour copy
-// (tap 4.4 of docs/REMASTER-FRAME-CONTRACT.md): 1 = sunlit, 0 = in shadow. Host
+// (tap 4.4 of docs/REMASTER-FRAME-CONTRACT.md): 1 = sunlit, 0 = in shadow, plus twice
+// the cover of smoke, fog and falling water in 63 steps (LitOf, CoverOf in
+// remaster_common.hlsli). Mask: red = shadow, green = cover. Host
 // side, recorded behind the prepare pass into the same command list. The game's
 // textures and Direct3D 9 state are not written. Nothing exists before first use.
 #include <d3d12.h>
@@ -27,8 +29,8 @@ private:
     HRESULT Create(ID3D12Device* device){
         static const char source[]="Texture2D<float4> Mask:register(t0);"
             "float4 VS(uint id:SV_VertexID):SV_Position{float2 uv=float2((id<<1)&2,id&2);return float4(uv*float2(2,-2)+float2(-1,1),0,1);}"
-            "float4 PS(float4 p:SV_Position):SV_Target{return float4(0,0,0,1-Mask.Load(int3(p.xy,0)).SUN_CHANNEL);}";
-        const D3D_SHADER_MACRO channel[]{{"SUN_CHANNEL","r"},{nullptr,nullptr}};Microsoft::WRL::ComPtr<ID3DBlob> vs,ps,blob,message;
+            "float4 PS(float4 p:SV_Position):SV_Target{float2 m=Mask.Load(int3(p.xy,0)).SUN_CHANNEL;return float4(0,0,0,saturate(1-m.x)+2*round(saturate(m.y)*63));}";
+        const D3D_SHADER_MACRO channel[]{{"SUN_CHANNEL","rg"},{nullptr,nullptr}};Microsoft::WRL::ComPtr<ID3DBlob> vs,ps,blob,message;
         HRESULT hr=D3DCompile(source,sizeof(source)-1,"on12-sun-mask",channel,nullptr,"VS","vs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&vs,&message);if(FAILED(hr))return hr;
         hr=D3DCompile(source,sizeof(source)-1,"on12-sun-mask",channel,nullptr,"PS","ps_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&ps,&message);if(FAILED(hr))return hr;
         D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;range.NumDescriptors=1;D3D12_ROOT_PARAMETER table{};table.ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;table.DescriptorTable={1,&range};table.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;

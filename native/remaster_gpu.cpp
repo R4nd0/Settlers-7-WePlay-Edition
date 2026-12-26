@@ -149,7 +149,12 @@ void Check(ID3D12Device* device,const std::string& adapter){
         for(size_t i=0;i<fall.reactive.size();++i)if(i%fall.width>=2*fall.width/3){fall.reactive[i]=.502f;for(unsigned c=0;c<3;++c)fall.colour[i*4+c]=.45f;}Inputs r(device,gpu,fall);
         graph.EnableAll(false);for(const char* name:{"indirect_light","sun_contact","sun_and_shade"})graph.Enable(name,true);image=Render(device,gpu,graph,r.frame);float ground=0,water=0;
         for(UINT y=RowOf(fall,1795);y<fall.height;++y)for(UINT x=4;x<fall.width;++x)for(unsigned c=0;c<3;++c){const size_t i=static_cast<size_t>(y)*fall.width+x;const float d=std::fabs(Channel(image,r.frame,x,y,c)-fall.colour[i*4+c]);if(x<fall.width/3-4)ground=(std::max)(ground,d);else if(x>fall.width/3+4&&std::abs(static_cast<int>(x)-static_cast<int>(2*fall.width/3))>4)water=(std::max)(water,d);}
-        Need(ground>.05f&&water<.004f,"light of the ground on white water");}
+        Need(ground>.05f&&water<.004f,"light of the ground on white water");
+        // Smoke and fog say themselves how much they hide, whatever the mask says: none, half and all, over the same shade.
+        fall.reactive.assign(fall.distance.size(),0);const unsigned cover[3]{0,32,63};for(size_t i=0;i<fall.colour.size();++i)fall.colour[i]=i%4==3?2.f*cover[(i/4)%fall.width*3/fall.width]:.45f;
+        Inputs smoke(device,gpu,fall);image=Render(device,gpu,graph,smoke.frame);double change[3]{};
+        for(UINT y=RowOf(fall,1795);y<fall.height;++y)for(UINT x=4;x<fall.width-4;++x){const UINT part=x*3/fall.width;if((x+4)*3/fall.width==part&&(x-4)*3/fall.width==part)for(unsigned c=0;c<3;++c)change[part]+=std::fabs(Channel(image,smoke.frame,x,y,c)-.45f);}
+        std::printf("behind smoke: %.1f open, %.1f half, %.1f full\n",change[0],change[1],change[2]);Need(change[0]>0&&change[1]>.1*change[0]&&change[1]<.45*change[0]&&change[2]<.02*change[0],"light on what smoke hides");}
     // The form of leaves stays calm while the samples meet others of them, and nothing of another place is kept.
     {const auto leaves=[&](unsigned seed){Scene s=scene;for(size_t i=0;i<s.distance.size();++i)if(s.distance[i]<1e5f){unsigned h=(static_cast<unsigned>(i)+seed*7919u)*2654435761u;h^=h>>15;h*=2246822519u;h^=h>>13;s.distance[i]-=600*static_cast<float>(h&255)/255;}return s;};
         std::vector<std::unique_ptr<Inputs>> frames;for(unsigned n=0;n<6;++n)frames.push_back(std::make_unique<Inputs>(device,gpu,leaves(n)));graph.EnableAll(false);graph.Enable("sun_and_shade",true);settings=R::EffectSettings{};settings.view=9;
