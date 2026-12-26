@@ -14,7 +14,7 @@ Alles Weitere ist wie in rc4.21-dev.1, auch die bekannten Grenzen: [Hinweise zu 
 
 **WePlay Online:** Am Mehrspieler hat sich nichts geändert, rc4.21-dev.1 bis rc4.21-dev.3 passen zusammen. Für **Im LAN spielen** brauchen alle PCs dieselbe Version.
 
-**Update:** Schließe Siedler 7 vor dem Update. Falls der Launcher es anbietet, klicke einmal auf „Aktualisieren / reparieren“. Vor dem ersten Start mit dem Remaster erneuert WePlay einen Teil der Grafikdaten. Spielstände bleiben erhalten.
+**Update:** Schließe Siedler 7 vor dem Update. Falls der Launcher es anbietet, klicke einmal auf „Aktualisieren / reparieren“. Vor dem ersten Start mit dem Remaster erstellt WePlay die Grafikdaten einmal neu, wie bei der ersten Einrichtung. Spielstände bleiben erhalten.
 
 ## English
 
@@ -32,7 +32,7 @@ Everything else is as in rc4.21-dev.1, including the known limits: [notes for rc
 
 **WePlay Online:** Multiplayer has not changed, rc4.21-dev.1 to rc4.21-dev.3 work together. **Play on LAN** needs the same version on all PCs.
 
-**Update:** Close Settlers 7 before updating. If the launcher offers it, click "Update / repair" once. Before the first start with the remaster, WePlay renews part of the graphics data. Saves are kept.
+**Update:** Close Settlers 7 before updating. If the launcher offers it, click "Update / repair" once. Before the first start with the remaster, WePlay makes the graphics data anew once, as in the first setup. Saves are kept.
 
 Bei Problemen hilft das Supportpaket aus dem Launcher (enthält `S7-Diagnose.json`). / If something goes wrong, send us the launcher's support package (it contains `S7-Diagnose.json`).
 
