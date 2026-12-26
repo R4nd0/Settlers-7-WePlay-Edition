@@ -5,7 +5,9 @@
 > Das Remaster gehört zum Kanal **Development**. Siehst du die Einstellung „Remaster“ im Launcher nicht,
 > hat deine Version sie noch nicht. Getestet ist es bisher nur auf **einem PC mit einer AMD Radeon RX 9070 XT**.
 
-<!-- PIC town -->
+![Stadtplatz: links Original, rechts Remaster](screenshots/remaster/town.jpg)
+
+*Stadtplatz. Dächer, Mauern und der Platz haben mehr Struktur.*
 
 ## Was ist das Remaster?
 
@@ -24,28 +26,44 @@ Du kannst das Remaster jederzeit wieder ausschalten. Deine Spielstände enthalte
 
 ## Was ist neu?
 
+**Zu den Bildern:** Links ist das Original mit DXVK und hohen Einstellungen, rechts das Remaster auf „Voll“ in nativer Auflösung ohne Frame Generation. Kamera und Spielmoment sind gleich.
+Rechts ist außerdem **„Hohe Details beim Herauszoomen“ auf +400 %** gestellt, links nicht. Das siehst du vor allem in der Ferne. Die Wolken ziehen weiter und stehen deshalb anders.
+Alle Bilder stammen aus der Ubisoft History Edition und sind nur zugeschnitten und verkleinert.
+
 **Licht und Himmel.** Sonnige Flächen geben ihre Farbe an den Schatten daneben ab. Am Fuß von Häusern, Kisten und Zäunen liegt ein
 weicher Schatten. In „Voll“ ziehen Wolkenschatten über das Land.
 
-<!-- PIC castle -->
+![Burg am Wasser: links Original, rechts Remaster](screenshots/remaster/castle.jpg)
+
+*Burg am Wasser. Himmel, Bäume, Fels und Wasser im neuen Licht.*
 
 **Wasser.** Flüsse, Seen und Meer haben Wellen, Spiegelung und Schaum am Ufer. Wasserfälle bestehen aus feinen Strähnen. Nachts liegt Mondlicht auf dem Wasser.
 
-<!-- PIC river -->
-<!-- PIC waterfall -->
+![Fluss an einer Burg: links Original, rechts Remaster](screenshots/remaster/river.jpg)
+
+*Fluss an einer Burg. Helleres, klareres Wasser und feiner gezeichneter Fels.*
+![Wasserfall: links Original, rechts Remaster](screenshots/remaster/waterfall.jpg)
+
+*Wasserfall. Das Wasser fällt in feinen Strähnen, der Fels hat Risse und Schichten.*
 <!-- PIC night-water -->
 
 **Boden und Fels.** Gras, Erde und Sand haben eine feine Struktur, nah, fern und am Kartenrand. Klippen haben feinere Formen, Risse und Schichten.
 
-<!-- PIC rock -->
+![Felsen am Wasser: links Original, rechts Remaster](screenshots/remaster/rock.jpg)
+
+*Felsen am Wasser. Feinere Formen und Risse im Stein.*
 
 **Bäume und Pflanzen.** Licht scheint durch die Blätter, und Baumkronen haben mehr Form. Auch Gras, Büsche, Schilf und Felder sind überarbeitet.
 
-<!-- PIC forest -->
+![Herbstwald: links Original, rechts Remaster](screenshots/remaster/forest.jpg)
+
+*Herbstwald. Licht in den Blättern und mehr Form in den Kronen.*
 
 **Wege.** Erdwege haben Körnung, kleine Steine und Wagenspuren. Gepflasterte Straßen wirken plastisch.
 
-<!-- PIC road -->
+![Wege um ein Dorf: links Original, rechts Remaster](screenshots/remaster/road.jpg)
+
+*Wege um ein Dorf. Die Wege haben Körnung und kleine Steine.*
 
 **Gebäude und Burg.** Stein, Putz, Holz, Ziegel und Stroh haben je eine eigene feine Oberfläche. Auch Fenster, Stoffe, Baustellen und Ruinen gehören dazu.
 
@@ -59,7 +77,9 @@ weicher Schatten. In „Voll“ ziehen Wolkenschatten über das Land.
 Mit „Voll“ und „Dezent“ gehen Bäume, Felsen, Häuser und kleine Dinge in weniger als einer halben Sekunde weich ineinander über. Der Boden behält auch in der Ferne seine feine Form,
 und mit „Voll“ verlieren Wälder ihre Schatten nicht mehr auf einen Schlag. Das kostet etwas Leistung, am meisten in großen Städten. „Aus“ wechselt wie im Original.
 
-<!-- PIC far-view -->
+![Blick über die Karte: links Original, rechts Remaster](screenshots/remaster/far-view.jpg)
+
+*Blick über die Karte. In der Ferne stehen mehr Bäume und mehr feine Modelle. Das kommt vor allem von der Detailstufe +400 %.*
 
 **Ultrawide.** Ladebilder und Technologietafel füllen auf breiten Bildschirmen auch die Seiten, ohne das Bild zu strecken.
 
@@ -245,7 +265,9 @@ Technisch übersetzt eine WePlay-Version von Microsofts D3D9On12 das Spiel nach 
 > The remaster belongs to the **Development** channel. If the launcher shows no "Remaster" setting,
 > your version does not have it yet. So far it was tested only on **one PC with an AMD Radeon RX 9070 XT**.
 
-<!-- PIC town -->
+![Town square: original on the left, remaster on the right](screenshots/remaster/town.jpg)
+
+*Town square. Roofs, walls and the square have more structure.*
 
 ### What is the remaster?
 
@@ -264,28 +286,44 @@ You can switch the remaster off at any time. Your saves contain nothing of it an
 
 ### What is new?
 
+**About the pictures:** on the left is the original with DXVK and high settings, on the right the remaster at "Full" in native resolution without frame generation. Camera and moment are the same.
+On the right, **"Keep high detail longer when zooming out" is also set to +400 %**, on the left it is not. You see this mainly in the distance. The clouds keep moving, so they stand differently.
+All pictures are from the Ubisoft History Edition and are only cropped and scaled down.
+
 **Light and sky.** Sunny surfaces give their colour to the shade beside them. Houses, crates and fences have a soft shadow at their foot.
 With "Full", cloud shadows drift over the land.
 
-<!-- PIC castle -->
+![Castle by the water: original on the left, remaster on the right](screenshots/remaster/castle.jpg)
+
+*Castle by the water. Sky, trees, rock and water in the new light.*
 
 **Water.** Rivers, lakes and the sea have waves, reflections and foam at the shore. Waterfalls are made of fine strands. At night, moonlight lies on the water.
 
-<!-- PIC river -->
-<!-- PIC waterfall -->
+![River beside a castle: original on the left, remaster on the right](screenshots/remaster/river.jpg)
+
+*River beside a castle. Brighter, clearer water and rock drawn in finer detail.*
+![Waterfall: original on the left, remaster on the right](screenshots/remaster/waterfall.jpg)
+
+*Waterfall. The water falls in fine strands; the rock has cracks and layers.*
 <!-- PIC night-water -->
 
 **Ground and rock.** Grass, soil and sand have a fine structure, near, far and at the map edge. Cliffs have finer shapes, cracks and layers.
 
-<!-- PIC rock -->
+![Rocks by the water: original on the left, remaster on the right](screenshots/remaster/rock.jpg)
+
+*Rocks by the water. Finer shapes and cracks in the stone.*
 
 **Trees and plants.** Light shines through the leaves, and tree crowns have more shape. Grass, bushes, reeds and fields are reworked too.
 
-<!-- PIC forest -->
+![Autumn forest: original on the left, remaster on the right](screenshots/remaster/forest.jpg)
+
+*Autumn forest. Light in the leaves and more shape in the crowns.*
 
 **Roads.** Dirt roads have grain, small stones and wheel ruts. Paved roads have relief.
 
-<!-- PIC road -->
+![Roads around a village: original on the left, remaster on the right](screenshots/remaster/road.jpg)
+
+*Roads around a village. The roads have grain and small stones.*
 
 **Buildings and castle.** Stone, plaster, wood, tiles and thatch each have a fine surface of their own. Windows, cloth, building sites and ruins are included.
 
@@ -299,7 +337,9 @@ With "Full", cloud shadows drift over the land.
 With "Full" and "Subtle", trees, rocks, houses and small things blend softly into each other in less than half a second. The ground keeps its fine shape in the distance too,
 and with "Full" forests no longer lose their shadows all at once. This costs some performance, most in large towns. "Off" switches as in the original.
 
-<!-- PIC far-view -->
+![View over the map: original on the left, remaster on the right](screenshots/remaster/far-view.jpg)
+
+*View over the map. More trees and more fine models stand in the distance. This comes mainly from the +400 % detail step.*
 
 **Ultrawide.** Loading pictures and the technology board also fill the sides of wide screens, without stretching the picture.
 
