@@ -47,7 +47,9 @@ weicher Schatten. In „Voll“ ziehen Wolkenschatten über das Land.
 
 *Wasserfall. Das Wasser fällt in feinen Strähnen, der Fels hat Risse und Schichten.*
 
-<!-- PIC night-water -->
+![Fluss bei Nacht: links Original, rechts Remaster](screenshots/remaster/night-water.jpg)
+
+*Fluss bei Nacht. Der Unterschied ist klein: Fels und Mauer zeigen mehr Einzelheiten, das Wasser ist etwas dunkler und blauer.*
 
 **Boden und Fels.** Gras, Erde und Sand haben eine feine Struktur, nah, fern und am Kartenrand. Klippen haben feinere Formen, Risse und Schichten.
 
@@ -73,7 +75,9 @@ weicher Schatten. In „Voll“ ziehen Wolkenschatten über das Land.
 
 **Wetter, Feuer und Rauch.** Regen und Tropfen auf dem Wasser sind neu gezeichnet. Rauch, Staub und Flammen nehmen das Licht der Umgebung auf.
 
-<!-- PIC rain -->
+![Stadt im Regen: links Original, rechts Remaster](screenshots/remaster/rain.jpg)
+
+*Stadt im Regen. Dächer und Pflaster sind feiner gezeichnet, das Laub ist heller.*
 
 **Fernsicht ohne Umspringen.** Beim Zoomen wechselt das Spiel zwischen groben und feinen Modellen. Im Original springt das sichtbar um.
 Mit „Voll“ und „Dezent“ gehen Bäume, Felsen, Häuser und kleine Dinge in weniger als einer halben Sekunde weich ineinander über. Der Boden behält auch in der Ferne seine feine Form,
@@ -309,7 +313,9 @@ With "Full", cloud shadows drift over the land.
 
 *Waterfall. The water falls in fine strands; the rock has cracks and layers.*
 
-<!-- PIC night-water -->
+![River at night: original on the left, remaster on the right](screenshots/remaster/night-water.jpg)
+
+*River at night. The difference is small: rock and masonry show more detail, and the water is a little darker and bluer.*
 
 **Ground and rock.** Grass, soil and sand have a fine structure, near, far and at the map edge. Cliffs have finer shapes, cracks and layers.
 
@@ -335,7 +341,9 @@ With "Full", cloud shadows drift over the land.
 
 **Weather, fire and smoke.** Rain and drops on water are drawn anew. Smoke, dust and flames take on the light around them.
 
-<!-- PIC rain -->
+![Town in the rain: original on the left, remaster on the right](screenshots/remaster/rain.jpg)
+
+*Town in the rain. Roofs and paving are drawn in finer detail, and the leaves are brighter.*
 
 **Distant view without popping.** When you zoom, the game switches between coarse and fine models. In the original you see them jump.
 With "Full" and "Subtle", trees, rocks, houses and small things blend softly into each other in less than half a second. The ground keeps its fine shape in the distance too,
