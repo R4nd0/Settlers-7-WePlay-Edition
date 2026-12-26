@@ -1008,7 +1008,9 @@ class Session:
                  'temporal_reject_reason', 'automatic_missing_vertex', 'automatic_missing_pixel', 'scene_light_rejects', 'sun_mask_rejects',
                  'material_failed', 'water_failed', 'foliage_failed', 'effects_failed', 'roads_failed', 'units_failed', 'cloth_failed',
                  'farground_failed', 'geometry_failed', 'cards_failed', 'fg_state', 'fg_failures', 'fg_timeouts',
-                 'limiter_cap', 'limiter_refresh_hz', 'limiter_generate', 'limiter_frames', 'limiter_late')
+                 'limiter_cap', 'limiter_refresh_hz', 'limiter_generate', 'limiter_frames', 'limiter_late',
+                 'limiter_fps', 'limiter_held', 'limiter_holds', 'remaster_wanted', 'remaster_relief', 'remaster_relief_changes', 'remaster_fps',
+                 'geometry_start_frames', 'jitter_suspended_frames')
 
     def _play(self, state, *, write=False):
         """Frame rate of the world, once a second, and the counters of refused or failed work."""
