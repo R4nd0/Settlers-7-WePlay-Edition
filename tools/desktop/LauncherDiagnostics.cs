@@ -19,7 +19,7 @@ internal static class LauncherDiagnostics
         "firewall","probe","verify","diagnostics","support-bundle","update-check","update-versions","update-install",
         "internet-create","internet-join","crossplay-create","crossplay-join","lobby-create","lobby-join",
         "directory-list","directory-connect","directory-join","discord-connect","discord-disconnect",
-        "cleanup","cleanup-automatic","remaster-status","remaster-build","remaster-delete","uninstall","reset-installation","recovery-status",
+        "cleanup","cleanup-automatic","remaster-status","remaster-build","remaster-delete","game-language","game-language-save","uninstall","reset-installation","recovery-status",
         "recovery-resolve","migrate-record","launcher","unknown"
     };
     private static readonly HashSet<string> Components= new(StringComparer.Ordinal) {
@@ -28,7 +28,7 @@ internal static class LauncherDiagnostics
         "lan_interfaces","lan_child_job","lobby_directory","crossplay_network","crossplay_session",
         "crossplay_runtime","crossplay_room","crossplay_lobby","crossplay_lobby_service","crossplay_directory","crossplay_content","crossplay_invitation","easytier_elevation",
         "easytier_runtime","internet_room","windows_system","network_elevation","network_peer_policy",
-        "isolated_process","platform_standalone","host_runtime","graphics_profile","graphics_choice",
+        "isolated_process","platform_standalone","game_language","host_runtime","graphics_profile","graphics_choice",
         "quality_settings","gold_graphics","strongest_card","reshade_runtime","display_settings","compatibility",
         "update_client","game_directory","memory_guard","release_policy","gold_support"
     };

@@ -544,11 +544,11 @@ internal sealed partial class MainForm : Form
     private void BuildTabs()
     {
         homePage=Page("tabStart");settingsPage=Page("tabSettings");helpPage=Page("help");
-        graphicsPage=Page("graphics");networkPage=Page("network");updatesPage=Page("updates");communityPage=Page("community");
+        graphicsPage=Page("graphics");gameLanguagePage=Page("gameLanguage");networkPage=Page("network");updatesPage=Page("updates");communityPage=Page("community");
         tabs.TabPages.AddRange([homePage,settingsPage,helpPage]);
         settingsPage.Controls.Add(settingsTabs);
-        settingsTabs.TabPages.AddRange([graphicsPage,networkPage,updatesPage,communityPage]);
-        BuildDirectoryList();BuildStartPage();BuildNetworkPage();BuildGraphicsPage();BuildHelpPage();BuildUpdatesPage();BuildCommunityPage();
+        settingsTabs.TabPages.AddRange([graphicsPage,gameLanguagePage,networkPage,updatesPage,communityPage]);
+        BuildDirectoryList();BuildStartPage();BuildNetworkPage();BuildGraphicsPage();BuildGameLanguagePage();BuildHelpPage();BuildUpdatesPage();BuildCommunityPage();
         TrackGraphicsDraft();
     }
 
@@ -709,7 +709,7 @@ internal sealed partial class MainForm : Form
         int oldWindow=window.SelectedIndex;
         window.Items.Clear();window.Items.AddRange([Lang.T("windowed"),Lang.T("borderless")]); window.SelectedIndex=Math.Max(0,oldWindow);
         ApplyNativeGraphicsLanguage();
-        ApplyOn12Language();
+        ApplyOn12Language();FillGameLanguages();
         updateChannelChoice.Items.Clear();
         updateChannelChoice.Items.AddRange([new Item("stable",Lang.T("updateStable")),new Item("preview",Lang.T("updateDevelopment"))]);
         SelectUpdateChannel();
@@ -781,6 +781,7 @@ internal sealed partial class MainForm : Form
         string preferredAa=AntialiasingMode;
         LoadNativeGraphics(value,replaceFields);
         LoadOn12(value,replaceFields);
+        ResetGameLanguages();
         if(replaceFields)
         {
             suspendedSmaa=false;
@@ -1131,7 +1132,7 @@ internal sealed partial class MainForm : Form
         using var once=OneLayout();
         UpdateGraphicsPresets();
         UpdateNativeGraphics();
-        UpdateOn12();
+        UpdateOn12();UpdateGameLanguage();
         bool manual=!keepDisplay.Checked&&Editable;
         monitor.Enabled=manual&&monitor.Items.Count>0;
         window.Enabled=manual&&monitor.SelectedIndex>=0;
@@ -1611,8 +1612,8 @@ internal sealed partial class MainForm : Form
                 form.tabs.SelectedTab=form.homePage;Application.DoEvents();
                 if(form.tabs.TabPages.Count!=3||!form.tabs.TabPages.Cast<TabPage>().SequenceEqual(new[]{form.homePage,form.settingsPage,form.helpPage}))
                     throw new Exception("The launcher must have exactly the tabs Start, Settings and Help");
-                if(!form.settingsTabs.TabPages.Cast<TabPage>().SequenceEqual(new[]{form.graphicsPage,form.networkPage,form.updatesPage,form.communityPage}))
-                    throw new Exception("Settings must hold the sections Graphics, Network, Updates and Community");
+                if(!form.settingsTabs.TabPages.Cast<TabPage>().SequenceEqual(new[]{form.graphicsPage,form.gameLanguagePage,form.networkPage,form.updatesPage,form.communityPage}))
+                    throw new Exception("Settings must hold the sections Graphics, Game language, Network, Updates and Community");
                 var startKeys=Descendants(form).OfType<Button>().Where(button=>form.labels.TryGetValue(button,out var key)&&key is "playButton" or "lanPlayButton").Select(button=>form.labels[button]).ToArray();
                 if(!startKeys.SequenceEqual(new[]{"playButton","lanPlayButton"})||!form.startButton.Visible||!form.lanStartButton.Visible
                     ||form.startButton.Parent!=form.startActionBar||form.lanStartButton.Parent!=form.startActionBar)
@@ -1853,6 +1854,7 @@ internal sealed partial class MainForm : Form
                 form.TestNativeGraphicsUi(folder,language);
                 form.TestOn12Ui(folder,language);
                 form.TestRemasterDataUi(folder,language);
+                form.TestGameLanguageUi(folder,language);
                 form.DiscardGraphicsDraft();form.Close();
                 TestPrimaryActionScaling(json.RootElement,folder,language);
             }

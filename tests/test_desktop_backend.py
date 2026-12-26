@@ -796,6 +796,23 @@ class DesktopTests(unittest.TestCase):
                 with self.assertRaises(ValueError):request('remaster-build',**wrong)
             with patch.object(shutil,'disk_usage',return_value=SimpleNamespace(free=1)),self.assertRaisesRegex(ValueError,'disk_low'):request('remaster-build',again=False)
 
+    def test_game_language_list_choice_and_warning(self):
+        self.prepare()
+        import game_language
+        events=[];desktop=self.desktop;desktop.emit=lambda kind,**fields:events.append((kind,fields))
+        rows=[{'code':'DE','voices':True},{'code':'CZ','voices':False}]
+        request=lambda action,**data:backend.dispatch(desktop,{'format':backend.REQUEST,'action':action,'data':data})
+        with patch.object(game_language,'offered',return_value=rows):
+            self.assertEqual(request('game-language'),{'languages':rows,'selected':''})
+            self.assertEqual(request('game-language-save',language='CZ'),{'languages':rows,'selected':'CZ'})
+            for wrong in ('RU','PL',None,['CZ']):  # not allowed, or not in this copy
+                with self.assertRaisesRegex(ValueError,'request_invalid'):request('game-language-save',language=wrong)
+            self.assertEqual(request('game-language')['selected'],'CZ')
+            self.assertEqual(request('game-language-save',language='')['selected'],'')
+        events.clear();desktop.tell_language(SimpleNamespace());desktop.tell_language(SimpleNamespace(game_language_problem=''));self.assertEqual(events,[])
+        desktop.tell_language(SimpleNamespace(game_language_problem=game_language.MISSING))
+        self.assertEqual(events,[('warning',{'code':'game_language_missing'})])
+
     def test_an_update_never_opens_a_windows_question_and_a_refusal_keeps_the_copy(self):
         import platform_standalone
         self.prepare();old=self.desktop.game()

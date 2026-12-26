@@ -12,6 +12,7 @@ Download and first steps: [start page](../README.md).
 | play over the Internet / über das Internet spielen | [WePlay Online in the start page](../README.md) · [latest release notes](RC4.20-RELEASE-NOTES.md) | both |
 | save and continue a multiplayer match / Mehrspielerpartie fortsetzen | [Saved games](network/SAVED-GAMES.md#for-players) | English |
 | choose the picture settings / Grafik einstellen | [Picture quality](VISUAL-QUALITY.md) | English |
+| choose the game's language / Spielsprache wählen | [Game language](GAME-LANGUAGE.md) | English |
 | know what the remaster does / das Remaster kennenlernen | [Remaster guide](REMASTER-GUIDE.md) | both |
 | repair an update / ein Update reparieren | [Update recovery](UPDATE-RECOVERY.md) | English |
 | play on Linux / unter Linux spielen | [Linux](LINUX.md) | English |

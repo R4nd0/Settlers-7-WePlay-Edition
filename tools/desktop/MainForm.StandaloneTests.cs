@@ -11,7 +11,7 @@ internal sealed partial class MainForm
         gold["single_player_only"]=true;gold["edition"]="gold";
         using var value=JsonDocument.Parse(gold.ToJsonString());
         LoadSnapshot(value.RootElement,acceptGraphics:true);SetBusy(false);ShowMain();Application.DoEvents();
-        if(tabs.TabPages.Count!=3||settingsTabs.TabPages.Count!=4||!settingsTabs.TabPages.Contains(graphicsPage)||!openGraphics.Visible)
+        if(tabs.TabPages.Count!=3||settingsTabs.TabPages.Count!=5||!settingsTabs.TabPages.Contains(graphicsPage)||!openGraphics.Visible)
             throw new Exception("Gold must show three tabs with Graphics among the settings sections");
         ShowSettings(networkPage);Application.DoEvents();
         if(playerField.Visible||lanOnly.Any(control=>control.Visible)||networkAdvanced.Visible)
