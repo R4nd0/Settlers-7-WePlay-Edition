@@ -33,9 +33,10 @@ struct DissolveFeature:On12Graphics::HookFeature {
             <<",\"dissolve_fading\":"<<dissolve_block.fading<<",\"dissolve_dropped\":"<<dissolve_block.dropped<<",\"dissolve_draws\":"<<c.draws<<",\"dissolve_depth\":"<<dissolve_depth<<",\"dissolve_shadow\":"<<dissolve_shadow
             <<",\"dissolve_equal\":"<<c.equal<<",\"dissolve_empty\":"<<c.empty<<",\"dissolve_whole\":"<<c.whole<<",\"dissolve_programs\":"<<c.programs<<",\"dissolve_failed\":"<<c.failed;
     }
+    static DWORD Part()noexcept{const DWORD draw=dissolve_block.draw;return !dissolve_active||(!(draw&255)&&(draw>>8&255)>=64)?0:draw;}
     // What the next draw keeps, 0 = everything. Depth pass and shadow maps (ForeignTarget) are never drawn with the test EQUAL.
     static DWORD Wanted(IDirect3DDevice9* d)noexcept{
-        const DWORD draw=dissolve_block.draw;if(!draw||!dissolve_active||!SceneOwn(d)||(!(draw&255)&&(draw>>8&255)>=64))return 0;
+        const DWORD draw=Part();if(!draw||!SceneOwn(d))return 0;
         if(ForeignTarget())return draw;Guard guard;Scope scope;return dissolve.Equal(context->NativeDevice())?0:draw;
     }
     // The thinned program stays bound as long as DispatchedFeatures lets it; range 0 = none is bound.
@@ -54,4 +55,6 @@ struct DissolveFeature:On12Graphics::HookFeature {
     static void End()noexcept{if(!range)return;range=0;Guard guard;Scope scope;dissolve.End(context->NativeDevice());}
     static void Drop()noexcept{if(!range)return;range=0;Guard guard;Scope scope;dissolve.Drop(context->NativeDevice());}
 };
+// The next draw of the depth pass, asked by AutomaticBeforeDraw: inside its Scope, where Wanted answers no.
+bool DepthDrawDissolves()noexcept{return DissolveFeature::Part()!=0;}
 }

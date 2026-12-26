@@ -78,7 +78,7 @@ void AutomaticCommand()noexcept {
         if(!reactive_probe)reactive_probe=new On12Graphics::ReactiveProbe;
         if(!sustained&&!reactive_probe->Arm(command.sequence,command.frames)){automatic_hr=E_INVALIDARG;automatic_remaining=0;return;}
         automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;automatic_world_upload=0;automatic_stats={};automatic_history={};
-        automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=automatic_wind_draws=0;
+        automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=automatic_wind_draws=automatic_dissolving_draws=0;
         automatic_motion_capture_frame=0;
         scene_sequence_capture=command.version==6;scene_captured_frames=0;scene_capture_hr=S_FALSE;
         automatic_delivery={};
@@ -242,6 +242,7 @@ bool PoseRepeated(std::uint64_t hash){
 // One draw's constants, on the owner thread only. Not cleared per draw (4.4 KB): each path below
 // reads just the registers it has loaded.
 On12Graphics::ShaderPose draw_pose;
+bool DepthDrawDissolves()noexcept;  // on12_spatial_hook_dissolve.h
 void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
     if(!AutomaticActive()||!automatic_motion||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry())return;
     std::optional<Guard> guard;if(!draw_guarded)guard.emplace();Scope scope;
@@ -252,8 +253,12 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
         if(!projection_jitter){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         // Object classification needs the application's CTAB metadata; the
         // physical runtime shader may retain only executable instructions.
+        // An object that changes its version draws with a program that keeps a part of its pixels. The motion
+        // assets do not know it: an own motion for the draw is refused, and one refused draw spoils the whole
+        // frame (NativeFrameBalanced). The object moves with the camera while it dissolves, as static ones do.
+        const bool dissolving=(camera_motion_mode&1)&&DepthDrawDissolves();if(dissolving)++automatic_dissolving_draws;
         bool wind=false;
-        if(motion_pose&&motion_pose->Enabled()&&doodad_lifetimes&&CachedShaders(d,shader,unused_pixel)){const auto kind=motion_pose->Classify(shader.Get());
+        if(!dissolving&&motion_pose&&motion_pose->Enabled()&&doodad_lifetimes&&CachedShaders(d,shader,unused_pixel)){const auto kind=motion_pose->Classify(shader.Get());
             if(kind&1){++automatic_skinned_draws;skinned=true;}else if((kind&2)&&(camera_motion_mode&512)&&(!(camera_motion_mode&1024)||(kind&4))){++automatic_wind_draws;wind=true;}}
         // Static draws in camera-motion mode need only the camera (c12-c15) and
         // depth scale (c17); skip copying the full constant pose for them.
@@ -262,7 +267,7 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
             if(bones&&bones<=machine_bone_constants){On12Graphics::On12Ticks timer(machine_ticks);++machine_checked;
                 if(FAILED(projection_jitter->GetConstants(68,pose.floats.data()+68*4,12+bones))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
                 world_loaded=true;machine=!PoseRepeated(PoseHash(pose.floats.data(),shader.Get(),bones));if(machine)++machine_moving;}}
-        const bool full_pose=!(camera_motion_mode&1)||(skinned&&!(camera_motion_mode&4))||machine||wind||camera_motion_opened_frame!=presents+1;
+        const bool full_pose=!(camera_motion_mode&1)||(!dissolving&&((skinned&&!(camera_motion_mode&4))||machine||wind||camera_motion_opened_frame!=presents+1));
         if(full_pose?(FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16)))
             :FAILED(projection_jitter->GetConstants(12,pose.floats.data()+48,6))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         // Without the world matrix (c68) no object can match; Resolve costs several system calls.

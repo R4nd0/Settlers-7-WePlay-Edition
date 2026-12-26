@@ -39,7 +39,7 @@ std::uint64_t PoseHash(const float* floats,const void* shader,size_t bones=150)n
     auto mix=[&](const float* p,size_t count){const auto* w=reinterpret_cast<const std::uint64_t*>(p);for(size_t i=0;i<count/2;++i){value^=w[i];value*=1099511628211ull;value^=value>>29;}};
     mix(floats+68*4,4*4);mix(floats+80*4,bones*4);return value;}
 std::uint64_t automatic_submitted=0,automatic_confidence_pixels=0,automatic_moving_pixels=0,automatic_bad_pixels=0;
-std::uint64_t automatic_skinned_draws=0,automatic_object_tags=0,automatic_finished_frames=0,automatic_wind_draws=0;
+std::uint64_t automatic_skinned_draws=0,automatic_object_tags=0,automatic_finished_frames=0,automatic_wind_draws=0,automatic_dissolving_draws=0;
 std::uint64_t automatic_motion_capture_frame=0;
 std::uint64_t automatic_world_upload=0;
 std::vector<std::uint64_t> motion_lifetimes;

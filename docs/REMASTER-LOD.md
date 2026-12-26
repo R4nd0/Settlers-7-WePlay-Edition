@@ -344,6 +344,24 @@ this: commands of players during the runs and other maps. Steam and Gold: sectio
 computer player. 468 turns, 0 checksums different, one storehouse built by the host. That the switches were on follows from the launcher's code
 and the laboratory's list of adapters, not from a log inside the game.
 
+### Fixed after rc4.21-dev.1: the picture broke while the camera turned or zoomed (2026-12-26)
+
+Dragging with the middle mouse button and the mouse wheel made the picture harsh and jagged, and frame generation stopped. The adapter's
+dissolve draws an object with a thinned program. The motion assets do not know that program, so the driver refused the motion of the draw in the
+depth pass, and one refused draw makes the whole frame invalid (`temporal_rejects.unbalanced`): no reconstruction, no remaster passes, no
+interpolated frame. It happened in every frame in which an animated or swaying object dissolved.
+Such a draw now has no motion of its own; the object moves with the camera while it dissolves (`DepthDrawDissolves`,
+counter `automatic_dissolving_draws`). Consequence: a swaying tree or a machine has no sway or work motion for those moments.
+
+| save 69, 1280x720, Full | refused frames |
+| --- | --- |
+| published host, drag 900 units | 173 of 166 camera frames |
+| published host, dissolve off | 0 of 196 |
+| new host, drag slow, fast, up and down, wheel in and out, wheel with drag; frame generation on and off (16 movements) | 0 of 1,736 |
+
+The gates of section 6 move the camera through the game's script and did not look at this counter. A film of a camera movement must also show
+`unbalanced` = 0. With frame generation on, single interpolated frames of a very fast zoom still smear at edges.
+
 ## 9. Open points (nothing is cured here any more before the release)
 
 - **Rocks at 350 m** are cured (section 5) in the pinned adapters `04bc2496` / `666824e5`. Films of the

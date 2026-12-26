@@ -102,7 +102,7 @@ void Live() noexcept {
         << ",\"diagnostic_pixels_observed\":" << (automatic_pixel_readbacks?"true":"false")
         << ",\"continuous_taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"automatic_submitted\":" << automatic_submitted << ",\"automatic_applied\":" << automatic_stats.applied << ",\"automatic_restored\":" << automatic_stats.restored
-        << ",\"automatic_skinned_draws\":" << automatic_skinned_draws << ",\"automatic_wind_draws\":" << automatic_wind_draws << ",\"automatic_object_tags\":" << automatic_object_tags << ",\"automatic_finished_frames\":" << automatic_finished_frames
+        << ",\"automatic_skinned_draws\":" << automatic_skinned_draws << ",\"automatic_wind_draws\":" << automatic_wind_draws << ",\"automatic_dissolving_draws\":" << automatic_dissolving_draws << ",\"automatic_object_tags\":" << automatic_object_tags << ",\"automatic_finished_frames\":" << automatic_finished_frames
         << ",\"automatic_motion_capture_frame\":" << automatic_motion_capture_frame
         << ",\"taa_requested\":" << (temporal_requested?"true":"false") << ",\"taa_applied_frames\":" << (stats.temporal_applied>=temporal_start_applied?stats.temporal_applied-temporal_start_applied:0)
         << ",\"taa_reused_frames\":" << (stats.temporal_reused>=temporal_start_reused?stats.temporal_reused-temporal_start_reused:0) << ",\"taa_skipped_frames\":" << temporal_skipped
