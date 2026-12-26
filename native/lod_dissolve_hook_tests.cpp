@@ -21,7 +21,11 @@ static int fake_mesh[4];
 static std::vector<uint32_t> seen_states;
 static uint32_t select_ecx = 0;
 
-int __fastcall FakeLevel(const void*, void*, float square, float) { return fake_true_level != -2 && square < 1e6f ? fake_true_level : fake_level; }
+static float fake_border = 0, fake_end = 0;               // with a border the level follows the distance
+int __fastcall FakeLevel(const void*, void*, float square, float) {
+    if (fake_border) return square > fake_end * fake_end ? -1 : square > fake_border * fake_border;
+    return fake_true_level != -2 && square < 1e6f ? fake_true_level : fake_level;
+}
 __declspec(naked) int __cdecl CallSelect(const void*, float, float) {
     __asm {
         push ebp
@@ -128,6 +132,9 @@ static unsigned char fake_rocks[0x5e2b0], fake_cliffs[0x200];
 static int fake_place[2][4];
 static uint32_t rock_calls = 0;
 static bool far_check = false;
+static float* fake_stone = nullptr;                      // a rock with a real distance, single or in a far cell
+static const unsigned char* fake_far_cell = nullptr;
+int __cdecl CallFarRocks(void*, const void*, uint32_t, const void*);
 static uint32_t fake_meshes[3][2] = {{100, 0x21}, {101, 0x22}, {102, 0x23}};
 static const void* fake_levels[4];                       // count, then the lists of the levels
 static const void* fake_lists[2][2] = {{reinterpret_cast<void*>(1), fake_meshes[0]}, {reinterpret_cast<void*>(1), fake_meshes[1]}};
@@ -147,7 +154,8 @@ __declspec(naked) int __cdecl CallSelectRock(const void*, float, float) {
 void __fastcall FakeAddRock(unsigned char* self, void*, const void* node, const float* place, const float* camera, float scale, float size, int flag, uint32_t passes) {
     ++rock_calls;
     CHECK(node == fake_node && camera == reinterpret_cast<const float*>(fake_camera) && scale == 1.f && size == 2.f && flag == 1 && passes == (!far_check ? 0x1fu : passes & 1 ? 1u : 0x3eu));
-    const int level = CallSelectRock(node, 100.f * 100.f, scale);
+    const float away = fake_stone ? place[0] - camera[0] : 100.f;
+    const int level = CallSelectRock(node, away * away, scale);
     if (level < 0) return;
     auto& count = *reinterpret_cast<uint32_t*>(self + 0x3c);
     (*reinterpret_cast<Item**>(self + 0x38))[count] = {fake_meshes[level][0], (passes & 1 ? 0x1fu : passes) << 24 | count << 8 | fake_meshes[level][1], fake_meshes[level], place};
@@ -155,6 +163,8 @@ void __fastcall FakeAddRock(unsigned char* self, void*, const void* node, const 
 }
 void __fastcall FakeCollectRocks(unsigned char* self, void*) {
     *reinterpret_cast<uint32_t*>(self + 0x3c) = 0;
+    if (fake_far_cell) { CallFarRocks(self + 0x8268, fake_far_cell, 1, fake_camera); return; }
+    if (fake_stone) { AddRockHook(self, nullptr, fake_node, fake_stone, reinterpret_cast<const float*>(fake_camera), 1.f, 2.f, 1, 0x1f); return; }
     AddRockHook(self, nullptr, fake_node, reinterpret_cast<const float*>(fake_place[0]), reinterpret_cast<const float*>(fake_camera), 1.f, 2.f, 1, 0x1f);
 }
 // A far cell: the engine's stack with the two arguments on top and the camera's place at +34.
@@ -584,6 +594,50 @@ int main(int arguments, char**) {
             CHECK(run(0) == 0 && word(big, 0x3c) == 2); x = was; rock_shadow = saved;
             word(big, 0x3c) = FarRockLimit; CallFarRocks(big + 0x8268, cell, 0, fake_camera); CHECK(word(big, 0x3c) == FarRockLimit);
             far_mask = 0xcdcdcd01; CHECK(run(0) == 0 && word(big, 0x3c) == 0); far_cell_near = near_by; ForgetFarCells(); rocks->active = active;
+        }
+        {   // From single to group and back, at every step of the detail setting (it moves the border of the level, not that of the group).
+            auto* own = fake_rocks + 0x8268 + (2 * 16 + 1) * GroupBytes;
+            word(own, 0x5c) = 2; word(own, 0x14) = 0xa0; word(own, 0x18) = 0xb0;
+            const uint32_t next = word(stones_[0], 0x34); word(stones_[0], 0x34) = 0;
+            const float was = *reinterpret_cast<float*>(stones_[0]);
+            fake_stone = reinterpret_cast<float*>(stones_[0]); *reinterpret_cast<float*>(fake_node + 0xa0) = 1e6f;       // not one of a few pixels
+            auto frame = [&](float distance, bool far_away) {
+                *fake_stone = reinterpret_cast<const float*>(fake_camera)[0] + distance; ++word(versions, 5 * 24 + 0x14);
+                far_check = far_away; fake_far_cell = far_away ? cell : nullptr; CollectRocksHook(fake_rocks); return word(fake_rocks, 0x3c);
+            };
+            auto still = [&](float distance, bool far_away) { frame(distance, far_away); Sleep(420); return frame(distance, far_away); };
+            for (const float end : {1e6f, 36000.f}) for (const float step : {1.f, 1.5f, 2.f, 2.5f, 3.f, 5.f}) {
+                fake_border = 11000 * step; fake_end = end; *reinterpret_cast<float*>(fake_node + 0xa8) = end * end;
+                const int fine = 20000 > fake_border, coarse = GroupRockSquare > end * end ? -1 : GroupRockSquare > fake_border * fake_border;
+                const uint32_t left = coarse >= 0;                            // single rocks once the group's form is reached
+                Sleep(1100);                                                  // nothing is known any more
+                CHECK(frame(20000, false) == 1 && rock_items[0].mesh == fake_meshes[fine] && !rock_range(0));
+                CHECK(still(30900, false) == 1 && !rock_range(0));            // not yet the group's form
+                const int before = 30900 > fake_border;
+                CHECK(frame(31500, false) == (coarse >= 0 && coarse != before ? 2u : 1u) && (coarse == before) == !rock_range(0));
+                CHECK(still(31500, false) == left && (!left || rock_items[0].mesh == fake_meshes[coarse] && !rock_range(0)));
+                CHECK(frame(35500, true) == 0);                               // the group shows the same
+                CHECK(frame(34500, false) == left && (!left || rock_items[0].mesh == fake_meshes[coarse] && !rock_range(0)));
+                // A leap of the camera over the border: what was shown dissolves above the group.
+                CHECK(still(20000, false) == 1 && rock_items[0].mesh == fake_meshes[fine] && !rock_range(0));
+                CHECK(frame(36000, true) == (coarse != fine ? 1u : 0u));
+                if (coarse != fine) {
+                    CHECK(rock_items[0].mesh == fake_meshes[fine] && rock_range(0) >> 8 == 64 && (rock_range(0) & 0xff));
+                    Sleep(200); CHECK(frame(36000, true) == 1 && (rock_range(0) & 0xff) > 16);
+                }
+                CHECK(still(36000, true) == 0);
+                // And back: it begins with the form of the group.
+                CHECK(frame(20000, false) == (coarse >= 0 && coarse != fine ? 2u : 1u) && (coarse == fine) == !rock_range(0));
+                CHECK(still(20000, false) == 1 && rock_items[0].mesh == fake_meshes[fine] && !rock_range(0));
+                CHECK(frame(46000, true) == 0 && frame(20000, false) == 1);  // far from the border nobody follows it
+                if (coarse != fine) {                                         // switched off: the engine's own hard change
+                    fake_block.ready = 0;
+                    CHECK(frame(34500, false) == 1 && rock_items[0].mesh == fake_meshes[34500 > fake_border] && frame(35500, true) == 0);
+                    CHECK(frame(20000, false) == 1 && !rock_range(0)); fake_block.ready = 1;
+                }
+            }
+            *reinterpret_cast<float*>(fake_node + 0xa0) = 50.f * 50.f; *reinterpret_cast<float*>(fake_node + 0xa8) = 1e12f; fake_border = 0; fake_stone = nullptr; fake_far_cell = nullptr; far_check = true;
+            *reinterpret_cast<float*>(stones_[0]) = was; word(stones_[0], 0x34) = next; ForgetFarCells();
         }
         where[0] = 5000; fake_level = 1; CHECK(run(1) == 0 && !far_rocks);
         far_check = false; fake_level = 0; word(fake_node, 0x9c) = old_levels;
