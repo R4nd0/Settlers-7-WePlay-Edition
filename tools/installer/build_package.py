@@ -80,6 +80,7 @@ def tool_names(*, internet, dxvk, desktop, game_directory, neo_logistics, midsum
              'installer/update_join_menu.py', 'offline-ui/join-menu-update.json']
     names += ['installer/graphics_profile.py', 'installer/graphics_choice.py', 'installer/native_graphics_settings.py',
               'installer/native_graphics_runtime.py', 'installer/native_graphics_loader.py', 'installer/gold_graphics.py',
+              'installer/strongest_card.py',
               'installer/on12_pipeline.py',
               'installer/Choose-Graphics.ps1']
     names += [original for original, _ in DISPLAY_TOOLS]

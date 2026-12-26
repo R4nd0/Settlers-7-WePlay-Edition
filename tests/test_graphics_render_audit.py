@@ -30,6 +30,9 @@ class ChoiceChecks(unittest.TestCase):
         fixtures.GraphicsProfileTests.setUp(self)
         graphics.install(self.root, self.source)
         self.selected = dict(format=choice.FORMAT, choice=None)
+        cards = patch.object(choice.strongest_card, 'cards', return_value=[])
+        cards.start()
+        self.addCleanup(cards.stop)
 
     def test_gold_rejects_lod_setting_its_verified_adapter_cannot_apply(self):
         path = self.root / choice.CHOICE_FILE

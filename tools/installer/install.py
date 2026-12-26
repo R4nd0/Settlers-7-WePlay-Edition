@@ -32,7 +32,7 @@ LINUX_NEO6_ADAPTER_SHA256 = 'b82a02c149fd3cff6dd3a28d106b168ea6d000f70c98ac85a76
 EXPECTED_ARCHIVE = '766ae21ef06709309a68fb5bb792b0fd56373c668f02140122eef181917b0b94'
 GRAPHICS_TOOLS = tuple(('installer/' + name, name) for name in
     ('graphics_profile.py', 'graphics_choice.py', 'native_graphics_settings.py',
-     'native_graphics_runtime.py', 'native_graphics_loader.py', 'gold_graphics.py', 'on12_pipeline.py', 'Choose-Graphics.ps1', 'update_join_menu.py')) + (
+     'native_graphics_runtime.py', 'native_graphics_loader.py', 'gold_graphics.py', 'strongest_card.py', 'on12_pipeline.py', 'Choose-Graphics.ps1', 'update_join_menu.py')) + (
     ('lan/bba.py', 'bba.py'), ('lan/prepare.py', 'prepare.py'))
 DISPLAY_TOOLS = tuple(('installer/' + name, name) for name in ('display_settings.py', 'window_mode.py'))
 DESKTOP_TOOLS = (('installer/quality_settings.py','quality_settings.py'),)
