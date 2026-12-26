@@ -236,7 +236,7 @@ So the figures of the last column come from the true shape of the ground alone (
 map 12, 831 m away, that shows bare ground where the coarse hill of the original lets rocks look out.
 
 **Remaster Subtle**, map 7, zoom, 2026-12-26, adapter f5b0ac1a, payload w44: 237 pixels a step at +400 % (3,715 with the
-switches off) and 319 at the default detail. All switches active, no errors. Second gate at +400 %, 29 stops, all but the fine ground: 201 pixels,
+switches off) and 319 at the default detail (3,382). All switches active, no errors. Second gate at +400 %, 29 stops, all but the fine ground: 201 pixels,
 all people that had moved. Second gate at the default detail and cost with Subtle: not measured, waived by the owner 2026-12-26.
 
 **Cost**, camera still, 1920x1080, +400 %, two starts each, three stops of the zoom; mean of the least value of each start:
