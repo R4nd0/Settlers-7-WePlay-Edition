@@ -110,6 +110,10 @@ QUALIFIED_PAYLOADS = {
     # built at <release worktree>/work/on12-host-reset1. Every other file as in a566838b. Not run in a game when
     # measured; owner approved 2026-12-17.
     'c2751ee64873a440468b8f2e58a754ed0f6e558c2ee24737c408294ade2d6a63',
+    # D3D12 remaster: own host, patched D3D9On12, FSR libraries and the generators that make the ten data parts from the
+    # player's own game (docs/REMASTER-PACKAGE.md). One PC with an AMD card, all three editions; crossplay room-r3 and
+    # gold-r4c. Owner approved in chat 2026-12-26 for the development release.
+    'd1369ea30504eb1927505c5d86f8aed630db1c38fcee3e67ff4f3047c4e3b143',
 }
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).
