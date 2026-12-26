@@ -135,6 +135,10 @@ In the live report `start_first` (frames 1 to 3), `start_early` (4 to 120) and `
 `threads_own` well under 1 waits, for the graphics card for example. `page_faults` and `read_kb` show new memory and files.
 `start_frames_us` lists `[frame, game, draws]` for the first 120 frames. After 360 frames the timers rest.
 
+First result (a11, with film, busy PC): per frame 45 ms in frames 4 to 120 and 23 ms later. 20 of the 22 ms more are in `game`,
+where the thread waits for about half of the time; draws, scene, worker and limiter hardly differ. `tools/graphics_lab/start_sampler.py`
+names the calls in which it waits, the same way under On12 and DXVK. Whether the original has it too is not measured yet.
+
 No picture is held or faded over the start. The host cannot tell a multiplayer match, where the view must not be covered.
 
 **To check:** in the live report `scene_light_frames` - `reconstruction_submitted` (was 82, a few frames expected),
