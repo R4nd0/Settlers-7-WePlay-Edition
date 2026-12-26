@@ -85,11 +85,11 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(limited, ini.replace('LimitPerFrameFPS=60', 'LimitPerFrameFPS=120'))
 
     def test_settings(self):
-        self.assertEqual(on12.validate_settings(None), on12.SETTINGS)
+        self.assertEqual(on12.validate_settings(None), {**on12.SETTINGS, 'remaster': 'full'})
         with self.assertRaises(ValueError):
             on12.validate_settings({'frame_generation': 'always', 'upscale': 'quality'})
         # Saved settings of older launchers have no FSR version; auto is stored the same way.
-        old = {'frame_generation': 'on', 'upscale': 'native'}
+        old = {'frame_generation': 'on', 'upscale': 'native', 'remaster': 'off'}
         self.assertEqual(on12.validate_settings(old), old)
         self.assertEqual(on12.validate_settings({**old, 'upscaler': 'auto'}), old)
         for name in ('fsr41', 'fsr31', 'fsr23'):
@@ -181,7 +181,7 @@ class WindowSizeTests(unittest.TestCase):
 
 class RemasterTests(unittest.TestCase):
     """The host folder of one start: today's files without the remaster, its switches with it."""
-    OLD = {'frame_generation': 'auto', 'upscale': 'quality'}
+    OLD = {'frame_generation': 'auto', 'upscale': 'quality', 'remaster': 'off'}
     PROGRAMS = {'materials.bin': 'on12-materials', 'water.bin': 'on12-water-programs', 'foliage.bin': 'on12-foliage-programs',
                 'roads.bin': 'on12-roads-programs', 'farground.bin': 'on12-farground-programs',
                 'effects.bin': 'on12-effects-programs', 'units.bin': 'on12-units-programs', 'cloth.bin': 'on12-cloth-programs'}
@@ -231,7 +231,7 @@ class RemasterTests(unittest.TestCase):
                 **({target + '.private.bin': name.encode() for name, target in {**self.PROGRAMS, **self.PICTURES}.items()} if remaster else {})}
 
     def test_off_writes_exactly_the_same_files(self):
-        for settings in (None, self.OLD, {**self.OLD, 'remaster': 'off', 'ultrawide': False}):
+        for settings in (self.OLD, {**self.OLD, 'ultrawide': False}):
             session, written = self.start(settings)
             self.assertEqual(written, self.today())
             session._machines({'fg_state': 2, 'limiter_generate': True})
@@ -248,7 +248,7 @@ class RemasterTests(unittest.TestCase):
         from unittest.mock import patch
         off, fill = self.OLD, {**self.OLD, 'ultrawide': True}
         self.assertEqual([on12.wants_remaster(s) for s in (None, off, fill, {**off, 'remaster': 'subtle'}, {**off, 'remaster': 'full'})],
-                         [False, False, False, True, True])
+                         [True, False, False, True, True])
         with patch.object(on12, '_motion_ready', return_value=True), patch.object(on12, 'make_data') as make:
             on12.scene_inputs(self.root, self.files)
             make.assert_not_called()
@@ -359,7 +359,31 @@ class RemasterTests(unittest.TestCase):
                 self.assertEqual(mode(), expected)
 
     def test_saved_settings(self):
-        self.assertEqual(on12.validate_settings({**self.OLD, 'remaster': 'off', 'ultrawide': False}), self.OLD)
+        self.assertEqual(on12.validate_settings({**self.OLD, 'ultrawide': False}), self.OLD)
+        # Settings from before there were levels, or none at all: the whole Remaster.
+        before = {key: value for key, value in self.OLD.items() if key != 'remaster'}
+        for value in (None, before):
+            self.assertEqual(on12.validate_settings(value), {**self.OLD, 'remaster': 'full'})
+        self.assertEqual(self.switches(before), self.switches({**self.OLD, 'remaster': 'full'}))
+
+    def test_play_numbers_for_the_support_package(self):
+        from unittest.mock import patch
+        session, _ = self.start({**self.OLD, 'remaster': 'full'})
+        clock, frames = [100.0], 0
+        with patch.object(on12.time, 'monotonic', side_effect=lambda: clock[0]):
+            session.play['written'] = 100.0
+            session._play({'presents': 5})  # a host without the counter
+            for second in range(63):
+                clock[0] += 1
+                frames += 60 if second < 50 else 30 if second < 60 else 0  # the last seconds: a menu
+                session._play({'automatic_ordered_frames': frames, 'failure': 0, 'secret_path': 'C:/x', 'temporal_rejects': {'camera': 3}})
+        play = json.loads((self.cache / on12.LAST_START).read_text('utf-8'))['play']
+        self.assertEqual((play['real_fps'], play['seconds_below_40']), ({'slowest_5_percent': 30, 'median': 60}, 10))
+        self.assertEqual(play['last'], {'failure': 0, 'automatic_ordered_frames': frames, 'rejects': {'camera': 3}})
+        session.reason = 'ValueError: x'
+        session.close()
+        kept = json.loads((self.cache / on12.LAST_START).read_text('utf-8'))
+        self.assertEqual((kept['play']['stopped'], kept['remaster']['level']), ('ValueError: x', 'full'))
         for good in ({'remaster': 'subtle'}, {'remaster': 'full', 'ultrawide': True}, {'ultrawide': True}):
             self.assertEqual(on12.validate_settings({**self.OLD, **good}), {**self.OLD, **good})
         for bad in ({'remaster': 'max'}, {'remaster': None}, {'ultrawide': 1}, {'ultrawide': 'on'}):

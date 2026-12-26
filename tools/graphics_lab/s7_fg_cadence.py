@@ -217,7 +217,7 @@ class Game(threading.Thread):
         display_settings.prepare_windowed(root)
         self.arguments = ('-vSynch',) + tuple(display_settings.game_arguments(
             dict(device=device, width=size[0], height=size[1], mode='windowed'), displays))
-        self.session = on12_pipeline.Session(root, self.executable, files, dict(frame_generation='on', upscale=upscale), size,
+        self.session = on12_pipeline.Session(root, self.executable, files, dict(frame_generation='on', upscale=upscale, remaster='off'), size,
                                              on12_pipeline.scene_inputs(root, files, python=sys.executable, remaster_data=remaster_data),
                                              remaster_data=remaster_data)
         self.root = root

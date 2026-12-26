@@ -208,7 +208,8 @@ missing, every `*_failed` and `failure` 0, exit 0, DXVK back, saves and options 
 ## 7. Setting in the launcher
 
 Graphics page, only with D3D12 Remaster (On12) selected (players see "D3D12 Remaster") and only if the package's payload carries the remaster.
-**Default** (2026-12-26): who chooses the mode for the first time gets Full. A saved choice stays; one without a level means Off (`LoadOn12` in `tools/desktop/MainForm.On12.cs`).
+**Default** (2026-12-26): the Remaster belongs to this mode. A choice without a level, new or saved before there were levels, means Full (`validate_settings` in `tools/installer/on12_pipeline.py`, `LoadOn12` in `tools/desktop/MainForm.On12.cs`). Off is stored as `off`.
+Up to rc4.21-dev.3 Off was stored without a level, so a player who had switched it off there gets Full once and has to choose Off again. The first change to the mode also raises the game's quality settings, the first step of distant detail and, up to 1200 lines, FSR Native (`OfferOn12Settings`).
 
 | Switch of the host | Off | Subtle | Full |
 |---|---|---|---|
@@ -236,8 +237,7 @@ Graphics page, only with D3D12 Remaster (On12) selected (players see "D3D12 Rema
   again by the next start with a level; if it is missing or outdated, the launcher offers to make it.
 - **Lab**: `scene_inputs` and `Session` take `remaster_data`. `bench_session` passes True, because it starts as Off and switches
   effects on in the running game. There is no environment variable or marker file for it.
-- **Saved** in the On12 settings as `remaster` (`subtle`, `full`). Off leaves the key out, so
-  settings of older launchers stay valid and older launchers can still read an Off setting.
+- **Saved** in the On12 settings as `remaster` (`off`, `subtle`, `full`); a missing key means `full`.
 - **Older launcher on such settings** (checked with the code of rc4.20 and invented files, not in a real version switch):
   rc4.20 refuses `remaster` and `ultrawide`, and `upscaler` too. No start fails, but the graphics choice is lost:
   1. After the switch of version it opens its usual setup page (`managedFound`, button `update`), as after every switch.
@@ -268,6 +268,8 @@ Graphics page, only with D3D12 Remaster (On12) selected (players see "D3D12 Rema
   the launcher window must call `remaster-build` themselves, otherwise the game starts with the parts that exist.
 - **A part is missing**: its switch is not written, the launcher warns with
   `on12_remaster_incomplete`, and `last-start.json` in the support package names part and reason.
+- **Support package**: `play` in `last-start.json` holds what happened in the game, written once a minute and at the end: real frames per
+  second without generated ones (median, the slowest 5 percent, seconds below 40), why On12 stopped, and the counters of refused and failed frames. No paths.
 
 One start each through `Desktop.on12_renderer` (History test copy, 1920x1080 window, frame generation on,
 2026-12-24, before the indirect light, the finer contact shadows and the rock meshes: Full then

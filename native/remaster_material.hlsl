@@ -27,10 +27,12 @@ float3 RemasterBump(float3 n)
 
 void RemasterSurface(float4 d, float3 bump)
 {
-    s_Bump = bump * (g_RemasterRock.x * (1 + .35f * s_Deep));
+    // The game's rock is painted: broad planes of light and shade. Fine cracks at full strength broke them up into an even dark
+    // net, so the drawing stays below the painting: a surface from near, large shapes from afar.
+    s_Bump = bump * (g_RemasterRock.x * (.55f + .2f * s_Deep));
     // Tilted normals catch less light on average; the slope share gives that back.
-    s_Albedo = max(0, 1 + .011f * g_RemasterRock.x + (d.z - .5f) * 2 * g_RemasterRock.y);
-    s_Cavity = max(0, 1 + (d.w - .5f) * 2 * g_RemasterRock.z);  // mean 1: no darker rock
+    s_Albedo = max(0, 1 + .011f * g_RemasterRock.x + (d.z - .5f) * .7f * g_RemasterRock.y);
+    s_Cavity = max(0, 1 + (d.w - .5f) * g_RemasterRock.z);  // mean 1: no darker rock
 }
 
 // Two sizes of the same texture hide its repeat; the larger one is turned by swapping the axes.
@@ -152,6 +154,7 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
     [branch] if (f.fade > 0)
     {
         int k;
+        if (own > 0) f.shade *= .5f;  // rock: see RemasterSurface
         float step = sqrt(max(length(tx) * length(ty), 1e-12f)), place = 0;
         const float4 Rings[8] = { float4(1, 0, .35f, 0), float4(-1, 0, .35f, 0), float4(0, 1, .35f, 0), float4(0, -1, .35f, 0), float4(1, 0, 1, 0), float4(-1, 0, 1, 0), float4(0, 1, 1, 0), float4(0, -1, 1, 0) };
         [unroll] for (k = 0; k < 8; ++k)
@@ -402,6 +405,9 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     shape *= calm;
                     // The painter has drawn the shade of joints, boards and grain already. All of it again looked etched.
                     shape = .5f * shape / (1 + .8f * abs(shape));
+                    // Plaster is smooth paint: spots on it read as dirt.
+                    float even = kind > 1.5f && kind < 2.5f ? .45f : 1;
+                    shape *= even;
                     float tone = shape * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) - .08f * rose : kind < 1.5f ? .02f + .04f * max(smooth_, pale) + .05f * rose : kind < 2.5f ? .01f + .06f * rose : .01f);
                     s_ClassHollow = saturate(-(fine + middle * .5f + ridge) * 3 - .25f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
@@ -418,7 +424,7 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     // The same drawing larger: patches that are seen from farther away and hide the repeat.
                     float4 two = SurfaceSquare(kind, at * .29f + .37f, dx * .29f, dy * .29f);
                     float patch_ = two.z * (1 - .85f * smooth_);
-                    tone += patch_ * look.z;
+                    tone += patch_ * look.z * even;
                     // Several tiles together are light or dark; the single one differs less.
                     tone += piece * own.x * (kind > 3.5f && kind < 4.5f ? saturate(.8f + two.z) : 1);
                     warm += float3(.05f, .015f, -.04f) * patch_;
@@ -431,9 +437,9 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                         float4 one = SurfaceSquare(kind, at, dx, dy);
                         // In a painted joint our own drawing steps back.
                         float open = saturate(1 + fine * 2.5f), some = near * open;
-                        tone += one.z * look.x * some;
+                        tone += one.z * look.x * some * even;
                         float2 s = one.xy + two.xy * .35f;
-                        slope += float2(co * s.x + si * s.y, co * s.y - si * s.x) * (look.y * open * s_ClassAmount * g_Surface.y);
+                        slope += float2(co * s.x + si * s.y, co * s.y - si * s.x) * (look.y * open * s_ClassAmount * g_Surface.y * lerp(1, even, .7f));
                         s_ClassGloss = max(0, s_ClassGloss + one.z * look.w * s_ClassAmount * g_Surface.z);
                     }
                     [branch] if (kind > 5.5f)  // small objects have more of their own

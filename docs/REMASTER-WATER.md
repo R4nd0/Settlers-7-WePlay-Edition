@@ -50,7 +50,7 @@ There are two looks in one program (c223.y). Both keep the first half metre clea
 sandbar keeps its own warm colour.
 
 - **Calm (1):** deep water stays nearly as dark as in the original.
-- **Strong (2):** the map's own water hue, lifted to turquoise green where light still
+- **Strong (2):** the map's own water hue, lifted a little toward green (since dev.4 no longer to turquoise, which stood out of the autumn colours) where light still
   reaches the bed, and a larger sky share at every angle, in broad slow patches like
   passing clouds. The sky share follows only the large waves. In a first version it also
   followed the fine ones, and the river flickered more than the original (19.7 against

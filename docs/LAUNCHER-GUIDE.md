@@ -92,8 +92,8 @@ auf Wunsch mit Frame Generation. Dieser Modus braucht eine feste Auflösung. Vor
 ob er auf deinem PC läuft, und nimmt sonst „DXVK (kompatible Grafik)“. Getestet ist er bisher nur
 auf einer AMD Radeon RX 9070 XT.
 
-Wählst du diesen Modus zum ersten Mal, steht **Remaster** auf „Voll“; „Dezent“ und „Aus“ sind
-möglich. Eine früher gespeicherte Wahl bleibt. Das Remaster gehört zum Kanal Development;
+In diesem Modus steht **Remaster** auf „Voll“, solange du nichts anderes speicherst; „Dezent“ und „Aus“ sind
+möglich. Das Remaster gehört zum Kanal Development;
 ältere Versionen haben es noch nicht. Alle Einstellungen, Voraussetzungen und Antworten bei Problemen:
 [Anleitung zum Remaster](REMASTER-GUIDE.md).
 

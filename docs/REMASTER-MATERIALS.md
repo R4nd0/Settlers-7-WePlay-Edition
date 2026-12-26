@@ -393,6 +393,8 @@ The picture itself stays: no enlarged and no exchanged textures.
 - **Recognition:** in the pixel program, by four places of the last level of the bound file. The game binds each
   file `_l0` to `_l3` as a picture of its own, so each has its own key.
   No work per draw on the processor. Unknown picture: the look without this part.
+- **Restraint** (after dev.3): the drawn relief, tone and cavity of rock run at about half strength and plaster at .45, because fine cracks at full
+  strength broke the painted planes into an even dark net. The chips in the red plaster of the warehouse are the game's own picture.
 - **Middle scale** (`RemasterSurfaces`, 0.1 to 3 m, what the normal zoom shows): tone, warmth and a small tilt
   per stone, tile and plank; the painted forms of 3 to 30 pixels clearer (two rings of reads around the place);
   hollows darker and edges lighter, from the curvature of the normal map; the picture read

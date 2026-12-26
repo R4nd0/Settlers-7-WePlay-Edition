@@ -9,7 +9,7 @@ and an upscaler while the game runs. Nothing of the simulation is touched. It wo
 History, Steam History and Gold. **No released package contains it.** It is planned for the Development channel.
 
 **Names.** Players see the graphics mode "D3D12 Remaster" (since 2026-12-26, before that "On12 (experimental)"). The developer documents keep **On12** as its technical name.
-Who chooses it for the first time gets level Full; a saved choice without a level stays Off.
+It uses level Full unless the player saves another one.
 
 Words used in all documents: **game** or *observed* = seen in the running game; **fixture** = a stand-alone test program;
 **inferred** = neither.

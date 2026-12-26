@@ -131,13 +131,14 @@ FG_MODES = {'off': 0, 'on': 1, 'auto': 2}
 UPSCALE = {'native': (1, 1), 'quality': (2, 3), 'performance': (1, 2)}
 SETTLE_SECONDS = 0.3  # a new window size must last this long before its worker starts
 SETTINGS = {'frame_generation': 'auto', 'upscale': 'quality'}
+REMASTER_DEFAULT = 'full'
 # FSR version (docs/ON12-ALL-GPUS.md): auto takes the best one this PC can run; a
 # named one falls back the same way. The key is absent for auto, so older
 # launchers still read these settings.
 UPSCALERS = ('auto', 'fsr41', 'fsr31', 'fsr23')
 # Remaster (docs/REMASTER-PACKAGE.md): {level: {switch file: (value, data files it needs)}}.
-# Off is stored as an absent key, like the interface fill of ultrawide screens, which a
-# player can also have without the remaster.
+# The remaster belongs to this mode: settings without a level mean Full, and Off is stored as such (rc4.21-dev.4;
+# before, an absent key meant Off). The interface fill of ultrawide screens is stored as an absent key when off.
 REMASTER = {level: {
     'on12-material.private.command': (material, ('on12-materials.private.bin', 'on12-material-rock.private.bin',
                                           'on12-material-grass.private.bin', 'on12-material-soil.private.bin',
@@ -248,14 +249,15 @@ def available(root, *, qualified=None):
 
 def validate_settings(value):
     if value is None:
-        return dict(SETTINGS)
+        return {**SETTINGS, 'remaster': REMASTER_DEFAULT}
     if (not isinstance(value, dict) or set(value) - {'upscaler', 'remaster', 'ultrawide'} != set(SETTINGS)
             or value['frame_generation'] not in FG_MODES or value['upscale'] not in UPSCALE
-            or value.get('upscaler', 'auto') not in UPSCALERS or value.get('remaster', 'off') not in ('off', *REMASTER)
+            or value.get('upscaler', 'auto') not in UPSCALERS or value.get('remaster', REMASTER_DEFAULT) not in ('off', *REMASTER)
             or type(value.get('ultrawide', False)) is not bool):
         raise ValueError('on12_settings_invalid')
-    absent = dict(upscaler='auto', remaster='off', ultrawide=False)
-    return {key: value[key] for key in (*SETTINGS, *absent) if key in value and (key not in absent or value[key] != absent[key])}
+    value = {**value, 'remaster': value.get('remaster', REMASTER_DEFAULT)}
+    absent = dict(upscaler='auto', ultrawide=False)
+    return {key: value[key] for key in (*SETTINGS, 'upscaler', 'remaster', 'ultrawide') if key in value and (key not in absent or value[key] != absent[key])}
 
 
 def running_version(text):
@@ -621,7 +623,7 @@ def make_data(root, files, *, python=None, tick=None, remaster=True, again=False
 
 def wants_remaster(settings):
     """True when these saved On12 settings need the remaster data: with a level, not for the interface fill."""
-    return 'remaster' in validate_settings(settings)
+    return validate_settings(settings)['remaster'] != 'off'
 
 
 def remaster_available(package):
@@ -868,6 +870,7 @@ class Session:
         self.wanted = True
         self.reason = None
         self.level = None  # remaster level of this start
+        self.play = dict(mark=None, rates={}, last={}, written=time.monotonic())
         self.smooth_lod = False  # set by the launcher before prepare(): this copy's adapter knows SMOOTH_LOD
         self.thread = None
         self.stopping = False
@@ -898,7 +901,7 @@ class Session:
                 del found[target]
                 unusable[target] = 'not copied: ' + type(error).__name__
         # A payload without the remaster has a host without its switches.
-        level = self.level = self.settings.get('remaster') if REMASTER_TABLE in self.files else None
+        level = self.level = self.settings['remaster'] if REMASTER_TABLE in self.files and self.settings['remaster'] != 'off' else None
         self.camera = (1, CAMERA_MODE | LEAF_MOTION.get(level, 0))
         _atomic(self.directory / 'on12-camera-motion.private.command', value_command(*self.camera))
         if level or (REMASTER_TABLE in self.files and self.settings.get('ultrawide')):
@@ -990,9 +993,50 @@ class Session:
             self._reconstruction(owned, state)
             self._machines(state)
             self._report(state)
+            self._play(state)
         except Exception as error:  # noqa: BLE001 - On12 features stop, the game never does
             self.failed = True
-            self.reason = (type(error).__name__ + ': ' + str(error))[:128]
+            # No text of a system error: it can hold a path.
+            self.reason = type(error).__name__ + ('' if isinstance(error, OSError) else ': ' + str(error)[:96])
+
+    # Numbers of the running game for the support package. Without them a player's picture fault or slow PC looks
+    # healthy there: the live report ends with the game, and last-start.json knew only the start.
+    PLAY_LAST = ('failure', 'errors', 'resets', 'last_hr', 'output_width', 'output_height', 'scene_width', 'scene_height',
+                 'reconstruction_ready', 'reconstruction_applied', 'reconstruction_fallbacks', 'reconstruction_failed', 'remaster_enabled',
+                 'remaster_result', 'automatic_ordered_frames', 'automatic_unpublished_frames', 'automatic_rejected', 'automatic_failures',
+                 'temporal_reject_reason', 'automatic_missing_vertex', 'automatic_missing_pixel', 'scene_light_rejects', 'sun_mask_rejects',
+                 'material_failed', 'water_failed', 'foliage_failed', 'effects_failed', 'roads_failed', 'units_failed', 'cloth_failed',
+                 'farground_failed', 'geometry_failed', 'cards_failed', 'fg_state', 'fg_failures', 'fg_timeouts',
+                 'limiter_cap', 'limiter_refresh_hz', 'limiter_generate', 'limiter_frames', 'limiter_late')
+
+    def _play(self, state, *, write=False):
+        """Frame rate of the world, once a second, and the counters of refused or failed work."""
+        now, frames = time.monotonic(), state.get('automatic_ordered_frames') if state else None
+        play = self.play
+        if type(frames) is int:
+            play['last'] = {key: state[key] for key in self.PLAY_LAST if type(state.get(key)) in (int, float, bool, str)}
+            rejects = state.get('temporal_rejects')
+            if isinstance(rejects, dict):
+                play['last']['rejects'] = {key: n for key, n in rejects.items() if type(n) is int}
+            before, at = play['mark'] or (frames, now)
+            if play['mark'] is None or now - at >= 1:
+                # A menu, a loading screen or a minimized game draws no world: such a second says nothing.
+                if frames > before and now - at < 2:
+                    rate = min(int((frames - before) / (now - at) + .5), 400)
+                    play['rates'][rate] = play['rates'].get(rate, 0) + 1
+                play['mark'] = (frames, now)
+        if not play['rates'] and not self.reason or not (write or now - play['written'] >= 60):
+            return
+        play['written'], seconds, left = now, sum(play['rates'].values()), {}
+        for name, share in (('slowest_5_percent', .05), ('median', .5)):
+            count = 0
+            for rate in sorted(play['rates']):
+                count += play['rates'][rate]
+                if count >= seconds * share:
+                    left[name] = rate
+                    break
+        self._keep(play=dict(world_seconds=seconds, real_fps=left, seconds_below_40=sum(n for r, n in play['rates'].items() if r < 40),
+                             stopped=self.reason, worker_exit=self.worker.poll() if self.worker else None, last=play['last']))
 
     def _reconstruction(self, owned, state):
         generation = state.get('reconstruction_device_generation')
@@ -1153,6 +1197,7 @@ class Session:
         self.stopping = True
         if self.thread is not None:
             self.thread.join(timeout=5)
+        self._play(None, write=True)
         try:
             if self.worker is not None and self.worker.poll() is None:
                 try:

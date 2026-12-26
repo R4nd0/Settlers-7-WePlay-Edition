@@ -43,13 +43,25 @@ internal sealed partial class MainForm
             var scroll=(Panel)graphicsPage.Controls[0];scroll.ScrollControlIntoView(on12Options);
             using(var image=new Bitmap(Width,Height))
             {DrawToBitmap(image,new Rectangle(0,0,Width,Height));image.Save(Path.Combine(folder,language+"-on12-fixture.png"));}
-            // First choice of this mode: the whole Remaster. A saved choice without a level stays off.
+            // First choice of this mode: the whole Remaster. So does a choice saved before there were levels; Off is saved as such.
             fixture["choice"]!["on12"]=new JsonObject {["frame_generation"]="auto",["upscale"]="quality"};
             LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);
-            if(on12Remaster.SelectedIndex!=0)throw new Exception("A saved choice without a level switched the Remaster on");
+            if(on12Remaster.SelectedIndex!=2)throw new Exception("A saved choice without a level left the Remaster off");
+            fixture["choice"]!["on12"]!["remaster"]="off";LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);
+            if(on12Remaster.SelectedIndex!=0)throw new Exception("A Remaster switched off by the player came back");
             fixture["choice"]!.AsObject().Remove("on12");
             LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);
             if(on12Remaster.SelectedIndex!=2)throw new Exception("The first choice of this mode starts without the Remaster");
+            // Picking the mode for the first time raises the game settings under it; a saved choice is left alone.
+            void Pick(string key){for(int i=0;i<renderer.Items.Count;i++)if(renderer.Items[i] is Item item&&item.Key==key)renderer.SelectedIndex=i;}
+            fixture["renderer_policy"]="dxvk";LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);
+            foreach(var quality in qualities.Values)quality.SelectedIndex=0;
+            Pick("on12");
+            if(qualities.Values.Any(quality=>quality.SelectedIndex!=2))throw new Exception("The Remaster starts on low game settings");
+            foreach(var quality in qualities.Values)quality.SelectedIndex=0;
+            Pick("dxvk");Pick("on12");
+            if(qualities.Values.Any(quality=>quality.SelectedIndex!=0))throw new Exception("The player's own settings were raised again");
+            fixture["renderer_policy"]="on12";
             // A payload without the Remaster: no field for it.
             fixture.Remove("on12_remaster_supported");fixture["choice"]!["on12"]=new JsonObject {["frame_generation"]="auto",["upscale"]="quality"};
             LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);DisplayEnabled();

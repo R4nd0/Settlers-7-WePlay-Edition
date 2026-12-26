@@ -906,7 +906,7 @@ class Desktop:
             if selected.get('display') is None:raise ValueError('on12_display_required')
             size=display.validate(selected['display'])
             settings=selected.get('on12')
-            if self.without_remaster and settings:settings={**settings,'remaster':'off'}
+            if self.without_remaster:settings={**(settings or on12_pipeline.SETTINGS),'remaster':'off'}
             # Only what On12 itself needs is made here. The launcher has the remaster data made before it starts the
             # game (make_remaster_data), or the player chose to play without the missing parts.
             shown=[]
@@ -1554,6 +1554,9 @@ class Desktop:
         if policy=='on12':
             # The On12 scene inputs exist for high shader quality; FSR replaces the game's AA.
             if selected.get('display') is None:raise ValueError('on12_display_required')
+            import on12_pipeline
+            on12_pipeline.render_size((selected['display']['width'],selected['display']['height']),
+                                      on12_pipeline.validate_settings(selected.get('on12'))['upscale'])
             quality_value={**quality_value,'ShaderQuality':2,'Antialiasing':0}
             selected['enhanced_aa']=False
         # Canonical key order, exactly as save_choice writes it: the settings
@@ -2921,7 +2924,7 @@ def error_code(error):
                 'crossplay_invitation_invalid','crossplay_content_changed','crossplay_service_failed'}
     known.update(('discord_unavailable','discord_not_connected','update_unavailable','update_parent_invalid','permissionFailed'))
     known.update(('directory_unavailable','directory_not_connected','directory_invalid','directory_join_failed','directory_join_unavailable','directory_code_invalid'))
-    known.update(('cleanup_permission','disk_low','on12_start_failed','on12_display_required','on12_high_quality_required','directory_full',
+    known.update(('cleanup_permission','disk_low','on12_start_failed','on12_display_required','on12_resolution_unsupported','on12_high_quality_required','directory_full',
         'crossplay_start_failed','crossplay_launch_failed',
         *('crossplay_lobby_'+name for name in ('failed','busy','kicked','closed','refused','lost','invalid','full','started',
                                               'editions','name_taken','version'))))

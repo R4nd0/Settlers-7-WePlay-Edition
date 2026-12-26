@@ -35,6 +35,8 @@ internal sealed partial class MainForm
             available,version="2.0.0-rc4.99",sequence=99,notes="",reason=available?"available":"current"});
 
         Check("on12-choices-are-part-of-the-graphics-draft",form=>{
+            var remaster=System.Text.Json.Nodes.JsonNode.Parse(fixture.GetRawText())!;remaster["on12_remaster_supported"]=true;
+            form.LoadSnapshot(JsonSerializer.SerializeToElement(remaster),acceptGraphics:true);
             var fields=new[]{form.on12FrameGeneration,form.on12Upscale,form.on12Remaster};
             foreach(var field in fields)
             {
