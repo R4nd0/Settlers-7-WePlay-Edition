@@ -308,6 +308,18 @@ class StatusTests(unittest.TestCase):
         self.assertTrue(self.lines(data)[2].startswith('b'*32+'|o|1|4|'))
         self.assertTrue(instance.joinable('b'*32))
 
+    def test_a_lobby_with_other_versions_is_listed_as_such_for_a_while(self):
+        instance,data=self.make(status=True)
+        instance.write([row(expires_at=4000000000)])
+        instance.block('b'*32,version=True)
+        self.assertTrue(self.lines(data)[2].startswith('b'*32+'|i|1|4|'))
+        self.assertFalse(instance.joinable('b'*32))
+        instance.blocked['b'*32]=bridge.time.time()-1
+        instance.write(instance.rows)
+        self.assertTrue(self.lines(data)[2].startswith('b'*32+'|o|1|4|'))
+        instance.block('b'*32)
+        self.assertTrue(self.lines(data)[2].startswith('b'*32+'|n|1|4|'))
+
     def test_the_hosts_game_gets_the_names_in_its_lobby_after_the_status_line(self):
         instance,data=self.make(status=True)
         instance.write([row()])

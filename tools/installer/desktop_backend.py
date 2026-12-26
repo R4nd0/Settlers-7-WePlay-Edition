@@ -2924,7 +2924,7 @@ def error_code(error):
     known.update(('cleanup_permission','disk_low','on12_start_failed','on12_display_required','on12_high_quality_required','directory_full',
         'crossplay_start_failed','crossplay_launch_failed',
         *('crossplay_lobby_'+name for name in ('failed','busy','kicked','closed','refused','lost','invalid','full','started',
-                                              'editions','name_taken'))))
+                                              'editions','name_taken','version'))))
     known.update(('native_graphics_invalid','native_graphics_unavailable','native_graphics_renderer_required',
         'native_graphics_effect_conflict','native_graphics_high_quality_required','native_graphics_payload_invalid',
         'native_graphics_payload_changed','native_graphics_display_required','native_graphics_resolution_invalid',

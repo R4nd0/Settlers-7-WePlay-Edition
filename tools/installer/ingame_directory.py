@@ -63,7 +63,7 @@ def members_line(names):
     return '#m|'+','.join(name.encode('utf-8').hex() for name in names)+'\n' if names else ''
 
 
-def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=(),members=()):
+def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=(),members=(),versions=()):
     """status: (state, reason, flags, count) for a panel of this launcher package, None for an older panel (no `#` line)."""
     value=HEADER+nonce+'|'+str(sequence)+'\n'
     if status is not None:value+=status_line(*status)+members_line(members)
@@ -73,6 +73,7 @@ def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=(),members=()):
         except ValueError:continue  # one bad row never empties the list
         state='i' if row['content_id'] not in allowed else {'open':'o','full':'f','started':'s'}[row['state']]
         # Listed, but its host did not answer a join a moment ago: not joinable now (an older panel knows no `n`).
+        if state=='o' and row['id'] in versions:state='i'  # refused there: somebody needs a newer WePlay version
         if state=='o' and row['id'] in blocked:state='n' if status is not None else 's'
         line='|'.join((row['id'],state,str(row['players']),str(row['capacity']),row['title'].encode('utf-8').hex(),KINDS[kind]))+'\n'
         if len(value)+len(line)>32768:break
@@ -92,7 +93,7 @@ class Bridge:
         self.status_lines=bool(status);self.state=(state,reason)
         self.language=language if language in ('d','e') else ''
         self.auto_open=time.monotonic()+AUTO_OPEN_SECONDS if auto_open else None
-        self.blocked={};self.malformed_since=None;self.taken=0
+        self.blocked={};self.versions=set();self.malformed_since=None;self.taken=0
         self.members=()
         self.closed=False
         self.fetched=None
@@ -136,7 +137,7 @@ class Bridge:
             now=time.time()
             self.blocked={key:until for key,until in self.blocked.items() if until>now}
             self.sequence+=1
-            raw=snapshot(self.nonce,self.sequence,rows,self.allowed,blocked=self.blocked,members=self.members,
+            raw=snapshot(self.nonce,self.sequence,rows,self.allowed,blocked=self.blocked,members=self.members,versions=self.versions&set(self.blocked),
                          status=(*self.state,self.flags(),self.taken) if self.status_lines else None)
             temporary=compatibility.plain(self.data/('directory-'+self.nonce+'.tmp'))
             target=compatibility.plain(self.data/SNAPSHOT)
@@ -167,9 +168,11 @@ class Bridge:
             self.state=(state,reason)
             self.rewrite()
 
-    def block(self,identifier,seconds=BLOCK_SECONDS):
-        """A listed lobby that cannot be joined now (its host did not answer): shown as not joinable for a while."""
+    def block(self,identifier,seconds=BLOCK_SECONDS,*,version=False):
+        """A listed lobby that cannot be joined now: shown as not joinable for a while. version: not because its host did
+        not answer, but because the players there have different WePlay versions; the list says that."""
         with self.lock:
+            (self.versions.add if version else self.versions.discard)(identifier)
             self.blocked[identifier]=time.time()+seconds
             self.rewrite()
 

@@ -674,6 +674,8 @@ class LateJoin:
                 if code == 'directory_join_unavailable' and not create:
                     # Listed, but its host does not answer: not joinable for a while, so the next click is not the same wait.
                     self.bridge.block(game_id)
+                elif code == 'crossplay_lobby_version' and not create:
+                    self.bridge.block(game_id, version=True)
             except Exception as second:  # the report itself failed: still end in a state the next click works from
                 self.bound = self.hosting = False
                 self.session.fail(second)

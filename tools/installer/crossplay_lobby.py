@@ -41,6 +41,10 @@ MAX_HUMANS = 4
 ROOM_SEATS = MAX_HUMANS
 # 2: the host places the newcomers and offers free seats one change at a time (S7RSEAT, positions in its Hello).
 PROTOCOL = 2
+# Up to rc4.20 the adapters of a room with a Gold host and a Gold guest wait for ever in the lobby (every member's
+# adapter has the check, also a History guest's). A launcher says in its hello, its roster and its start message that its
+# adapter plays such rooms; without that word the join is refused with a text instead of a page without seats.
+GOLD_ROOMS = 'gold_rooms'
 EDITIONS = (1, 2, 3)
 
 
@@ -598,7 +602,8 @@ def valid_name(value):
 
 
 REFUSALS = frozenset(('crossplay_lobby_full', 'crossplay_lobby_started', 'crossplay_lobby_name_taken',
-                      'crossplay_lobby_kicked', 'crossplay_content_changed', 'crossplay_lobby_invalid'))
+                      'crossplay_lobby_kicked', 'crossplay_content_changed', 'crossplay_lobby_invalid',
+                      'crossplay_lobby_version'))
 
 
 def refusal_code(value):
@@ -659,6 +664,7 @@ class Member:
         self.slot, self.edition, self.name, self.channel = slot, edition, name, channel
         self.asked = name  # as its launcher sent it; `name` may carry a number (Roster.join)
         self.state = 'waiting'  # waiting -> starting -> launched | failed
+        self.gold_rooms = True  # its adapter plays with a Gold guest at a Gold host (GOLD_ROOMS)
 
     def public(self):
         return {'slot': self.slot, 'edition': self.edition, 'name': self.name}
@@ -703,6 +709,12 @@ class Roster:
         humans = self.seats or min(MAX_HUMANS, self.capacity)
         if len(self.members) >= (humans if self.places is None else min(humans, self.places)):
             raise LobbyError('crossplay_lobby_full')
+        gold_rooms = message.get(GOLD_ROOMS) is True
+        guests = [(m.edition, m.gold_rooms) for m in self.members.values() if m.slot != 1] + [(message['edition'], gold_rooms)]
+        if (self.members[1].edition == 1 and any(edition == 1 for edition, _ in guests)
+                and not all(able for _, able in guests)):
+            # rc4.20 knows only its own codes; any other one reads there as "this lobby is no longer available".
+            raise LobbyError('crossplay_lobby_version' if gold_rooms else 'crossplay_content_changed')
         name, taken = message['name'], {m.name for m in self.members.values()}
         if name in taken:
             # Every launcher starts with the same default name. A launcher that takes its name from the start
@@ -714,6 +726,7 @@ class Roster:
                 else len(self.members) + 1)
         member = Member(slot, message['edition'], name, channel)
         member.asked = message['name']
+        member.gold_rooms = gold_rooms
         self.members[slot] = member
         return member
 
@@ -761,12 +774,15 @@ class Roster:
         self.state = 'open'
 
 
-def start_message(member, *, launch, session, generation, host_slot, map_path, map_slots_, capacity, seat):
-    return {'t': 'start', 'v': PROTOCOL, 'slot': member.slot, 'edition': launch.edition,
+def start_message(member, *, launch, session, generation, host_slot, map_path, map_slots_, capacity, seat, gold_host=False):
+    value = {'t': 'start', 'v': PROTOCOL, 'slot': member.slot, 'edition': launch.edition,
             'session': session.hex(), 'key': launch.key.hex(), 'identity': launch.native_identity.hex(),
             'content': launch.content.hex(), 'generation': generation, 'host_slot': host_slot,
             'map_path': map_path, 'map_slots': list(map_slots_), 'capacity': capacity, 'seat': seat.hex(),
             'name': member.name}
+    if gold_host and launch.edition == 1:  # every other start message stays as it was
+        value[GOLD_ROOMS] = True
+    return value
 
 
 def parse_start(message, *, edition, content):
@@ -1094,7 +1110,8 @@ class LobbyHost:
         # soon as its game connected; no room lock is needed for that.
         member.channel.send(start_message(member, launch=launch, session=self.session,
             generation=broker.generation, host_slot=1, map_path=self.roster.map_path,
-            map_slots_=self.map_slots, capacity=self.map_capacity, seat=seat))
+            map_slots_=self.map_slots, capacity=self.map_capacity, seat=seat,
+            gold_host=self.roster.members[1].edition == 1))
 
     def invitation(self):
         if is_lan(self.overlay):
@@ -1267,7 +1284,8 @@ class LobbyHost:
             member = self.roster.members[slot]
             member.channel.tell(start_message(member, launch=launch, session=self.session,
                 generation=broker.generation, host_slot=1, map_path=map_path,
-                map_slots_=self.map_slots, capacity=players, seat=seat))
+                map_slots_=self.map_slots, capacity=players, seat=seat,
+                gold_host=self.roster.members[1].edition == 1))
         self.held_starts = {}
         self._broadcast()
         return True
@@ -1362,7 +1380,8 @@ class LobbyHost:
                     member.state = 'starting'
                     member.channel.send(start_message(member, launch=launch, session=session,
                         generation=broker.generation, host_slot=1, map_path=self.roster.map_path,
-                        map_slots_=slots, capacity=capacity, seat=seat))
+                        map_slots_=slots, capacity=capacity, seat=seat,
+                        gold_host=self.roster.members[1].edition == 1))
                 members[0].state = 'launched'
                 runtime = SessionPump(broker=broker, services=(service,), game_limit=1).start()
                 self.room = Room(broker, runtime, binding, resources.pop_all())
@@ -1432,6 +1451,8 @@ class Room:
 
 class LobbyGuest:
     """Guest launcher: joins over the overlay, waits, then owns its seat."""
+    held_start = None  # Gold guest: a start message that does not say GOLD_ROOMS, until the host's edition is known
+
     def _late(self):
         return {'late': True, 'gold': self.gold_service} if self.late else {}
 
@@ -1449,7 +1470,7 @@ class LobbyGuest:
         self.content, self.overlay = own, overlay
         self.channel = connect_control(overlay, control_token)
         self.channel.send({'t': 'hello', 'v': PROTOCOL, 'edition': edition, 'name': name, 'content': own.hex(),
-                           'renames': True})
+                           'renames': True, GOLD_ROOMS: True})
         self.roster = None
         self.seat = None
         self.closed = False
@@ -1466,8 +1487,24 @@ class LobbyGuest:
                     self.roster = {key: message[key] for key in ROSTER_FIELDS if key in message}
                     self.roster['members'] = [{key: m[key] for key in ('slot', 'edition', 'name')} for m in message['members']]
                     events.append(dict(self.roster))
+                    if self.held_start is not None:
+                        start, self.held_start = self.held_start, None
+                        if any(m['slot'] == message['host_slot'] and m['edition'] == 1 for m in message['members']):
+                            events.append({'t': 'refused', 'code': 'crossplay_lobby_version'})
+                            self.channel.close()
+                            break
+                        events.append(start)
             elif kind == 'start':
-                events.append({'t': 'start', 'values': parse_start(message, edition=self.edition, content=self.content)})
+                start = {'t': 'start', 'values': parse_start(message, edition=self.edition, content=self.content)}
+                if self.edition == 1 and message.get(GOLD_ROOMS) is not True and self.roster is None:
+                    self.held_start = start
+                elif self.edition == 1 and message.get(GOLD_ROOMS) is not True and any(
+                        m['slot'] == self.roster['host_slot'] and m['edition'] == 1 for m in self.roster['members']):
+                    events.append({'t': 'refused', 'code': 'crossplay_lobby_version'})
+                    self.channel.close()
+                    break
+                else:
+                    events.append(start)
             elif kind == 'refused':
                 events.append({'t': kind, 'code': refusal_code(message.get('code'))})
             elif kind in ('abort', 'kicked', 'closed'):
