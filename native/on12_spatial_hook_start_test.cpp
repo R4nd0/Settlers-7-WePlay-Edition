@@ -14,6 +14,10 @@ static int failures=0;
 static void Spin(long long us){LARGE_INTEGER f;QueryPerformanceFrequency(&f);const auto end=StartNow()+us*f.QuadPart/1000000;while(StartNow()<end){}}
 static HRESULT STDMETHODCALLTYPE Copy(IDirect3DDevice9*,IDirect3DBaseTexture9* a,IDirect3DBaseTexture9* b){Spin(300);return a==nullptr&&b==nullptr?S_FALSE:E_FAIL;}
 int main(){
+    CHECK(!start_timer.asked);StartFrame(0);const auto done=[]{for(int n=0;n<200&&start_timer.busy;++n)Sleep(5);return !start_timer.busy;};CHECK(done());
+    CHECK(start_timer.result==TIMERR_NOERROR&&start_timer.before>=900&&start_timer.after>=900&&!start_timer.world);
+    CHECK(start_timer.after<4000);   // steps of about 1 ms, not of 15.6 ms
+    start_timing={};
     scene_original[31]=reinterpret_cast<void*>(Copy);std::uint64_t worlds=0;const auto& t=start_timing;
     const auto frame=[&](bool world){{const StartScope draw(StartPart::Draw);Spin(50);{const StartScope inner(StartPart::DrawD3d);Spin(100);}}
         CHECK((StartTimed<31,StartPart::Upload,IDirect3DBaseTexture9*,IDirect3DBaseTexture9*>(nullptr,nullptr,nullptr)==S_FALSE));StartFrame(worlds+=world);};
@@ -26,5 +30,6 @@ int main(){
         CHECK(w.own&&w.own<=w.all+w.all/50&&w.own<=w.clock+w.clock/4);}
     for(int n=0;n<20;++n)frame(false);frame(true);CHECK(t.worlds==1&&!t.on);   // a short pause is the same world
     for(int n=0;n<31;++n)frame(false);frame(true);CHECK(t.worlds==2&&t.age==0&&t.windows[0].frames==1);
+    CHECK(done()&&start_timer.world>=900&&start_timer.world<4000);
     std::ostringstream text;StartReport(text);std::printf("{\"failures\":%d%s}\n",failures,text.str().c_str());return failures?1:0;
 }

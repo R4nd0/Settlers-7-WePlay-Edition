@@ -137,7 +137,24 @@ In the live report `start_first` (frames 1 to 3), `start_early` (4 to 120) and `
 
 First result (a11, with film, busy PC): per frame 45 ms in frames 4 to 120 and 23 ms later. 20 of the 22 ms more are in `game`,
 where the thread waits for about half of the time; draws, scene, worker and limiter hardly differ. `tools/graphics_lab/start_sampler.py`
-names the calls in which it waits, the same way under On12 and DXVK. Whether the original has it too is not measured yet.
+names the calls in which it waits, the same way under On12 and DXVK.
+
+**Why the frames stay long (runs r1 full, r2 `--remaster off`, r3 DXVK).** Frames per second in the first half second and in
+seconds 1, 2, 3 to 4: r1 22/24/34/55, r2 31/30/44/55, r3 107/171/177/178. In r1 and r2 the game's thread sleeps in 34 and
+29 % of the samples of the first 3 s, in r3 in 6 %. It waits for no thread, lock or loader: this is the game's own evening
+out of the frame time. It keeps a running average (the new frame and its last seven averages), plus 2 % per frame of the time it still
+lags behind. A frame that took between 30 and 80 % of the average waits until it has 80 %; a shorter or longer one does not
+wait. Loading and the first frames (52, 103, 75, 90 ms in r1) raise the average, which then falls by only a few percent per
+frame. DXVK's frames of about 6 ms drop below 30 % and leave the wait at once; the 16 to 20 ms of On12 lie inside the band
+until the average has come down. In r2 the held frames 10 to 69 lie 0.2 ms on average (spread 2.3 ms) from the 80 % that this
+rule, read from the game file, predicts from the frames before them.
+
+The wait goes in steps of `Sleep(1)`. r2 speaks for steps of 1 to 2 ms, r1 leaves 15.6 ms possible. To settle it, the host
+asks for a timer step of 1 ms (`timeBeginPeriod`, this process only) and reports `timer_sleep_us` (one `Sleep(1)` before,
+after, and at the start of the world) and `timer_result` (0 = granted). If the first value is already below about 2 ms, the
+request gains nothing and can go again. What remains is the game's rule: only shorter frames end it earlier. By the model,
+a frame of 10 instead of 17.5 ms would shorten the first 89 frames from 2.7 to 1.5 s, first frames of at most 20 ms only
+to 2.5 s (r1). The game's code and its average are not touched.
 
 No picture is held or faded over the start. The host cannot tell a multiplayer match, where the view must not be covered.
 

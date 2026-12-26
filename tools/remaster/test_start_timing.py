@@ -29,6 +29,8 @@ class StartTiming(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual((report['start_worlds'], report['start_first']['frames'], len(report['start_frames_us'])), (2, 1, 1))
+        self.assertEqual((report['timer_result'], len(report['timer_sleep_us'])), (0, 3))
+        print('Sleep(1) in us, before/after/world:', report['timer_sleep_us'])
 
 
 if __name__ == '__main__':
