@@ -84,7 +84,7 @@ time in the host's live report.
 
 Made in the running game from its own meshes, without a file: finer rock meshes (`on12-geometry`) and far trees drawn from their
 models (`on12-cards`). The data are byte for byte the same for all three editions. How they are made, stored and checked:
-[package](REMASTER-PACKAGE.md), sections 1 to 4. The first start is being reworked (progress, cancel, resume); that document has the current state.
+[package](REMASTER-PACKAGE.md), sections 1 to 4. The first start shows its progress, can be cancelled and goes on with the missing parts.
 
 ## 4. Adapter and level of detail
 
@@ -183,7 +183,7 @@ At +400 % detail distance the smooth changes cost +0.3 to +1.9 ms on the main th
 - **Not tested:** NVIDIA, Intel and older AMD cards; a real 4K picture; a slow processor; an Internet match with the remaster; Steam as host
   with the remaster; saving and loading in such a room; a room with a released version beside it; a start through the launcher
   window; several hours.
-- Before a development release: the reworked first start, then approval of the payload. The adapters are approved (2026-12-26).
+- Before a development release: approval of the payload, and one game start from the launcher window with the new generator. The adapters are approved (2026-12-26).
 - Main thread in a large town at +400 %: +1.3 to +1.6 ms with the camera still, up to +2.7 ms while it moves, against a goal of +1 ms.
 - Films of snow and of most maps; most Ubisoft films were not repeated with the merged adapter.
 - Original for now: 12 programs for wet surfaces in rain; not seen in the game: lightning, lava, fountains in models, models in player colour.

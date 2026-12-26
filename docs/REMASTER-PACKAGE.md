@@ -1,6 +1,6 @@
 # Remaster data on the player's PC
 
-> **Status: partly outdated soon**, 2026-12-26: the first start (sections 3, 5 and 6) and its texts (section 7) are being reworked. Part of the [remaster documentation](REMASTER.md).
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md).
 
 Status 2026-12-25: works in the test copies of all three editions, started as the launcher
 starts it (section 5). No qualified payload contains it, and the launcher setting (section 7) belongs to the graphics mode "D3D12 Remaster", which the player has to choose.
