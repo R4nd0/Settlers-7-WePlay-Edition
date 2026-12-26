@@ -77,3 +77,18 @@ For a comparison let each runtime start twice first: the file of known pipelines
 
 Not tried: profile guided optimization. It suits such a flat profile, but needs a training run in the
 game and a profile file as another pinned input.
+
+## In the game
+
+2026-12-27, test copy, save 69 at +400 % detail, 60 frames per second, remaster Full; the quietest of five rounds per view.
+Both builds carry the same worker and generator files. Host and runtime differ: old 6ff8e3f4/01dad212, new 76d29ee3/7a44bfba.
+
+| View | Runtime thread, old | new | Main thread, old | new |
+| --- | --- | --- | --- | --- |
+| Town | 6.06 ms | 5.28 ms | 8.03 ms | 7.90 ms |
+| Far view | 10.12 ms | 8.27 ms | 9.88 ms | 9.81 ms |
+| Castle | 8.58 ms | 7.35 ms | 8.89 ms | 8.73 ms |
+| Moving camera | 10.59 ms | 9.01 ms | 10.71 ms | 10.59 ms |
+
+The runtime thread needs 13 to 18 % less. The main thread hardly changes and is now the longer one in every view.
+Eight still views look the same as before, `failure` 0, no unbalanced frames.
