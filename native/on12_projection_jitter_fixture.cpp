@@ -108,5 +108,13 @@ int main(){
     REQUIRE(std::fabs(moved-0.01f/2*640)<0.01f);
     REQUIRE(!std::isfinite(On12Graphics::Temporal::CameraPixelMotion(On12Graphics::Temporal::CameraMatrix{},still,100,1280,720)));
     auto unheld=frame;++unheld.sequence;unheld.jitter_sequence=0;REQUIRE(history.Prepare(unheld,quality).reset==On12Graphics::Temporal::Reset::InvalidFrame);
+    {   // A long loading picture must not cost the first frames of the map their jitter (before: up to 224 frames).
+        On12Graphics::RejectedScene rejected;for(int n=0;n<636;++n)rejected.Rejected(false);
+        for(std::uint64_t at=636;at<640;++at)REQUIRE(rejected.Jitter(at));
+        for(int n=0;n<119;++n)rejected.Rejected(true);REQUIRE(rejected.Jitter(100));
+        rejected.Rejected(true);REQUIRE(!rejected.Jitter(100)&&!rejected.Jitter(239)&&rejected.Jitter(240)&&rejected.Jitter(255)&&!rejected.Jitter(256));
+        rejected.Rejected(true);REQUIRE(!rejected.Jitter(100));rejected.Rejected(false);REQUIRE(rejected.Jitter(100));
+        for(int n=0;n<200;++n)rejected.Rejected(true);rejected.Accepted();REQUIRE(rejected.Jitter(100));
+    }
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"gpu_device_created\":false,\"logical_projection_preserved\":true,\"repeated_draws\":1000,\"redundant_uploads\":0}\n",checks);return 0;
 }

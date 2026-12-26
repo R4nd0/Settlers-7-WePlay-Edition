@@ -337,6 +337,13 @@ class RemasterTests(unittest.TestCase):
                                                   'projection_jitter_hr': 0, 'reconstruction_ready': True, 'fg_state': 2, **dict.fromkeys(names, True)}))
             camera, motion = (session.directory / f'on12-{name}.private.command' for name in ('camera-motion', 'auto-motion'))
             locked |= {camera.name, motion.name}
+            nothing, live = {'composite_draw_calls': 0, 'ui_draw_calls': 0}, json.loads(session.report.read_text())
+            session.report.write_text(json.dumps({**live, **nothing}))
+            locked.discard(motion.name)
+            session.observe(None)
+            self.assertEqual((session.failed, session.armed, motion.exists()), (False, False, False))  # nothing drawn yet
+            locked.add(motion.name)
+            session.report.write_text(json.dumps({**live, **nothing, 'ui_draw_calls': 1}))  # the menu is enough
             session.observe(None)
             self.assertEqual((session.failed, session.armed, motion.exists()), (False, False, False))
             locked.discard(motion.name)

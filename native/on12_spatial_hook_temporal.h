@@ -21,7 +21,7 @@ bool pacing_camera_seen=false,pacing_camera_valid=false;
 DWORD temporal_reject_reason=0;
 // Consecutive rejected temporal frames; a long run stops the projection jitter
 // (apart from short retry windows) so an unusable scene is not left shimmering.
-std::uint64_t temporal_reject_run=0,jitter_suspended_frames=0;
+On12Graphics::RejectedScene rejected_scene;std::uint64_t jitter_suspended_frames=0,temporal_composites=0;
 // Static-view jitter hold: the phase advances only after a frame whose camera
 // changed, so a still camera (e.g. paused game) feeds FSR identical samples
 // and the image converges instead of shimmering with the phase cycle.

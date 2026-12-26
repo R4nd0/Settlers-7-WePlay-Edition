@@ -31,6 +31,8 @@ struct GeometryReach{float edge[3];size_t most;};  // wanted edge in cm for the 
 constexpr GeometryReach geometry_reach[]{{},{{110,170,300},24u<<20},{{70,110,200},48u<<20}};
 constexpr float geometry_smallest=60;       // pebbles: nothing to gain
 constexpr std::uint64_t geometry_idle=1800; // frames without a draw before a mesh goes
+// The first frames of a world: reads and uploads until this time is used, and meshes in work at the same time.
+RemasterGeometry::Opening geometry_opening;std::uint64_t geometry_composites=0;unsigned geometry_start_frames=0;constexpr double geometry_opening_ms=8;constexpr unsigned geometry_opening_work=16;
 constexpr std::uint64_t geometry_unseen=120,geometry_retry=300;  // the same when memory is full, and frames until a refused mesh is tried again
 
 // The vertex programs of the Cliff library, the same in all three vendor variants (SHA-256 of the words without comments).
@@ -81,33 +83,38 @@ bool GeometryUpload(IDirect3DDevice9* device,GeometryMesh& m,const RemasterGeome
     GeometryOriginal(m);m.vertices=v;m.indices=i;m.bytes=size_t(vb)+ib;geometry_bytes+=m.bytes;
     m.split=r.split;m.copies=r.copies;m.copy_vertices=r.copy_vertices;m.original_vertices=r.source_vertices;m.original_indices=r.source_indices;return true;
 }
-// Between two frames: at most one mesh read or checked and one uploaded.
+// Between two frames: at most one mesh read or checked and one uploaded; in the first frames of a world as many as fit into the time.
 void GeometryFrame(IDirect3DDevice9* device){
     ++geometry_frame;const auto& reach=geometry_reach[geometry_mode];bool read=false,sent=false,full=false;geometry_waiting=0;
+    const bool opening=geometry_opening.Next(composite_draw_calls!=geometry_composites);geometry_composites=composite_draw_calls;
+    LARGE_INTEGER start{},frequency{};if(opening){QueryPerformanceCounter(&start);QueryPerformanceFrequency(&frequency);}
+    const auto more=[&]{if(!opening)return false;LARGE_INTEGER now{};QueryPerformanceCounter(&now);return static_cast<double>(now.QuadPart-start.QuadPart)*1000<geometry_opening_ms*static_cast<double>(frequency.QuadPart);};
+    unsigned working=0;if(opening)for(const auto& m:geometry_meshes)working+=m.second.work!=nullptr;
     const std::uint64_t turn=geometry_meshes.empty()?0:geometry_frame/16%geometry_meshes.size();std::uint64_t at=0;
     for(auto next=geometry_meshes.begin();next!=geometry_meshes.end();){
         const auto here=next++;auto& m=here->second;const bool check=!(geometry_frame%16)&&at++==turn;
         if(geometry_frame-m.used>geometry_idle){GeometryOriginal(m);geometry_meshes.erase(here);++geometry_dropped;continue;}  // work still running keeps itself alive
         if(m.refused)continue;
         if(m.work){
-            const int state=m.work->state.load(std::memory_order_acquire);if(!state||sent){++geometry_waiting;continue;}
+            const int state=m.work->state.load(std::memory_order_acquire);if(!state||(sent&&!more())){++geometry_waiting;continue;}
             sent=true;geometry_longest=(std::max)(geometry_longest,m.work->ticks);
             const bool room=state!=4&&(state!=1||geometry_bytes-m.bytes+m.work->result.Bytes()<=reach.most);
             // Full: what is out of sight makes room, and this one keeps its shape until the next try.
             if(!room){full=true;++geometry_full;m.wanted=9;m.again=geometry_frame+geometry_retry;}
             else if(state==1&&GeometryUpload(device,m,m.work->result))++geometry_built;
             else if(state!=3){m.refused=true;GeometryOriginal(m);geometry_failed+=state!=2;}
-            m.work.reset();continue;}
+            m.work.reset();if(working)--working;continue;}
         const bool nearer=m.level<3&&m.level<m.wanted&&geometry_frame>=m.again;if(!nearer&&!(check&&m.split))continue;
-        if(read){geometry_waiting+=nearer;continue;}
+        if(read&&!(working<geometry_opening_work&&more())){geometry_waiting+=nearer;continue;}
         read=true;auto work=std::make_shared<GeometryWork>();RemasterMaterial::Key content{};
         if(!GeometryContent(m,work->vertices,work->indices,content)){m.refused=true;GeometryOriginal(m);++geometry_failed;continue;}
         if(!nearer){if(content!=m.content){GeometryOriginal(m);geometry_meshes.erase(here);++geometry_dropped;}continue;}  // the game filled them anew
         m.content=content;m.wanted=m.level;work->edge=reach.edge[m.level];work->split=m.split;work->room=reach.most-(std::min)(reach.most,geometry_bytes-m.bytes);
         auto held=std::make_unique<std::shared_ptr<GeometryWork>>(work);
         if(!TrySubmitThreadpoolCallback(GeometryRun,held.get(),nullptr)){++geometry_failed;continue;}
-        held.release();m.work=std::move(work);++geometry_waiting;
+        held.release();m.work=std::move(work);++working;++geometry_waiting;
     }
+    if(opening&&geometry_waiting)geometry_start_frames=geometry_opening.age+1;
     if(full)for(auto next=geometry_meshes.begin();next!=geometry_meshes.end();){const auto here=next++;auto& m=here->second;
         if(m.split&&!m.work&&geometry_frame-m.used>geometry_unseen){GeometryOriginal(m);geometry_meshes.erase(here);++geometry_dropped;}}
 }
@@ -163,7 +170,7 @@ struct GeometryFeature:On12Graphics::HookFeature {
     static void Report(std::ostringstream& text){
         LARGE_INTEGER f{};QueryPerformanceFrequency(&f);unsigned ready=0;for(const auto& m:geometry_meshes)ready+=m.second.split!=0;
         text<<",\"geometry_sequence\":"<<geometry_sequence<<",\"geometry_mode\":"<<geometry_mode<<",\"geometry_active\":"<<geometry_active<<",\"geometry_draws\":"<<geometry_draws<<",\"geometry_meshes\":"<<geometry_meshes.size()<<",\"geometry_ready\":"<<ready<<",\"geometry_waiting\":"<<geometry_waiting
-            <<",\"geometry_built\":"<<geometry_built<<",\"geometry_dropped\":"<<geometry_dropped<<",\"geometry_full\":"<<geometry_full<<",\"geometry_failed\":"<<geometry_failed<<",\"geometry_kb\":"<<geometry_bytes/1024<<",\"geometry_ticks\":"<<geometry_ticks<<",\"geometry_longest_us\":"<<(f.QuadPart?geometry_longest*1000000/f.QuadPart:0);
+            <<",\"geometry_start_frames\":"<<geometry_start_frames<<",\"geometry_built\":"<<geometry_built<<",\"geometry_dropped\":"<<geometry_dropped<<",\"geometry_full\":"<<geometry_full<<",\"geometry_failed\":"<<geometry_failed<<",\"geometry_kb\":"<<geometry_bytes/1024<<",\"geometry_ticks\":"<<geometry_ticks<<",\"geometry_longest_us\":"<<(f.QuadPart?geometry_longest*1000000/f.QuadPart:0);
     }
 };
 }

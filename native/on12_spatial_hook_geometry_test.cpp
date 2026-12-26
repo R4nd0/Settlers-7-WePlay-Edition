@@ -109,5 +109,10 @@ int main(int count, char** arguments) {
     Range r; CHECK(Map(8, 3, 100, 30, 90, 0, 60, 0, 0, 60, r) && r.vertices == 200 && r.triangles == 540 && !r.first); CHECK(!Map(8, 3, 100, 30, 90, 1, 60, 0, 0, 60, r)); CHECK(!Map(8, 3, 100, 30, 90, 0, 60, 0, 0, 31, r)); CHECK(!Map(1, 3, 100, 30, 90, 0, 60, 0, 0, 60, r));
     CHECK(Split(430, 70) == 6 && Split(60, 70) == 1 && Split(1e6f, 70) == MostSplit);
     for (int n = 1; n + 1 < count; n += 2) { const std::string name(arguments[n]); Whole(File<Vertex>(arguments[n]), File<std::uint16_t>(arguments[n + 1]), name.substr(name.find_last_of("/\\") + 1, 9).c_str(), false); }
+    // More work only in the first frames of a world, and not again after a short pause.
+    Opening o; int open = 0; for (int n = 0; n < 40; ++n) CHECK(!o.Next(false));
+    for (int n = 0; n < 200; ++n) open += o.Next(true); CHECK(open == int(Opening::Frames));
+    for (int n = 0; n < int(Opening::Pause) - 1; ++n) o.Next(false); CHECK(!o.Next(true));
+    for (int n = 0; n < int(Opening::Pause); ++n) o.Next(false); CHECK(o.Next(true)); CHECK(Opening().Next(true));
     std::printf(failures ? "%d checks failed\n" : "geometry: all checks passed\n", failures); return failures ? 1 : 0;
 }

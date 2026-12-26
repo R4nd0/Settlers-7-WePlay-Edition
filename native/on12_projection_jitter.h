@@ -10,6 +10,19 @@ struct ProjectionJitterStats {
     std::uint64_t applied=0,restored=0,translated_sets=0,logical_gets=0,readbacks=0,verified_frame=0;
     UINT verified_banks=0;HRESULT readback_result=E_PENDING;
 };
+// A scene that cannot be used for long gets no jitter, or it would only shimmer; now and then it is tried again.
+// Loading pictures and menus draw no scene. They say nothing about the next one and end the count, so that the
+// first frame of a new map can be used.
+class RejectedScene {
+public:
+    static constexpr std::uint64_t Patience=120,Period=240,Trial=16;
+    void Rejected(bool scene){run_=scene?run_+1:0;}
+    void Accepted(){run_=0;}
+    std::uint64_t Run()const{return run_;}
+    bool Jitter(std::uint64_t frame)const{return run_<Patience||frame%Period<Trial;}
+private:
+    std::uint64_t run_=0;
+};
 // Ordered API-level projection updates. Only the current projection bank is
 // translated; applications continue to read their original logical constants.
 class ProjectionJitter {

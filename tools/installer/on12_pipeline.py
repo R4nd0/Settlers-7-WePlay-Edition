@@ -978,7 +978,8 @@ class Session:
             if not self.armed:
                 ready = (state.get('initialized') is True and state.get('stopped') is False and state.get('scene_only') is True
                          and state.get('failure') == 0 and state.get('scene_extent_ready') is True
-                         and type(state.get('composite_draw_calls')) is int and state['composite_draw_calls'] > 0
+                         # The interface is enough: waiting for a world showed its first half second without the remaster.
+                         and any(type(state.get(key)) is int and state[key] > 0 for key in ('ui_draw_calls', 'composite_draw_calls'))
                          and all(state.get(key) is True for key in ('automatic_supported', 'reactive_supported',
                                                                      'taa_supported', 'continuous_taa_supported'))
                          and state.get('projection_jitter_hr') == 0 and state.get('native_jitter_remaining', 0) == 0

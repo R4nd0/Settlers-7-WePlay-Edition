@@ -516,6 +516,7 @@ once, 24 bytes per vertex, eight copies for batches. 28 to 320 triangles for a r
    cracks. An edge without exactly two sides keeps its line.
 4. Between two frames the new buffers take the place of the old ones in every pass at once.
    Shadows, depth, SSAO and camera motion fit without further work.
+   One mesh per frame; in the first frames of a world as many as fit into 8 ms (`ON12-LOADING.md`).
 
 The four distance steps of a rock are four meshes of the game. The three nearer ones get
 edges of about 70, 110 and 200 cm (switch value 1: 110, 170, 300), the farthest stays.
