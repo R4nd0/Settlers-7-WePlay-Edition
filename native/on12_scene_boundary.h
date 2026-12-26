@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 namespace On12Graphics {
@@ -26,7 +27,8 @@ public:
 #ifdef S7_ON12_SPATIAL_GPU_FIXTURE
     void FixtureUi(IDirect3DVertexShader9* v,IDirect3DPixelShader9* p){fixture_vertex_=v;fixture_pixel_=p;}
 #endif
-    void Reset(){for(auto& x:cache_)x={};count_=0;vertex_=pixel_=Role::Other;geometry_=false;projection_=0;}
+    size_t Programs()const{return count_;}
+    void Reset(){for(auto& x:cache_)x={};count_=0;place_={};vertex_=pixel_=Role::Other;geometry_=false;projection_=0;}
     bool NativeUi(IDirect3DDevice9* device,UINT width,UINT height)const{
         if(Current()!=Role::Ui)return false;
         std::array<float,16> m{};if(FAILED(device->GetVertexShaderConstantF(64,m.data(),4)))return false;
@@ -35,7 +37,9 @@ public:
     }
 private:
     struct Entry{Microsoft::WRL::ComPtr<IUnknown> object;Role role=Role::Other;bool vertex=false,geometry=false;UINT projection=0;};
-    std::array<Entry,512> cache_{};size_t count_=0;Role vertex_=Role::Other,pixel_=Role::Other;
+    // Entry of a program: the row its address falls on, checked, else a walk over all of them. A program
+    // without an entry is read anew at every bind, so there is room for more than a game has.
+    std::array<Entry,4096> cache_{};size_t count_=0;std::array<std::uint16_t,1024> place_{};Role vertex_=Role::Other,pixel_=Role::Other;
     bool geometry_=false;
     UINT projection_=0;
 #ifdef S7_ON12_SPATIAL_GPU_FIXTURE
@@ -43,7 +47,12 @@ private:
     Microsoft::WRL::ComPtr<IDirect3DPixelShader9> fixture_pixel_;
 #endif
     bool Cached(IUnknown* object,bool vertex,Role& role,bool* geometry=nullptr,UINT* projection=nullptr){if(!object){role=Role::Other;if(geometry)*geometry=false;if(projection)*projection=0;return true;}
-        for(size_t i=0;i<count_;++i)if(cache_[i].object.Get()==object&&cache_[i].vertex==vertex){role=cache_[i].role;if(geometry)*geometry=cache_[i].geometry;if(projection)*projection=cache_[i].projection;return true;}return false;}
+        const auto* found=Find(object,vertex);if(!found)return false;role=found->role;if(geometry)*geometry=found->geometry;if(projection)*projection=found->projection;return true;}
+    const Entry* Find(IUnknown* object,bool vertex){
+        const auto at=reinterpret_cast<std::uintptr_t>(object);auto& place=place_[(at>>4^at>>14)%place_.size()];
+        if(place<count_&&cache_[place].object.Get()==object&&cache_[place].vertex==vertex)return &cache_[place];
+        for(size_t i=0;i<count_;++i)if(cache_[i].object.Get()==object&&cache_[i].vertex==vertex){place=static_cast<std::uint16_t>(i);return &cache_[i];}
+        return nullptr;}
     template<class T> Role Classify(T* shader,bool vertex,bool* geometry=nullptr,UINT* projection=nullptr){
         if(geometry)*geometry=false;
         if(projection)*projection=0;
@@ -51,7 +60,7 @@ private:
 #ifdef S7_ON12_SPATIAL_GPU_FIXTURE
         if((vertex&&static_cast<IUnknown*>(shader)==fixture_vertex_.Get())||(!vertex&&static_cast<IUnknown*>(shader)==fixture_pixel_.Get()))return Role::Ui;
 #endif
-        for(size_t i=0;i<count_;++i)if(cache_[i].object.Get()==shader&&cache_[i].vertex==vertex){if(geometry)*geometry=cache_[i].geometry;if(projection)*projection=cache_[i].projection;return cache_[i].role;}
+        if(const auto* found=Find(shader,vertex)){if(geometry)*geometry=found->geometry;if(projection)*projection=found->projection;return found->role;}
         UINT bytes=0;Role role=Role::Other;bool geometry_candidate=false;UINT projection_register=0;
         if(SUCCEEDED(shader->GetFunction(nullptr,&bytes))&&bytes&&bytes<=65536&&(vertex||bytes==1108||bytes==2872||bytes==1740)){
             std::vector<unsigned char> code(bytes);std::string hash;
