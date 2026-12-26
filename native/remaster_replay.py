@@ -132,7 +132,7 @@ def batch(executable, frames, configs, output, sun, mode='batch', keep_raw=False
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('mode', choices=('replay', 'replay-warp', 'time'))
+    p.add_argument('mode', choices=('replay', 'replay-warp', 'time', 'time-stages'))
     p.add_argument('--build', type=Path, required=True)
     p.add_argument('--case', type=Path, required=True)
     p.add_argument('--sequence', type=int, required=True)
@@ -154,16 +154,17 @@ def main():
         sun = ranked[0][3].tolist()
         report.update(sun='estimated from the picture', candidates=[dict(correlation=round(float(c), 3), elevation=e, azimuth=a) for c, e, a, _ in ranked[:6]])
     executable = args.build / 'remaster_gpu.exe'
-    if args.mode != 'time':
+    if not args.mode.startswith('time'):
         report['runs'] = [batch(executable, [(args.case, args.sequence, args.frame, 'image')], configurations(args.configs), args.output, sun,
                                 'batch-warp' if args.mode.endswith('warp') else 'batch')]
         Image.fromarray(plane(source)[..., 2::-1].copy()).save(args.output / 'image-off.png')
     else:
-        text = args.output / 'frame.txt'
-        text.write_text(' '.join(map(repr, [meta['depth_scale'], *meta['jitter'], *meta['camera']])) + (' 1 ' + ' '.join(map(repr, sun)) if sun else ' 0'))
+        text, mask = args.output / 'frame.txt', name('sun-mask')
+        text.write_text(' '.join(map(repr, [meta['depth_scale'], *meta['jitter'], *meta['camera']])) + (' 1 ' + ' '.join(map(repr, sun)) if sun else ' 0') + (' 1' if mask.exists() else ''))
+        source = with_mask(source, mask, args.output / 'colour.bin')
         report['runs'] = []
         for width, height in args.size or [(1707, 960)]:
-            done = subprocess.run([str(executable), 'time', str(text), str(source), str(depth), str(reactive) if reactive.exists() else '-',
+            done = subprocess.run([str(executable), args.mode, str(text), str(source), str(depth), str(reactive) if reactive.exists() else '-',
                                    str(width), str(height), str(args.frames)], capture_output=True, text=True, timeout=600)
             if done.returncode:
                 raise SystemExit(done.stderr or done.stdout)

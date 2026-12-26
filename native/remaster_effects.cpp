@@ -28,7 +28,7 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
     const auto texture=[&](const wchar_t* name,DXGI_FORMAT format,std::uint32_t divisor=1){return graph.Texture({name,format,divisor});};
     const auto ran=[&graph](const char* name){const auto& r=graph.Ran();return std::uint32_t(std::find(r.begin(),r.end(),name)!=r.end());};
     const Id distance=texture(L"remaster distance",Distance),half=texture(L"remaster distance 1/2",Distance,2),quarter=texture(L"remaster distance 1/4",Distance,4),eighth=texture(L"remaster distance 1/8",Distance,8),
-        normal=texture(L"remaster normal",DXGI_FORMAT_R10G10B10A2_UNORM),broken=texture(L"remaster broken",Share,4),crowns=texture(L"remaster crowns",Share,4),
+        normal=texture(L"remaster normal",DXGI_FORMAT_R10G10B10A2_UNORM),jumps=texture(L"remaster jumps",Share,2),broken=texture(L"remaster broken",Share,4),crowns=texture(L"remaster crowns",Share,4),
         raw=texture(L"remaster occlusion raw",Share),occlusion=texture(L"remaster occlusion",Share),contact_raw=texture(L"remaster contact raw",Share),contact=texture(L"remaster contact",Share);
     if(out)*out={distance,normal};
     // Composites follow what runs, which the graph only knows per frame.
@@ -53,7 +53,7 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
 #define STAGE(entry) #entry,g_##entry,sizeof(g_##entry)
     PassDesc p;p.name="surface";p.helper=true;p.inputs=Need(Depth)|NeedCamera;p.constants=ambient;
     p.stages={{STAGE(Linearize),{Depth},{distance}},{STAGE(Halve),{distance},{half},2},{STAGE(Halve),{half},{quarter},4},{STAGE(Halve),{quarter},{eighth},8},{STAGE(Normals),{distance},{normal}}};add(p);
-    p={};p.name="crowns";p.helper=true;p.needs={"surface"};p.constants=ambient;p.stages={{STAGE(Broken),{distance,distance,distance,distance,distance,Color},{broken},4},{STAGE(Crowns),{broken},{crowns},4}};add(p);
+    p={};p.name="crowns";p.helper=true;p.needs={"surface"};p.constants=ambient;p.stages={{STAGE(Jumps),{distance,distance,distance,distance,distance,Color},{jumps},2},{STAGE(Broken),{distance,jumps},{broken},4},{STAGE(Crowns),{broken},{crowns},4}};add(p);
     p={};p.name="ambient_occlusion";p.needs={"surface"};p.constants=ambient;
     p.stages={{STAGE(Occlusion),{distance,half,quarter,eighth,normal},{raw}},{STAGE(DenoiseNear),{distance,raw},{occlusion}},{STAGE(DenoiseFar),{distance,occlusion},{raw}}};add(p);
     p={};p.name="contact_shadow";p.inputs=NeedSun;p.needs={"surface","crowns"};p.constants=ambient;
@@ -65,7 +65,7 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
     p={};p.name="shade";p.helper=true;p.needs={"surface","crowns"};p.follows={"ambient_occlusion","contact_shadow","bounce_light"};p.constants=ambient;
     p.stages={{STAGE(Apply),{distance,raw,contact,Reactive,normal,Color,bounce2,half,crowns},{ColorOut}}};add(p);
     // Indirect light replaces ambient_occlusion and bounce_light: with it on, "shade" leaves them out.
-    const Id emit2=texture(L"remaster emitted 1/2",Light,2),emit4=texture(L"remaster emitted 1/4",Light,4),emit8=texture(L"remaster emitted 1/8",Light,8),indirect=texture(L"remaster indirect",DXGI_FORMAT_R16G16B16A16_FLOAT),indirect2=texture(L"remaster indirect 2",DXGI_FORMAT_R16G16B16A16_FLOAT);
+    const Id emit2=texture(L"remaster emitted 1/2",Light,2),emit4=texture(L"remaster emitted 1/4",Light,4),emit8=texture(L"remaster emitted 1/8",Light,8),indirect=texture(L"remaster indirect",DXGI_FORMAT_R16G16B16A16_FLOAT,2),indirect2=texture(L"remaster indirect 2",DXGI_FORMAT_R16G16B16A16_FLOAT,2);
     const auto near_light=[settings](const Frame& f,void* data,size_t){
         struct {float ambient[6][4],unused[3][4];std::uint32_t mask,view,none[2];float values[24];} c{};const auto& s=*settings;const float unit=1/f.units_to_meters;
         for(unsigned n=0;n<6;++n)for(unsigned k=0;k<3;++k)c.ambient[n][k]=f.ambient[n][k];
@@ -75,31 +75,29 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
         static_assert(sizeof(c)==Graph::MaxConstants,"RelightConstants of remaster_ao.hlsl");
         std::memcpy(c.values,values,sizeof(values));c.mask=f.sun_mask;c.view=s.view;std::memcpy(data,&c,sizeof(c));};
     // Contact shadows of large and small things; replaces contact_shadow.
-    const Id sun_raw=texture(L"remaster sun contact raw",Share),sun_soft=texture(L"remaster sun contact",Share);
+    const Id sun_raw=texture(L"remaster sun contact raw",Share),foot_raw=texture(L"remaster foot raw",Share),far_raw=texture(L"remaster far shadow raw",Share),ground=texture(L"remaster ground shares",DXGI_FORMAT_R8G8B8A8_UNORM);
     p={};p.name="sun_contact";p.inputs=NeedSun;p.needs={"surface","crowns"};p.constants=near_light;
-    p.stages={{STAGE(SunRay),{distance,distance,distance,distance,normal,Color,distance,distance,crowns},{sun_raw}},{STAGE(SunSoft),{distance,sun_raw},{sun_soft}},
-        {STAGE(SunApply),{distance,sun_soft,distance,Reactive,normal,Color},{ColorOut}}};add(p);
+    p.stages={{STAGE(SunRay),{distance,distance,distance,distance,normal,Color,distance,distance,crowns},{sun_raw}}};add(p);
     // The foot of low things: takes some of the sky from the ground around them.
-    const Id foot_raw=texture(L"remaster foot raw",Share),foot_soft=texture(L"remaster foot",Share);
     p={};p.name="foot_shade";p.needs={"surface","crowns"};
-    p.constants=[near_light,settings](const Frame& f,void* data,size_t size){
+    const auto foot_light=[near_light,settings](const Frame& f,void* data,size_t size){
         near_light(f,data,size);const auto& s=*settings;const float unit=1/f.units_to_meters;const float foot[]{s.foot_metres*unit,s.foot_least_metres*unit,s.foot_most_metres*unit,s.foot_strength};
         std::memcpy(reinterpret_cast<float(*)[4]>(data)[6],foot,16);};
-    p.stages={{STAGE(FootRay),{distance,distance,distance,distance,normal,Color,distance,distance,crowns},{foot_raw}},{STAGE(SunSoft),{distance,foot_raw},{foot_soft}},
-        {STAGE(FootApply),{distance,foot_soft,distance,Reactive,normal,Color},{ColorOut}}};add(p);
-    const Id far_raw=texture(L"remaster far shadow raw",Share),far_soft=texture(L"remaster far shadow",Share);
+    p.constants=foot_light;p.stages={{STAGE(FootRay),{distance,distance,distance,distance,normal,Color,distance,distance,crowns},{foot_raw}}};add(p);
     p={};p.name="far_shadows";p.inputs=NeedSun;p.needs={"surface","crowns"};
     p.constants=[near_light,settings](const Frame& f,void* data,size_t size){
         near_light(f,data,size);const auto& s=*settings;const float unit=1/f.units_to_meters;auto* row=reinterpret_cast<float(*)[4]>(data);  // rows of RelightConstants
         const float share[]{s.far_shadow_fade_metres*unit,s.far_shadow_end_metres*unit,1,0},reach[]{s.far_shadow_metres*unit,s.far_shadow_thickness_metres*unit,s.far_shadow_height_metres*unit,s.far_shadow_strength},in[]{s.far_shadow_near_metres*unit,s.far_shadow_full_metres*unit,0,0};
-        std::memcpy(row[12],share,16);row[13][3]=0;std::memcpy(row[14],reach,16);std::memcpy(row[15],in,16);const std::uint32_t view=s.view==15?13:0;std::memcpy(&row[9][1],&view,4);};
-    p.stages={{STAGE(FarRay),{distance,distance,distance,distance,normal,distance,distance,distance,crowns},{far_raw}},{STAGE(SunSoft),{distance,far_raw},{far_soft}},
-        {STAGE(SunApply),{distance,far_soft,distance,Reactive,normal,Color},{ColorOut}}};add(p);
+        std::memcpy(row[12],share,16);std::memcpy(row[14],reach,16);std::memcpy(row[15],in,16);};
+    p.stages={{STAGE(FarRay),{distance,distance,distance,distance,normal,distance,distance,distance,crowns},{far_raw}}};add(p);
+    // One filter and one composite for the three.
+    p={};p.name="ground_shade";p.helper=true;p.needs={"surface"};p.follows={"sun_contact","foot_shade","far_shadows"};p.constants=foot_light;
+    p.stages={{STAGE(GroundSoft),{distance,sun_raw,far_raw,foot_raw},{ground}},{STAGE(GroundShade),{distance,distance,distance,Reactive,normal,Color,ground},{ColorOut}}};add(p);
     p={};p.name="indirect_light";p.needs={"surface","crowns"};p.constants=near_light;
     p.stages={{STAGE(Emit),{distance,distance,distance,distance,normal,Color},{emit2},2},{STAGE(EmitHalf),{distance,distance,distance,distance,normal,emit2},{emit4},4},{STAGE(EmitHalf),{distance,distance,distance,distance,normal,emit4},{emit8},8},
-        {STAGE(Trace),{distance,half,quarter,eighth,normal,emit2,emit4,distance,distance,emit8},{indirect}},{STAGE(Untile),{distance,distance,distance,distance,normal,indirect},{indirect2}},
-        {STAGE(SpreadA),{distance,distance,distance,distance,normal,indirect2},{indirect}},{STAGE(SpreadB),{distance,distance,distance,distance,normal,indirect},{indirect2}},
-        {STAGE(Indirect),{distance,distance,distance,Reactive,normal,Color,indirect2,distance,crowns},{ColorOut}}};add(p);
+        {STAGE(Trace),{distance,half,quarter,eighth,normal,emit2,emit4,distance,distance,emit8},{indirect},2},{STAGE(Untile),{half,distance,distance,distance,normal,indirect},{indirect2},2},
+        {STAGE(SpreadA),{half,distance,distance,distance,normal,indirect2},{indirect},2},{STAGE(SpreadB),{half,distance,distance,distance,normal,indirect},{indirect2},2},
+        {STAGE(Indirect),{distance,half,distance,Reactive,normal,Color,indirect2,distance,crowns},{ColorOut}}};add(p);
     // Sun and shade: the light of the game computed again and made clearer.
     const Id form_a=texture(L"remaster form distance",Distance,4),form_b=texture(L"remaster form distance 2",Distance,4),form=graph.Texture({L"remaster form",DXGI_FORMAT_R16G16B16A16_FLOAT,4,true}),form_raw=texture(L"remaster form raw",DXGI_FORMAT_R16G16B16A16_FLOAT,4),
         form_c=texture(L"remaster wide distance",Distance,4),wide=texture(L"remaster wide form",DXGI_FORMAT_R16G16B16A16_FLOAT,4),form_far=graph.Texture({L"remaster kept distance",Distance,4,true});
@@ -128,6 +126,12 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
         {STAGE(WetLand),{kept},{wet},1,Grid},{STAGE(Mist),{kept,wet},{mist_a},1,Grid},{STAGE(SoftMist),{mist_a},{mist_b},1,Grid},{STAGE(ValleyFog),{mist_b,distance,Color},{ColorOut}}};add(p);
     const Id open=texture(L"remaster open air",Share,4),beam=texture(L"remaster shafts",Share,4);
     p={};p.name="light_shafts";p.inputs=NeedSun;p.needs={"surface"};p.constants=look;
+    // The usual view has the sun behind the camera. Glow() of the ray nearest to the sun: below this the pass adds
+    // less than a fifth of a display step.
+    p.idle=[settings](const Frame& f){
+        FrameConstants c;if(settings->view||!BuildFrameConstants(f,c))return false;double along=0;for(unsigned k=0;k<3;++k)along+=static_cast<double>(c.sun[k])*c.forward[k];
+        const double x=(std::max)(std::fabs(c.ray[2]),std::fabs(c.ray[0]*c.size[0]+c.ray[2])),y=(std::max)(std::fabs(c.ray[3]),std::fabs(c.ray[1]*c.size[1]+c.ray[3]));
+        const double apart=std::acos((std::min)((std::max)(along,-1.),1.))-std::atan(std::sqrt(x*x+y*y)),glow=apart>0?std::pow(.5+.5*std::cos(apart),6):1;return glow*settings->shaft_strength<.0008;};
     p.stages={{STAGE(Open),{quarter},{open},4},{STAGE(ShaftNear),{open},{beam},4},{STAGE(ShaftFar),{beam},{open},4},{STAGE(Shafts),{distance,open,Color},{ColorOut}}};add(p);
     const Id tone=texture(L"remaster tone",Scalar,4),base=texture(L"remaster base tone",Scalar,4),part=texture(L"remaster base part",Scalar,4);
     p={};p.name="tone";p.helper=true;p.constants=look;p.stages={{STAGE(ToneMap),{Color},{tone},4},{STAGE(BaseA),{tone},{base},4},{STAGE(BaseB),{base},{part},4},{STAGE(BaseC),{part},{base},4}};add(p);
@@ -143,7 +147,7 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
     // in the pictures moves no cloud.
     struct Air {std::chrono::steady_clock::time_point last{};double seconds=0;};const auto wind=std::make_shared<Air>();
     const Id clouds=graph.Texture({L"remaster clouds",DXGI_FORMAT_R16G16_FLOAT,1,false,512});
-    p={};p.name="cloud_shadows";p.inputs=NeedSun;p.needs={"surface"};
+    p={};p.name="cloud_shadows";p.inputs=NeedSun;p.needs={"surface"};p.idle=[settings](const Frame& f){return !settings->view&&CloudLight(f)<=0;};
     p.constants=[settings,wind](const Frame& f,void* data,size_t){
         struct {float taken[6][4],cloud[4],way[4],map[4];std::uint32_t mask,view,none[2];} c{};const auto& s=*settings;const float unit=1/f.units_to_meters,light=CloudLight(f);
         const auto taken=CloudTaken(f);for(unsigned k=0;k<3;++k)c.taken[0][k]=taken[k];

@@ -38,10 +38,12 @@ public:
     // leaves the input as it is.
     HRESULT Record(ID3D12GraphicsCommandList* list,const Frame& frame,ID3D12Resource** colour){
         const HRESULT hr=graph_->Record(list,frame,colour);if(FAILED(hr))return hr;if(FAILED(graph_->Error()))error_=graph_->Error();
-        ran_=0;for(const auto& name:graph_->Ran()){const auto n=TimerIndex(name.c_str());if(n<Timers)ran_|=1u|1u<<n;}
+        ran_=0;for(const auto& name:graph_->Ran()){const auto n=TimerIndex(name.c_str());if(n<Timers)ran_|=1u|1u<<n;}if(ran_)ran_|=1u<<(Timers-1);
         for(const auto& t:graph_->Timings()){const auto n=TimerIndex(t.name.c_str());if(n<Timers){sums_[n]+=t.milliseconds;++counts_[n];}}
         drift_={};if(ran_>>TimerIndex("cloud_shadows")&1)drift_=CloudTaken(frame);return S_OK;
     }
+    // How long this frame waited for the card to finish the one before (see TimerNames).
+    void Waited(double milliseconds){if(enabled_){sums_[Timers-1]+=milliseconds;++counts_[Timers-1];}}
     // Light that moves all the time (cloud shadows): the passes multiplied the picture by 1 - its alpha * this. 0: none.
     std::array<float,3> Drift()const noexcept{return drift_;}
     // Averages since the previous report.
