@@ -235,6 +235,10 @@ Second gate, 17 stops each, against the same path with everything off:
 So the figures of the last column come from the true shape of the ground alone (feet of rocks, edges of hills). At one place of
 map 12, 831 m away, that shows bare ground where the coarse hill of the original lets rocks look out.
 
+**Remaster Subtle**, map 7, zoom, 2026-12-26, adapter f5b0ac1a, payload w44: 237 pixels a step at +400 % (3,715 with the
+switches off) and 319 at the default detail. All switches active, no errors. Second gate at +400 %, 29 stops, all but the fine ground: 201 pixels,
+all people that had moved. Second gate at the default detail and cost with Subtle: not measured, waived by the owner 2026-12-26.
+
 **Cost**, camera still, 1920x1080, +400 %, two starts each, three stops of the zoom; mean of the least value of each start:
 
 | Place | Main thread, on against off | GPU, on against off |
@@ -331,6 +335,13 @@ and the laboratory's list of adapters, not from a log inside the game.
 
 ## 9. Open points (nothing is cured here any more before the release)
 
+- **Rocks still change their shape at once at 350 m of true distance, at the default detail.** There a map cell becomes part of a
+  ready-made group, which has each rock in the shape for 373 m; a rock that still had a finer shape changes hard, as in the
+  original. Map 7 with Subtle: about 80 pixels a step, rocks of up to 25 pixels in height. Not seen at +400 %, where both
+  shapes are the same. It lies in the adapter, so Full has it too (not filmed there). A cure would let single rocks dissolve
+  into the shape of their group before 325 m; that needs a new adapter.
+- Subtle uses the same switches as Full. It has neither the remodelled tree cards nor the ground shadows of far trees: trees
+  change their shape more while they dissolve, and woods beyond 227 m stand without shadows.
 - Main thread on a large town (save 69) at +400 %: up to +1.9 ms instead of +1 ms.
 - Trees in ready-made groups (beyond 250 m to the middle of their cell) cast no shadow; shadows of trees dissolve before, from 170 m on.
 - Buildings, bridges and huts end at 1,641 m. More than 8,192 models at once were not measured for cost.
