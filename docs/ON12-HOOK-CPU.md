@@ -1,6 +1,6 @@
 # CPU cost of the On12 hook per draw
 
-> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md).
+> **Status: current**, 2026-12-27. Part of the [remaster documentation](REMASTER.md).
 
 How the render thread spends its time with the remaster on, what was changed on
 2026-12-25, and what is still open. Test copy, save 69, turn 56440, paused still
@@ -195,3 +195,65 @@ in change, or no change for objects of a few pixels, would lower it further.
 
 `presents` in the live report moves in steps of 20 frames. A short window has to begin and end when it changes; without that,
 single values are off by up to a third.
+
+## Calls of the game that need no work
+2026-12-27. The timers of the live report cover about 1 ms of the 9.5 ms main thread time at +400 %, and they overlap:
+`scene_render_ticks` (0.45 ms a frame) contains `scene_unwrap` (0.20, it waits for the worker of `d3d9.dll`) and the submit (0.15 to 0.22).
+The cost per constant set, program change and draw has no timer. `on12_hook_cost_gpu.h` measures it.
+
+| call | before | now |
+|---|---|---|
+| set of vertex constants | `Guard`, then the search for a shifted bank | without `Guard` when it does not touch the applied bank: only registers are compared and the values go on as they are |
+| set of the camera (applied bank) | `VirtualQuery` over the caller's pages, then a copy | the copy itself, under an exception handler. Memory that cannot be read still gives `D3DERR_INVALIDCALL` and sets nothing |
+| `SetVertexShader`, `SetPixelShader` | a walk over up to 512 programs; the next draw asked the device for the pair | a table by address, checked; the pair follows the game's own binds |
+| draw, projection | `Guard` and `BeforeDraw` for every draw | not entered when `Settled` says that it would change nothing |
+| draw to a target that is neither depth pass nor scene colour | `Guard`, two hooks that leave at their first test | the same test before the `Guard` |
+| depth draw | c12 to c17 read from the device | read once, then kept until something may have changed them |
+
+What ends the remembered values:
+
+- **Pair of programs**: a state block, `Present`, Reset, recording or suspend, a failed bind, a program the boundary holds no reference to, any
+  other bind in between (`shader_generation` must be exactly one further). Then the device is asked, as before.
+- **c12 to c17**: every set that touches one of them, from any thread, a state block, `Present`, Reset.
+- Without the draw cache (camera motion mode bit 64) neither is used.
+
+The table of programs has 4,096 rows, not 512. A program without a row was read anew at every bind.
+
+### Measured in the fixture
+Thread cycles of the main thread, ns per call, best of 15 batches, two runs each, real wrapper and D3D9On12 runtime. Only
+the calls are measured, with cached memory and small pictures. It is no frame time of the game.
+
+| call | without hook | before | now |
+|---|---:|---:|---:|
+| world matrix | 39 to 62 | 80 to 88 | 53 to 56 |
+| camera | 45 to 52 | 477 to 495 | 97 to 135 |
+| pair of programs | 59 to 77 | 188 to 204 | 94 to 97 |
+| world matrix, pair and colour draw | | 650 to 688 | 353 to 363 |
+| colour draw, held | 17 | 138 to 143 | 129 to 130 |
+| colour draw, exchanged each time | 17 | 175 to 181 | 141 to 147 |
+| depth draw | 17 | 169 to 170 | 135 |
+| shadow draw | 17 | 135 to 141 | 92 to 94 |
+| bones | | 217 to 223 | 201 to 209 |
+
+### Expected in the game, not measured
+About 0.5 ms of the main thread at +400 %, between 0.3 and 1.0. The calls per frame are an estimate, so this is uncertain. The live report now
+counts them: `constant_sets`, `constant_translations`, `program_binds` (all since the start), `program_objects` (rows in use).
+
+### Proof
+- `on12_projection_jitter_fixture.cpp`: 200,000 random calls against a model of the constants. Whenever `Settled` or `Untouched` says yes, the full call
+  changes nothing, or sends what it was given. Unreadable memory, wholly or in part, and guard pages set nothing.
+- `Trace` in `on12_hook_cost_gpu.h`: 18,000 random calls through the installed hooks (programs, constants, targets, blocks recorded, created and applied, draws).
+  After each one outside a recording the pair, its roles, c12 to c17 and all constants are compared with the device and a model, and each depth draw is classified once. With
+  the invalidation of c12 to c17 or the test for recording and suspend left out on purpose, it fails.
+
+`S7_ON12_HOOK_COST=1` makes the GPU fixture print the costs; `Trace` always runs.
+
+### No use, left out
+- A bit filter for `SetTexture` with 24 scene targets: 2 ns per call.
+- `SetRenderTarget` and `SetDepthStencilSurface` with a render size below the output cost 1.1 us each. About 34 changes a frame are under 0.1 ms, and
+  at native size the path is not used.
+
+### Seen, older than this change and not changed
+- `CreateStateBlock` inside the scene keeps the shifted camera of the applied bank, because it does not suspend the shift. `Capture` and recorded blocks do.
+- A block of everything (`D3DSBT_ALL`) does not bring back c128 to c255 when applied. The bare device of the runtime does the same.
+- `on12_scene_targets_build.ps1` does not link: `on12_rest_hold.cpp` is missing in its list.

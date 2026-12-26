@@ -107,7 +107,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
         DropOutput();
         ++resets;
     }
-    const HRESULT result=original_reset(d,parameters);
+    const HRESULT result=original_reset(d,parameters);if(SUCCEEDED(result)&&d==admitted)block_recording=false;
     if(SUCCEEDED(result)&&SceneOwn(d))SceneAccess([&]{if(projection_jitter)projection_jitter->Resume();scene->ResetSucceeded();boundary->Refresh(d);
         ComPtr<IDirect3DSurface9> buffer;D3DSURFACE_DESC desc{};auto extent=context->NativeDevice()->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&buffer);
         if(SUCCEEDED(extent))extent=buffer->GetDesc(&desc);

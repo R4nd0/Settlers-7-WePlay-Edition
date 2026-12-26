@@ -243,6 +243,11 @@ bool PoseRepeated(std::uint64_t hash){
 // reads just the registers it has loaded.
 On12Graphics::ShaderPose draw_pose;
 bool DepthDrawDissolves()noexcept;  // on12_spatial_hook_dissolve.h
+// c12 to c17 as the game has set them, from the device once and then from here until something may have changed them.
+bool CameraRows(float* rows)noexcept{
+    if(!draw_cache_enabled||!camera_rows_known){if(FAILED(projection_jitter->GetConstants(12,camera_rows.data(),6)))return false;camera_rows_known=draw_cache_enabled;}
+    std::memcpy(rows,camera_rows.data(),sizeof(camera_rows));return true;
+}
 void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
     if(!AutomaticActive()||!automatic_motion||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry())return;
     std::optional<Guard> guard;if(!draw_guarded)guard.emplace();Scope scope;
@@ -269,7 +274,7 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
                 world_loaded=true;machine=!PoseRepeated(PoseHash(pose.floats.data(),shader.Get(),bones));if(machine)++machine_moving;}}
         const bool full_pose=!(camera_motion_mode&1)||(!dissolving&&((skinned&&!(camera_motion_mode&4))||machine||wind||camera_motion_opened_frame!=presents+1));
         if(full_pose?(FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16)))
-            :FAILED(projection_jitter->GetConstants(12,pose.floats.data()+48,6))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
+            :!CameraRows(pose.floats.data()+48)){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         // Without the world matrix (c68) no object can match; Resolve costs several system calls.
         if(skinned&&motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();if(full_pose||world_loaded)object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
         if(object)++automatic_object_tags;

@@ -44,25 +44,22 @@ public:
             stats_.verified_frame=frame_;stats_.verified_banks|=1u<<index;
         }return S_OK;
     }
+    // The values go on as they are: SetConstants then only compares registers and needs no floating-point state.
+    bool Untouched(UINT first,UINT count)const{return applied_<0||!Intersects(first,count,Slot(applied_));}
     HRESULT SetConstants(UINT first,const float* values,UINT count,bool recording){
         if(Foreign()){ForeignMutation();return set_(device_,first,values,count);}
         if(!enabled_&&applied_<0)return set_(device_,first,values,count);
         if(!count||first>=256||count>256-first||!values)return set_(device_,first,values,count);
-        const bool overlap=applied_>=0&&Intersects(first,count,Slot(applied_));
-        std::array<float,1024> physical;
-        if(overlap&&!recording){
-            if(!WaterOn12Identity::Range(values,static_cast<size_t>(count)*16))return D3DERR_INVALIDCALL;
-            std::memcpy(physical.data(),values,static_cast<size_t>(count)*16);
-            const UINT slot=Slot(applied_);
-            for(UINT n=0;n<count;++n)if(first+n>=slot&&first+n<slot+4){physical[n*4]+=2*jitter_[0]/width_*values[n*4+3];physical[n*4+1]-=2*jitter_[1]/height_*values[n*4+3];}
-        }
-        const auto hr=set_(device_,first,overlap&&!recording?physical.data():values,count);if(FAILED(hr))return hr;
-        for(int index=0;index<5;++index)if(Intersects(first,count,Slot(index))){
-            if(index==applied_&&!recording){const UINT slot=Slot(index);
-                for(UINT n=0;n<count;++n)if(first+n>=slot&&first+n<slot+4)std::memcpy(banks_[index].logical.data()+(first+n-slot)*4,values+n*4,16);
-            }else banks_[index].known=false;
-        }
-        if(overlap&&!recording)++stats_.translated_sets;return hr;
+        if(!recording&&!Untouched(first,count))return SetTranslated(first,values,count);
+        const auto hr=set_(device_,first,values,count);if(FAILED(hr))return hr;
+        for(int index=0;index<5;++index)if(Intersects(first,count,Slot(index)))banks_[index].known=false;
+        return hr;
+    }
+    // Nothing to apply or take back before this draw: BeforeDraw would return S_OK and change nothing.
+    bool Settled(UINT projection,UINT physical_width,UINT physical_height)const{
+        if(!enabled_&&applied_<0)return true;if(foreign_.load(std::memory_order_acquire))return false;
+        const int index=!enabled_||ui_||suspended_||physical_width!=width_||physical_height!=height_?-1:Index(projection);
+        return applied_==index;
     }
     HRESULT GetConstants(UINT first,float* values,UINT count){
         const auto hr=get_(device_,first,values,count);if(FAILED(hr)||Foreign()||applied_<0||!count||first>=256||count>256-first)return hr;
@@ -87,7 +84,25 @@ public:
     void ForeignMutation(){if(armed_.load(std::memory_order_acquire))foreign_.store(true,std::memory_order_release);}
 private:
     struct Bank{std::array<float,16> logical{};bool known=false;};
-    static UINT Slot(int index){const UINT slots[]{12,64,70,72,96};return slots[index];}
+    static UINT Slot(int index){static constexpr UINT slots[]{12,64,70,72,96};return slots[index];}
+    // Reads the caller's values once. Memory that cannot be read gives false, as a walk over its pages did
+    // before; that walk was one system call or more for every camera the game sets.
+    __declspec(noinline) static bool Read(float* to,const float* from,size_t bytes){
+        const auto start=reinterpret_cast<ULONG_PTR>(from);if(start<0x10000||start>=0xffff0000||bytes>0xffff0000-start)return false;
+        __try{std::memcpy(to,from,bytes);return true;}
+        __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION||GetExceptionCode()==EXCEPTION_GUARD_PAGE||GetExceptionCode()==EXCEPTION_IN_PAGE_ERROR?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH){return false;}
+    }
+    // The applied bank gets the shifted values, and its own ones are remembered.
+    __declspec(noinline) HRESULT SetTranslated(UINT first,const float* values,UINT count){
+        std::array<float,1024> physical;if(!Read(physical.data(),values,static_cast<size_t>(count)*16))return D3DERR_INVALIDCALL;
+        const UINT slot=Slot(applied_);
+        for(UINT n=0;n<count;++n)if(first+n>=slot&&first+n<slot+4){physical[n*4]+=2*jitter_[0]/width_*values[n*4+3];physical[n*4+1]-=2*jitter_[1]/height_*values[n*4+3];}
+        const auto hr=set_(device_,first,physical.data(),count);if(FAILED(hr))return hr;
+        for(int index=0;index<5;++index)if(Intersects(first,count,Slot(index))){
+            if(index==applied_){for(UINT n=0;n<count;++n)if(first+n>=slot&&first+n<slot+4)std::memcpy(banks_[index].logical.data()+(first+n-slot)*4,values+n*4,16);}
+            else banks_[index].known=false;}
+        ++stats_.translated_sets;return hr;
+    }
     static int Index(UINT slot){for(int n=0;n<5;++n)if(Slot(n)==slot)return n;return -1;}
     static bool Intersects(UINT first,UINT count,UINT slot){return first<slot+4&&first+count>slot;}
     bool Foreign()const{return owner_&&owner_!=GetCurrentThreadId();}

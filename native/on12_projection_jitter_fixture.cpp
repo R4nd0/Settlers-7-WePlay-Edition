@@ -76,6 +76,28 @@ int main(){
     REQUIRE(On12Graphics::Temporal::UpscaleJitterPhases(1280,720,1920,1080)==18);
     REQUIRE(On12Graphics::Temporal::UpscaleJitterPhases(960,540,1920,1080)==32&&On12Graphics::Temporal::UpscaleJitterPhases(1920,1080,1920,1080)==8);
     REQUIRE(!On12Graphics::Temporal::UpscaleJitterPhases(1280,720,1920,1200)&&!On12Graphics::Temporal::UpscaleJitterPhases(0,720,1920,1080));
+    // Settled and Untouched: whenever they say yes, the full call changes nothing in the device, or sends what it was given.
+    {std::uint32_t random=1;const auto next=[&](unsigned n){random=random*1664525u+1013904223u;return (random>>8)%n;};std::uint64_t frame=100;unsigned settled=0,plain=0,shifted=0;
+        On12Graphics::ProjectionJitter ordered;Device target;auto* to=reinterpret_cast<IDirect3DDevice9*>(&target);REQUIRE(SUCCEEDED(ordered.Initialize(to,Set,Get)));std::array<float,1024> model{};
+        for(unsigned n=0;n<200000;++n){const unsigned kind=next(40);
+            if(kind==0){REQUIRE(SUCCEEDED(ordered.Begin(++frame,1280,720,next(4)!=0)));}
+            else if(kind==1){REQUIRE(SUCCEEDED(ordered.Ui()));}
+            else if(kind==2){REQUIRE(SUCCEEDED(ordered.Suspend())&&target.values==model&&SUCCEEDED(ordered.Resume()));}
+            else if(kind<20){const unsigned slots[]{0,12,64,70,72,96};const unsigned slot=slots[next(6)],width=next(8)?1280:512;
+                const bool easy=ordered.Settled(slot,width,720);const auto before=target;REQUIRE(SUCCEEDED(ordered.BeforeDraw(slot,width,720)));
+                if(easy){++settled;REQUIRE(before.values==target.values&&before.sets==target.sets&&before.gets==target.gets);}}
+            else{const unsigned first=next(110),count=1+next(16);std::array<float,64> values{};for(auto& v:values)v=static_cast<float>(next(1000))*.01f;
+                const bool easy=ordered.Untouched(first,count);REQUIRE(SUCCEEDED(ordered.SetConstants(first,values.data(),count,false)));std::memcpy(model.data()+first*4,values.data(),count*16);
+                if(easy){++plain;REQUIRE(!std::memcmp(target.values.data()+first*4,values.data(),count*16));}else ++shifted;}
+            std::array<float,1024> seen{};REQUIRE(SUCCEEDED(ordered.GetConstants(0,seen.data(),256))&&seen==model);}
+        std::fprintf(stderr,"ordered calls: settled %u, untouched %u, translated or recorded %u\n",settled,plain,shifted);REQUIRE(settled>10000&&plain>10000&&shifted>1000);REQUIRE(SUCCEEDED(ordered.Stop())&&target.values==model);
+        // Values that cannot be read, wholly or in part, set nothing.
+        SYSTEM_INFO system{};GetSystemInfo(&system);const DWORD page=system.dwPageSize;auto* memory=static_cast<char*>(VirtualAlloc(nullptr,page*2,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));REQUIRE(memory);DWORD old=0;
+        REQUIRE(SUCCEEDED(ordered.Begin(++frame,1280,720,true))&&SUCCEEDED(ordered.BeforeDraw(12,1280,720)));
+        for(const DWORD protection:{DWORD(PAGE_NOACCESS),DWORD(PAGE_READWRITE|PAGE_GUARD)})for(const DWORD at:{page,page-32}){REQUIRE(VirtualProtect(memory+page,page,protection,&old));
+            const auto before=target;REQUIRE(ordered.SetConstants(12,reinterpret_cast<float*>(memory+at),4,false)==D3DERR_INVALIDCALL&&before.values==target.values&&before.sets==target.sets);}
+        REQUIRE(ordered.SetConstants(12,reinterpret_cast<const float*>(16),4,false)==D3DERR_INVALIDCALL&&VirtualProtect(memory+page,page,PAGE_READWRITE,&old)&&SUCCEEDED(ordered.SetConstants(12,reinterpret_cast<float*>(memory+page-32),4,false)));
+        VirtualFree(memory,0,MEM_RELEASE);}
     REQUIRE(SUCCEEDED(Set(raw,12,matrix.data(),4)));
     for(unsigned frame=8;frame<44;++frame){
         REQUIRE(SUCCEEDED(jitter.Begin(frame,1280,720,true,18))&&jitter.Phases()==18&&jitter.Jitter()==On12Graphics::Temporal::Jitter(frame,18));
