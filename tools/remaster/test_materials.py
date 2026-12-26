@@ -54,6 +54,17 @@ class MaterialTests(unittest.TestCase):
             self.assertLess(found[name]['instructions'], 512)
         self.assertGreater(found['Remaster_PSWall']['instructions'], found['Remaster_PSCut']['instructions'])
 
+    def test_forms_are_measured_with_the_player_colour(self):
+        # Cloth in a player's colour is black in the picture; its stripes came out nearly black.
+        for name, (_, _, before) in materials.PROGRAMS['Entity'].items():
+            at, drawn = before.find('SurfacePlayer('), before.find('RemasterSurfaces(')
+            self.assertEqual(at >= 0, 'PlayerColor' in name, name)
+            self.assertTrue(at < drawn or drawn < 0 and at < 0, name)
+        text = materials.source_text()
+        body = text[text.index('void RemasterSurfaces('):text.index('// surfaces: end')]
+        self.assertNotIn('tex2Dgrad(g_BaseMap', body)
+        self.assertIn('SurfacePlayer(i.m_PlayerColor)', (materials.SOURCE.parent / 'remaster_units.hlsl').read_text('ascii'))
+
     def test_other_source_shape_is_refused(self):
         with self.assertRaises(ValueError):
             materials.compose('float4 x;', 'ATI', '', {}, False)
