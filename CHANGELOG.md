@@ -13,10 +13,12 @@ Development-Version. / Development version. [Notes](docs/RC4.21-DEV.5-RELEASE-NO
 
 **Deutsch**
 
+- **Mehrspieler-Spielstände mit der Gold Edition:** Der Raum endet nach dem Laden nicht mehr.
 - **Seltener Absturz beim Beenden im Grafikmodus D3D12 behoben.**
 
 **English**
 
+- **Multiplayer saves with the Gold Edition:** The room no longer ends after loading.
 - **Rare crash while closing in the D3D12 graphics mode fixed.**
 
 ## rc4.21-dev.4 (2026-12-27)
