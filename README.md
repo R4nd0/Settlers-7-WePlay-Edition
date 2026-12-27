@@ -1,8 +1,8 @@
 # Settlers 7: WePlay Edition
 
-**[Windows x64 — rc4.20 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.20/Setup.exe)** · **[Linux x64 — rc4.11](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz)**
+**[Windows x64 — rc4.21 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.21/Setup.exe)** · **[Linux x64 — rc4.11](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz)**
 
-[Windows release notes](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.20) · [Windows SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.20/SHA256SUMS) · [Linux SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/SHA256SUMS) · [Discord](https://discord.gg/j2eQgVzssc)
+[Windows release notes](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.21) · [Windows SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.21/SHA256SUMS) · [Linux SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/SHA256SUMS) · [Discord](https://discord.gg/j2eQgVzssc)
 
 The Windows launcher defaults to **Stable**. Switch to **Development** under **Updates → Release channel**. [Release channels and branches](docs/RELEASE-CHANNELS.md)
 
@@ -41,7 +41,7 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 
 ### D3D12 Remaster
 
-New surfaces for ground, rock, water, plants and buildings, richer light and shadow, and soft changes between coarse and fine models when you zoom, all drawn while the game runs. Story, rules, models, sound and videos stay original, and players with and without it can play together. It belongs to the **Development** channel; older versions do not have it yet.
+New surfaces for ground, rock, water, plants and buildings, richer light and shadow, and soft changes between coarse and fine models when you zoom, all drawn while the game runs. Story, rules, models, sound and videos stay original, and players with and without it can play together. It is part of rc4.21 and newer.
 
 [Player guide to the remaster](docs/REMASTER-GUIDE.md#english) · [Developer documentation](docs/REMASTER.md)
 
@@ -56,7 +56,7 @@ New surfaces for ground, rock, water, plants and buildings, richer light and sha
 
 ## Deutsch
 
-Mit **[Setup.exe für rc4.20 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.20/Setup.exe)** installierst oder aktualisierst du WePlay für **Gold Edition 1.12.1396, Ubisoft History Edition und Steam History Edition**. WePlay verwendet deine Originaldateien, um eine getrennte Spielkopie mit eigenem Profil anzulegen.
+Mit **[Setup.exe für rc4.21 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.21/Setup.exe)** installierst oder aktualisierst du WePlay für **Gold Edition 1.12.1396, Ubisoft History Edition und Steam History Edition**. WePlay verwendet deine Originaldateien, um eine getrennte Spielkopie mit eigenem Profil anzulegen.
 
 Unter **Updates → Release-Kanal** kannst du zwischen **Stable** und **Development** wechseln.
 
@@ -74,7 +74,7 @@ Die Windows-Einrichtung aktualisiert die Netzfilter der Spielkopie auf explizite
 
 ### D3D12 Remaster
 
-Neue Oberflächen für Boden, Fels, Wasser, Pflanzen und Gebäude, reicheres Licht und Schatten und weiche Übergänge zwischen groben und feinen Modellen beim Zoomen, alles gezeichnet, während das Spiel läuft. Geschichte, Regeln, Modelle, Ton und Videos bleiben original, und Spieler mit und ohne Remaster können zusammen spielen. Es gehört zum Kanal **Development**; ältere Versionen haben es noch nicht.
+Neue Oberflächen für Boden, Fels, Wasser, Pflanzen und Gebäude, reicheres Licht und Schatten und weiche Übergänge zwischen groben und feinen Modellen beim Zoomen, alles gezeichnet, während das Spiel läuft. Geschichte, Regeln, Modelle, Ton und Videos bleiben original, und Spieler mit und ohne Remaster können zusammen spielen. Es ist ab rc4.21 enthalten.
 
 [Anleitung zum Remaster](docs/REMASTER-GUIDE.md)
 

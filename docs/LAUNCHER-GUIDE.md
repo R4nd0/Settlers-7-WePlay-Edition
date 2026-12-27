@@ -93,7 +93,7 @@ ob er auf deinem PC läuft, und nimmt sonst „DXVK (kompatible Grafik)“. Gete
 auf einer AMD Radeon RX 9070 XT.
 
 In diesem Modus steht **Remaster** auf „Voll“, solange du nichts anderes speicherst; „Dezent“ und „Aus“ sind
-möglich. Das Remaster gehört zum Kanal Development;
+möglich. Das Remaster ist ab rc4.21 enthalten;
 ältere Versionen haben es noch nicht. Alle Einstellungen, Voraussetzungen und Antworten bei Problemen:
 [Anleitung zum Remaster](REMASTER-GUIDE.md).
 

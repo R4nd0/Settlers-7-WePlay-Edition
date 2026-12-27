@@ -2,7 +2,7 @@
 
 *Stand: 26. Dezember 2026 · [English version below](#english)*
 
-> Das Remaster gehört zum Kanal **Development**. Siehst du die Einstellung „Remaster“ im Launcher nicht,
+> Das Remaster ist ab **rc4.21** enthalten. Siehst du die Einstellung „Remaster“ im Launcher nicht,
 > hat deine Version sie noch nicht. Getestet ist es bisher nur auf **einem PC mit einer AMD Radeon RX 9070 XT**.
 
 ![Stadtplatz: links Original, rechts Remaster](screenshots/remaster/town.jpg)
@@ -268,7 +268,7 @@ Technisch übersetzt eine WePlay-Version von Microsofts D3D9On12 das Spiel nach 
 
 *State: 26 December 2026*
 
-> The remaster belongs to the **Development** channel. If the launcher shows no "Remaster" setting,
+> The remaster is part of **rc4.21** and newer. If the launcher shows no "Remaster" setting,
 > your version does not have it yet. So far it was tested only on **one PC with an AMD Radeon RX 9070 XT**.
 
 ![Town square: original on the left, remaster on the right](screenshots/remaster/town.jpg)
