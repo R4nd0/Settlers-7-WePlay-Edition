@@ -461,7 +461,8 @@ touched. A slow processor triggers nothing. Live report: `remaster_wanted` (the 
 `remaster_enabled` (what runs), `remaster_relief` (step), `remaster_relief_changes`, `remaster_fps`.
 Tests: `on12-remaster-relief.private.command`, four 32-bit values: 16, 1, sequence, mode
 (0 automatic, 1 never, 2 to 4 step 1 to 3 for good). *Checked in the fixture `on12_frame_pacing_fixture.cpp`
-with whole simulated sessions; not yet seen on a weak card.*
+with whole simulated sessions; in the game the forced steps 1 to 3 switch the
+passes as in the table and the river view stays alike (2026-12-27). The automatic change is not yet seen on a weak card.*
 
 **Version 4 in the game** (*observed*, 2560x1440, FSR Quality, 1696x954 rendered, ground and water
 replacements on, save 69, paused): all passes 1.13 ms in the town, 0.86 at the river, 1.17 in the forest;

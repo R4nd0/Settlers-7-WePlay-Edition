@@ -101,7 +101,8 @@ Toggle, minimise, resize, Alt+Tab, other monitor, killed worker: passed. Two gap
 
 ## 8. Open
 
-- `GenerationGuard` in the game: does the switch show, and is 40 / 48 fps the right pair?
+- `GenerationGuard` works in the game (2026-12-27, 180 Hz, artificial load): held at 32 fps with the cap going from 45 to 60, back at 45 about 8 s after the load ended.
+  Open: does a player see the switch in motion? The slow first seconds of a world can also hold it once.
 - VRR, borderless with tearing, AMD's driver-assisted pacing; refresh rates other than 60 and 180 Hz.
 - Known limits of the generator at screen edges and behind objects: FidelityFX issues
   [190](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/190), [197](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/197),
