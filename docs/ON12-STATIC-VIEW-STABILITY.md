@@ -147,7 +147,7 @@ hold takes over it goes .030, .029, .020 grey levels, no jump.
 below the old 2.0 %. In a fast move over the town the share rises from 11.7
 to 13.3 %, and there is no old value for that move.
 
-*On since 2026-12-27, at .5*, because the picture was softer than the game's own beside DXVK. Blazing Heat, 1600x900, full
+*On since 2026-12-27, at .8*, because the picture was softer than the game's own beside DXVK. Blazing Heat, 1600x900, full
 quality, mean of the second difference in grey levels at rest (trees, town, road) and share of the pixels that go up and
 down again by more than 8 of 255 in a slow move (trees, town), one start each:
 
@@ -157,6 +157,8 @@ down again by more than 8 of 255 in a slow move (trees, town), one start each:
 | sharpness 0 | 16.0, 20.2, 19.5 | 4.6 %, 1.6 % |
 | .25 | 18.4, 23.4, 23.0 | 6.9 %, 2.4 % |
 | .5 | 19.7, 25.2, 24.7 | 7.2 %, 2.5 % |
+| .8 | 23.2, 29.8, 30.0 | 9.3 %, 3.3 % |
+| 1 | 29.1, 36.9, 38.0 | 9.6 %, 4.9 %; leaves look overdrawn |
 
 A part of the detail of DXVK is stair steps.
 
