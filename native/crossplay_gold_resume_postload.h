@@ -44,6 +44,16 @@ inline bool MatchesOriginalReset(const Saved& source,const Saved& live,uintptr_t
     original_result.state=1;original_result.wait=0;
     return Same(original_result,live);
 }
+// While a save loads, a settler that becomes free wakes the saved assignment tasks of its kind: the original
+// 0x90b890 sets the byte +0x54 to 1 and the wait to 0 (0x90b8ff, 0x90b903). Both History editions do the same, so
+// the woken task is the common state, not a changed save. Only this exact change of this one class is accepted.
+inline bool MatchesOriginalWake(const Saved& source,const Saved& live,uintptr_t object){
+    uint32_t woken=0;
+    if(source.table!=0xf4c7e4 || !source.wait || live.wait || !Word(object+0x54,woken) || (woken&255u)!=1)return false;
+    Saved original_result=source;
+    original_result.wait=0;
+    return Same(original_result,live);
+}
 inline void __cdecl ObserveOriginalReset(uintptr_t object){
     ErrorScope error;
     if(!installed || !allow_history_guest_reset || attempted || invalid || GetCurrentThreadId()!=owner
@@ -132,8 +142,8 @@ inline bool Validate(uint32_t expected_main){
         if(!Read(object,live) || live.id!=id || !GoldLogisticsBinding::Task(world,id,bound) || bound!=object
             || !source.id)return false;
         if(!Same(source,live)){
-            if(!MatchesOriginalReset(source,live,object))return false;
-            ++original_resets;
+            if(MatchesOriginalReset(source,live,object))++original_resets;
+            else if(!MatchesOriginalWake(source,live,object))return false;
         }
         ++matched;
     }

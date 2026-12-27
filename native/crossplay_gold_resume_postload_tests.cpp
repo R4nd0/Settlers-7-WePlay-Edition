@@ -153,6 +153,17 @@ int main(){
  check(CrossplayGoldResume::verified_original_resets==1&&task[1]==1&&!task[6]);
  task[5]^=1;
  check(!CrossplayGoldResume::Validate(reinterpret_cast<uintptr_t>(main_data)));
+ // An assignment task that the original wakes while a settler loads: only wait 0 with the wake byte, only this class.
+ const auto assignment=[&](uint32_t table){Setup();task[0]=table;task[1]=3;task[6]=27;task[0x54/4]=0;
+  check(CrossplayGoldResume::Read(reinterpret_cast<uintptr_t>(task),CrossplayGoldResume::saved[12]));task[6]=0;task[0x54/4]=1;};
+ const auto accepted=[&]{return CrossplayGoldResume::Validate(reinterpret_cast<uintptr_t>(main_data));};
+ assignment(0xf4c7e4);check(accepted()&&!CrossplayGoldResume::verified_original_resets&&task[1]==3&&!task[6]);
+ for(uint32_t table:{0xf4c684u,0xf4c74cu}){assignment(table);check(!accepted());}
+ assignment(0xf4c7e4);task[0x54/4]=0;check(!accepted());
+ assignment(0xf4c7e4);task[0x54/4]=0x100;check(!accepted());
+ assignment(0xf4c7e4);task[6]=1;check(!accepted());
+ assignment(0xf4c7e4);task[6]=28;check(!accepted());
+ for(unsigned offset:{1u,3u,4u,5u,7u,8u,9u,10u,11u,12u,13u}){assignment(0xf4c7e4);task[offset]^=1;check(!accepted());}
  Setup();task[6]++;check(!CrossplayGoldResume::Validate(reinterpret_cast<uintptr_t>(main_data)));
  Setup();check(!CrossplayGoldResume::Validate(reinterpret_cast<uintptr_t>(main_data)+4));
  Setup();frame[10]=reinterpret_cast<uintptr_t>(main_data);uint32_t unchanged[32]{};memcpy(unchanged,task,sizeof(task));
