@@ -139,8 +139,8 @@ Compared with DXVK at full quality on Twin Peaks, Glacier Vale, Blazing Heat and
   where the game's glow red brown. Now at most 13 % and 6 %, and a little warmer; weathered wood at most
   18 % and 14 %.
 
-Graphics time per picture, Blazing Heat, three views, 1600x900, full quality, one start each: before 4.93, 4.12, 4.87 ms,
-after 5.07, 4.04, 5.02 ms (other programs ran on the card). The mist of Monhaim Valley lies differently at every start,
+Graphics time per picture, Blazing Heat, three views, 1600x900, full quality, two starts each: before 4.93/5.50, 4.12/4.07, 4.87/4.83 ms,
+after 5.07/5.29, 4.04/4.08, 5.02/4.87 ms: no difference beyond the noise (other programs ran on the card). The mist of Monhaim Valley lies differently at every start,
 with DXVK too: compare several starts before calling it thicker or thinner.
 
 ## 4. Not proven
