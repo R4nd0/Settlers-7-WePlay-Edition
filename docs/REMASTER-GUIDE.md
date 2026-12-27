@@ -27,7 +27,7 @@ Du kannst das Remaster jederzeit wieder ausschalten. Deine Spielstände enthalte
 ## Was ist neu?
 
 **Zu den Bildern:** Links ist das Original mit DXVK und hohen Einstellungen, rechts das Remaster auf „Voll“ in nativer Auflösung ohne Frame Generation. Kamera und Spielmoment sind gleich.
-Rechts ist außerdem **„Hohe Details beim Herauszoomen“ auf +400 %** gestellt, links nicht. Das siehst du vor allem in der Ferne. Die Wolken ziehen weiter und stehen deshalb anders.
+Auf beiden Seiten ist **„Hohe Details beim Herauszoomen“ auf +400 %** gestellt. Der Unterschied kommt also allein vom Remaster. Die Wolken ziehen weiter und stehen deshalb anders.
 Alle Bilder stammen aus der Ubisoft History Edition und sind nur zugeschnitten und verkleinert.
 
 **Licht und Himmel.** Sonnige Flächen geben ihre Farbe an den Schatten daneben ab. Am Fuß von Häusern, Kisten und Zäunen liegt ein
@@ -85,7 +85,7 @@ und mit „Voll“ verlieren Wälder ihre Schatten nicht mehr auf einen Schlag. 
 
 ![Blick über die Karte: links Original, rechts Remaster](screenshots/remaster/far-view.jpg)
 
-*Blick über die Karte. In der Ferne stehen mehr Bäume und mehr feine Modelle. Das kommt vor allem von der Detailstufe +400 %.*
+*Blick über die Karte mit der Detailstufe +400 % auf beiden Seiten. Rechts haben Wälder und Fels in der Ferne mehr Farbe.*
 
 **Ultrawide.** Ladebilder und Technologietafel füllen auf breiten Bildschirmen auch die Seiten, ohne das Bild zu strecken.
 
@@ -293,7 +293,7 @@ You can switch the remaster off at any time. Your saves contain nothing of it an
 ### What is new?
 
 **About the pictures:** on the left is the original with DXVK and high settings, on the right the remaster at "Full" in native resolution without frame generation. Camera and moment are the same.
-On the right, **"Keep high detail longer when zooming out" is also set to +400 %**, on the left it is not. You see this mainly in the distance. The clouds keep moving, so they stand differently.
+On both sides, **"Keep high detail longer when zooming out" is set to +400 %**, so the difference comes from the remaster alone. The clouds keep moving, so they stand differently.
 All pictures are from the Ubisoft History Edition and are only cropped and scaled down.
 
 **Light and sky.** Sunny surfaces give their colour to the shade beside them. Houses, crates and fences have a soft shadow at their foot.
@@ -351,7 +351,7 @@ and with "Full" forests no longer lose their shadows all at once. This costs som
 
 ![View over the map: original on the left, remaster on the right](screenshots/remaster/far-view.jpg)
 
-*View over the map. More trees and more fine models stand in the distance. This comes mainly from the +400 % detail step.*
+*View over the map with the +400 % detail step on both sides. On the right, distant forests and rock have more colour.*
 
 **Ultrawide.** Loading pictures and the technology board also fill the sides of wide screens, without stretching the picture.
 
