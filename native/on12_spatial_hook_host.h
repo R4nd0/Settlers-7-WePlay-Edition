@@ -19,6 +19,7 @@ Getter original_getter = nullptr;
 Present original_present = nullptr; Reset original_reset = nullptr;
 DeinitD3D original_deinit_d3d = nullptr; DeinitScreen original_deinit_screen = nullptr;
 HMODULE wrapper = nullptr, apphelp = nullptr;
+bool wrapper_teardown = false; // on12_wrapper_teardown.h: dxwrapper's write after free is left out.
 IDirect3DDevice9* admitted = nullptr; DWORD owner = 0;
 // Process-lifetime host: never run a COM destructor after renderer DLL teardown.
 On12Graphics::FrameContext* context = nullptr;

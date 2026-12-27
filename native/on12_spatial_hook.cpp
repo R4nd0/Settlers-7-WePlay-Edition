@@ -26,6 +26,7 @@
 #include "water_on12_identity.h"
 #include "windows_system_file.h"
 #include "on12_spatial_shader.generated.h"
+#include "on12_wrapper_teardown.h"
 #include <d3dcompiler.h>
 #include <map>
 #include <unordered_map>

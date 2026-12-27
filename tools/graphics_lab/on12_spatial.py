@@ -44,7 +44,7 @@ SOURCES += ('on12_reconstruction_session.h','on12_reconstruction_session.cpp','o
             'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_link.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_protocol.h')
 SOURCES += ('on12_reactive_sources.h',)
 SOURCES += ('on12_motion_pose.h','on12_motion_pose_fixture.cpp')
-SOURCES += ('on12_resource_lifetime.h','on12_doodad_lifetime.h')
+SOURCES += ('on12_resource_lifetime.h','on12_doodad_lifetime.h','on12_wrapper_teardown.h')
 SOURCES += ('on12_motion_binding.h','on12_motion_binding.cpp','on12_motion_assets.h')
 SOURCES += ('on12_native_mailbox.h','on12_native_mailbox_link.h')
 SOURCES += ('on12_native_motion_client.h','on12_native_motion_packet.h','on12_pose_history.h')

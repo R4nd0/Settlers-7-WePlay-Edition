@@ -29,7 +29,7 @@ void Live() noexcept {
         if(query&&WaterOn12Identity::Belongs(reinterpret_cast<void*>(query),runtime)&&query(&value)==1){mailbox_geometry=value;mailbox_geometry_observed=true;}
     }
     std::ostringstream text;
-    text << "{\"format\":\"s7-on12-spatial-live-v1\",\"failure\":" << failure
+    text << "{\"format\":\"s7-on12-spatial-live-v1\",\"failure\":" << failure << ",\"wrapper_teardown\":" << (wrapper_teardown?1:0)
         << ",\"initialized\":" << (context ? "true" : "false") << ",\"stopped\":" << (stopped ? "true" : "false") << ",\"enabled\":" << settings.enabled
         << ",\"sequence\":" << sequence << ",\"width\":" << width << ",\"height\":" << height
         << ",\"presents\":" << presents << ",\"original_present_calls\":" << original_calls

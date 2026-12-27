@@ -37,6 +37,13 @@ The `.cpp` keeps the exports and the fixture entry points.
 - Direct3D objects are released in `Stop` and before `HookReset`. An object that
   still holds one at exit must not be destroyed by a static destructor (exit
   crash 0xC0000409): keep it behind a reference to `*new`, as `materials`.
+- dxwrapper writes into freed surface objects while the device goes away, when
+  the last reference to a texture was one to its inner surface (this host holds
+  such references). It crashed the game while closing on 2026-12-27.
+  `on12_wrapper_teardown.h` leaves that one write out in memory after the file
+  hash and the bytes around it are checked; the file on disk stays unmodified.
+  Fixture: `native/on12_wrapper_teardown_build.ps1` (shows the fault first,
+  then none). Live report: `wrapper_teardown` is 1.
 - `On12Invalid` takes a fixed number here (`900489`, `901212`, `901762`), not
   `__LINE__`: the live report shows it as `invalid_line`, and lines of several
   files would collide. Give a new place a free number above 902000.
