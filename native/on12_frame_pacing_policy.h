@@ -6,7 +6,7 @@
 #include <cstdint>
 
 namespace On12Graphics::Pacing {
-constexpr double PreferredFps=60,MinimumGeneratedFps=40,MaximumFps=75,Tolerance=.02;
+constexpr double PreferredFps=60,MaximumFps=75,Tolerance=.02;
 struct Choice {unsigned refreshes=0;double cap=0;bool generate=false;};  // refreshes: display periods per real frame
 // value is a whole multiple (at least once) of step; the tolerance covers
 // 59.94/143.9/179.9 Hz and the truncated integers Windows reports for them.
@@ -21,48 +21,33 @@ inline unsigned Divisor(double refresh_hz,double preferred,unsigned step){
     for(unsigned n=step;n<=32;n+=step){const double d=std::fabs(std::log(refresh_hz/n/preferred));if(!best||d<distance){best=n;distance=d;}}return best;}
 // mode: 0 off, 1 on, 2 automatic. Automatic keeps the frame rate that suits
 // the display without generation and generates only if the doubled rate fits.
-// On lowers the real frame rate to one that fits (180 Hz: 45), but not below
-// MinimumGeneratedFps, where interpolation no longer has enough input.
+// On always generates: it lowers the real frame rate to one that fits (180 Hz: 45,
+// 60 Hz: 30). How fast the game really is never switches generation off (owner,
+// 2026-12-27): a game held back by the processor gains the most from it.
 inline Choice Choose(double refresh_hz,unsigned mode,double preferred=PreferredFps){
     if(!(refresh_hz>=30)||refresh_hz>1000)return {};Choice c;c.refreshes=Divisor(refresh_hz,preferred,1);
     if(mode==1){
         // An even divisor whose rate the game can be expected to reach; the refresh
         // tolerance keeps 144/2 = 72 and rejects 90 (180/2) and 82.5 (165/2).
         unsigned best=0;double distance=0;
-        for(unsigned n=2;n<=32;n+=2){const double fps=refresh_hz/n;if(fps<MinimumGeneratedFps||fps>MaximumFps)continue;const double d=std::fabs(std::log(fps/preferred));if(!best||d<distance){best=n;distance=d;}}
+        for(unsigned n=2;n<=32;n+=2){const double fps=refresh_hz/n;if(fps>MaximumFps)continue;const double d=std::fabs(std::log(fps/preferred));if(!best||d<distance){best=n;distance=d;}}
         if(best){c.refreshes=best;c.generate=true;}
     }
-    c.cap=refresh_hz/c.refreshes;if(mode==2)c.generate=c.refreshes%2==0&&c.cap>=MinimumGeneratedFps;return c;
+    c.cap=refresh_hz/c.refreshes;if(mode==2)c.generate=c.refreshes%2==0;return c;
 }
-// Choose knows the planned rate, this watches the one the game really reaches. Below about 40 real frames a
-// second the generator guesses too far between two pictures, so it is held off until the game has room again.
-// The way back needs more frames than the way out and a longer time, and longer each time it was taken too
-// early: a game at the border does not switch back and forth. Loading and pauses (one long frame) do not count.
-class GenerationGuard {
+// The rate the game really reaches, once a second, for the live report. Pauses above GapMs (loading, a covered window) do not count.
+class FrameRate {
 public:
-    static constexpr double WindowMs=1000,GapMs=250,ReturnFps=48,Reached=.92,Free=.96,SettledMs=60000;static constexpr unsigned LowWindows=3,HighWindows=5,MostWindows=60;
-    // Another display or setting: a fresh start, the count of the report stays.
-    void Reset(){const auto holds=holds_;*this={};holds_=holds;}
-    bool Held()const{return held_;}double Fps()const{return fps_;}unsigned Holds()const{return holds_;}
-    // Below which rate generation ends, and from which it may return. The cap itself can lie just above 40 (165 Hz: 41.25).
-    static double Low(double generated_cap){return (std::fmin)(MinimumGeneratedFps,Reached*generated_cap);}
-    static double High(double plain_cap){return (std::fmin)(ReturnFps,Free*plain_cap);}
-    // Once per real frame: the time since the one before, whether the setting generates on this display, its cap
-    // with and the cap without generation. True when Held() changed.
-    bool Sample(double ms,bool generates,double generated_cap,double plain_cap){
-        if(!(ms>0))return false;
-        if(ms>GapMs){time_=0;frames_=0;return false;}
-        time_+=ms;++frames_;if(!held_)since_+=ms;if(time_<WindowMs)return false;
-        fps_=frames_*1000/time_;time_=0;frames_=0;
-        if(!generates){run_=0;return false;}
-        run_=(held_?fps_>=High(plain_cap):fps_<Low(generated_cap))?run_+1:0;
-        if(run_<(held_?wait_:LowWindows))return false;
-        run_=0;held_=!held_;
-        if(held_){++holds_;wait_=returned_&&since_<SettledMs?(wait_*2<MostWindows?wait_*2:MostWindows):HighWindows;}
-        else{returned_=true;since_=0;}
-        return true;}
+    static constexpr double WindowMs=1000,GapMs=250;
+    void Reset(){*this={};}
+    double Fps()const{return fps_;}
+    void Sample(double ms){
+        if(!(ms>0))return;
+        if(ms>GapMs){time_=0;frames_=0;return;}
+        time_+=ms;++frames_;if(time_<WindowMs)return;
+        fps_=frames_*1000/time_;time_=0;frames_=0;}
 private:
-    double time_=0,fps_=0,since_=0;unsigned frames_=0,run_=0,wait_=HighWindows,holds_=0;bool held_=false,returned_=false;
+    double time_=0,fps_=0;unsigned frames_=0;
 };
 // Where in a refresh a frame is released decides whether both displayed frames
 // of a pair stay two refreshes apart. The worker presents about GenerationMs

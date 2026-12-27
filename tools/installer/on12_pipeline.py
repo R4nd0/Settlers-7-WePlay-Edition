@@ -1025,7 +1025,7 @@ class Session:
                  'material_failed', 'water_failed', 'foliage_failed', 'effects_failed', 'roads_failed', 'units_failed', 'cloth_failed',
                  'farground_failed', 'geometry_failed', 'cards_failed', 'fg_state', 'fg_failures', 'fg_timeouts',
                  'limiter_cap', 'limiter_refresh_hz', 'limiter_generate', 'limiter_frames', 'limiter_late',
-                 'limiter_fps', 'limiter_held', 'limiter_holds', 'remaster_wanted', 'remaster_relief', 'remaster_relief_changes', 'remaster_fps',
+                 'limiter_fps', 'remaster_wanted', 'remaster_relief', 'remaster_relief_changes', 'remaster_fps',
                  'geometry_start_frames', 'jitter_suspended_frames')
 
     def _play(self, state, *, write=False):

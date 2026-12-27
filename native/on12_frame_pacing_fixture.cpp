@@ -16,7 +16,8 @@ int main(){
     Check(Is(Choose(180,2),3,false)&&Is(Choose(60,2),1,false)&&Is(Choose(165,2),3,false)&&Is(Choose(75,2),1,false),"automatic: even without generation");
     Check(Is(Choose(120,2),2,true)&&Is(Choose(144,2),2,true)&&Is(Choose(143,2),2,true)&&Is(Choose(240,2),4,true),"automatic: generates where the doubled rate fits");
     Check(Is(Choose(180,1),4,true)&&Is(Choose(144,1),2,true)&&Is(Choose(120,1),2,true)&&Is(Choose(240,1),4,true)&&Is(Choose(165,1),4,true),"on: a rate that leaves room for generated frames");
-    Check(Is(Choose(60,1),1,false)&&Is(Choose(75,1),1,false)&&Is(Choose(59,1),1,false),"on: too slow a display does not halve the game");
+    Check(Is(Choose(60,1),2,true)&&Is(Choose(75,1),2,true)&&Is(Choose(59,1),2,true),"on: generates on a slow display too");
+    for(double hz=30;hz<=500;hz+=1)Check(Choose(hz,1).generate,"on is on, whatever the display");
     Check(Is(Choose(180,0),3,false)&&Is(Choose(144,0),2,false)&&Is(Choose(0,1),0,false),"off, and unknown display");
     for(double hz=48;hz<=500;hz+=1)for(unsigned mode=0;mode<3;++mode){const auto c=Choose(hz,mode);Check(c.refreshes&&(!c.generate||GenerationFits(hz,c.cap)),"every generated rate fits");}
     // Clock: 179.93 Hz reported as 180, wake-ups 0..0.4 ms late.
@@ -43,21 +44,8 @@ int main(){
     Check(play(.98,.05,40,moves)<.1,"missed frames do not hide the edge");
     static_cast<void>(play(.48,.6,0,moves));Check(moves<=24,"noise at every position: the search rests");
     {PhaseSearch s;for(unsigned k=0;k<1000;++k)Check(!s.Sample(0,2,false),"no report, no move");}
-    // The rate really reached: a game that needs `plain` ms a frame, and `extra` ms more with generation, behind the limiter's cap.
-    struct Seen {bool held=false;unsigned switches=0,holds=0;double first=0,shortest=1e9;};
-    const auto game=[&](double hz,unsigned mode,double seconds,const auto& cost){GenerationGuard g;const auto planned=Choose(hz,mode),plain=Choose(hz,0);Seen r;double t=0,last=0;std::normal_distribution<double> jitter(0,1.5);
-        while(t<seconds*1000){const bool on=planned.generate&&!g.Held();const double ms=(std::max)(1000/(on?planned.cap:plain.cap),cost(t/1000,on)+jitter(random));t+=ms;
-            if(g.Sample(ms,planned.generate,planned.cap,plain.cap)){if(!r.switches)r.first=t/1000;else r.shortest=(std::min)(r.shortest,(t-last)/1000);last=t;++r.switches;}}
-        r.held=g.Held();r.holds=g.Holds();return r;};
-    const auto steady=[](double ms,double extra){return [=](double,bool on){return ms+(on?extra:0);};};
-    for(double hz:{60.,75.,120.,143.9,144.,165.,179.9,180.,240.,360.})for(unsigned mode=0;mode<3;++mode)Check(!game(hz,mode,300,steady(12,2)).switches,"a game that reaches its rate keeps its setting");
-    for(double hz:{120.,144.,165.,180.,240.}){const auto r=game(hz,1,120,steady(31,3));Check(r.held&&r.switches==1&&r.first>2.5&&r.first<4.5,"about 30 frames a second: off after three seconds, and it stays off");}
-    Check(game(120,2,120,steady(31,3)).held&&!game(180,2,120,steady(31,3)).switches,"automatic: the same rule where it generates");
-    {const auto r=game(180,1,600,steady(23,3));Check(r.held&&r.switches==1,"43 without and 38 with generation: stays off");}
-    {const auto r=game(180,1,60,[](double t,bool on){return (t>10&&t<30?30.:14.)+(on?2:0);});Check(!r.held&&r.switches==2&&r.shortest>17,"a heavy view of twenty seconds: off once and back");}
-    // The worst case: fast without generation, too slow with it. The pauses grow to a minute.
-    {const auto r=game(180,1,1800,steady(18,9));Check(r.switches>4&&r.switches<70&&r.shortest>2.5,"generation that costs too much is tried ever more rarely");}
-    {GenerationGuard g;for(unsigned k=0;k<200;++k)Check(!g.Sample(k%4?16.7:900,true,45,60)&&!g.Held(),"loading and pauses are not a slow game");}
+    // The rate really reached is only reported.
+    {FrameRate r;for(unsigned k=0;k<200;++k)r.Sample(k%4?20:900);Check(!r.Fps(),"loading and pauses are not a rate");for(unsigned k=0;k<200;++k)r.Sample(40);Check(std::fabs(r.Fps()-25)<.1,"25 frames a second");}
     // Relief of a weak card: whole sessions of a game that needs `cpu` ms of the processor and `gpu` ms of the card a frame, passes included.
     {using On12Graphics::Remaster::Relief;constexpr std::uint32_t Full=32248,Subtle=511;const double share[]{1,.8,.65,.4};
         struct Played {unsigned step=0,changes=0;double first=0,shortest=1e9;};

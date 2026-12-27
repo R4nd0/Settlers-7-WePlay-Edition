@@ -140,7 +140,7 @@ Zwischen zwei berechnete Bilder kommt ein erzeugtes. Bewegungen wirken flüssige
 | Stufe | Was sie macht |
 |---|---|
 | **Aus** | Keine erzeugten Bilder. |
-| **An** | Erzeugt Bilder, wo es geht. Dafür sinkt auf manchen Monitoren die echte Bildrate, bei 180 Hz auf 45. Unter 40 echten Bildern pro Sekunde wird nichts erzeugt. |
+| **An** | Erzeugt immer Bilder, auch wenn das Spiel langsam läuft. Dafür sinkt auf manchen Monitoren die echte Bildrate, bei 180 Hz auf 45, bei 60 Hz auf 30. |
 | **Auto (empfohlen)** | Nur an, wenn die doppelte Bildrate glatt zum Monitor passt: bei 120, 144 oder 240 Hz, nicht bei 60, 165 oder 180 Hz. |
 
 ### Hohe Details beim Herauszoomen länger erhalten
@@ -406,7 +406,7 @@ A generated picture is placed between two calculated ones. Movement looks smooth
 | Level | What it does |
 |---|---|
 | **Off** | No generated pictures. |
-| **On** | Generates pictures where possible. On some monitors the real frame rate drops for it, to 45 at 180 Hz. Below 40 real frames per second nothing is generated. |
+| **On** | Always generates pictures, even when the game runs slowly. On some monitors the real frame rate drops for it, to 45 at 180 Hz and to 30 at 60 Hz. |
 | **Auto (recommended)** | Only on if the doubled frame rate fits the monitor evenly: at 120, 144 or 240 Hz, not at 60, 165 or 180 Hz. |
 
 #### Keep high detail longer when zooming out
