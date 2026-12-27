@@ -33,6 +33,12 @@ then adds to its colour:
   where the leaf is bright already, so light leaves do not clip.
 - **Light through leaves:** grazed and averted leaves glow in their own colour, squared
   and normalised. So a green leaf stays green and an autumn leaf keeps its hue.
+- **Thick and light leaves (2026-12-28):** needles let through only 40 % of that light,
+  very light leaves about 30 %. Pure yellow green is rolled off before it turns to neon
+  and leans a tenth towards green; snow, haze and autumn red stay.
+- **Drawing (2026-12-28, near trees only):** the light had filled the gaps between the
+  twigs with one even green. The leaf picture is now set against its own mean over about
+  eight texels, and shaded gaps stay dark, so twigs stand out one by one.
 - **Soft self shadow:** a small share of the sun comes back on the sun side.
 - **Warm and cool:** warm sun side, cooler far side.
 - **Night:** the first four follow the strength of the sun, down to 35 % under a moon; the
