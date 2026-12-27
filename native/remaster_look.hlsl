@@ -249,6 +249,9 @@ void Base(int2 p,int spread){
 [numthreads(8,8,1)] void Finish(uint3 id:SV_DispatchThreadID){
     float2 uv=(id.xy+.5)*g_size.zw;float4 source=t0[id.xy];float3 c=saturate(source.rgb);
     const float tone=t2.SampleLevel(g_linear,uv,0).x,base=saturate(exp2(tone)-.04);  // brightness of the surroundings
+    // Share of the pixel that is scene and not smoke, fog or a fall. Pale haze would get the most of the vibrance and of
+    // the cool tint: trees behind it turned turquoise and stood out of it.
+    const float clear=g_grade.w>0?1-CoverOf(source.a):1;
     if(g_use_contrast){
         // Structure of several pixels only: raising single-pixel detail would also
         // raise the flicker of leaves and grass (measured).
@@ -256,16 +259,16 @@ void Base(int2 p,int spread){
         // Large steps are silhouettes: leave them alone, otherwise they get halos.
         float gain=g_finish.z*detail/(1+detail*detail*1.5);
         // What shows through smoke and fog stays as faint as they make it.
-        if(g_grade.w>0)gain*=1-CoverOf(source.a);
+        gain*=clear;
         c*=exp2(gain*(gain>0?1-smoothstep(.55,1,dot(c,Luminance)):smoothstep(.03,.3,dot(c,Luminance))));
     }
     if(g_use_bloom){
         // No glow on what is bright over a large area, read from the smooth base: a
         // bright sky keeps its clouds, and the limit itself draws no edge.
-        float3 b=t1.SampleLevel(g_linear,uv,0).rgb*g_finish.x*(1-smoothstep(.55,.85,base)),low=Floor(ToLinear(c));c=Lift(c,low,low+b*(1-saturate(low)));
+        float3 b=t1.SampleLevel(g_linear,uv,0).rgb*g_finish.x*(1-smoothstep(.55,.85,base))*clear,low=Floor(ToLinear(c));c=Lift(c,low,low+b*(1-saturate(low)));
     }
     if(g_use_grade){
-        c=saturate(c);
+        c=saturate(c);const float3 plain=c;
         // The curve is read at the smooth brightness of the surroundings: as a curve
         // per pixel it would raise single-pixel contrast, and with it the flicker.
         float y=base;
@@ -281,6 +284,7 @@ void Base(int2 p,int spread){
         // the same tint turns green into olive. Brightness stays.
         float3 tint=lerp(float3(.93,.99,1.10),float3(1.03,1.0,.95),smoothstep(.1,.7,wanted));tint/=dot(tint,Luminance);
         c*=lerp(1,tint,g_grade.z*saturate(1-chroma*1.6)*room);
+        c=lerp(plain,c,clear);
     }
     float noise=(Noise(id.xy,0)+Noise(id.xy,71.3)-1)*g_finish.w/255;  // triangular, against banding of the 8-bit source
     u0[id.xy]=float4(saturate(c+noise),source.a);

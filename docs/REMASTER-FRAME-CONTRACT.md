@@ -56,8 +56,14 @@ Per frame about 2,619 prepass draws, 2,904 opaque and 923 blended colour draws.
 9. UI.
 
 Not seen in this frame, so *source* only: the game's ambient occlusion pass
-(option off in this copy), volumetric fog, depth of field, sun shafts and a
+(option off in this copy), depth of field, sun shafts and a
 bound colour table (the probe cannot describe volume textures).
+
+With the option `Fog=1` (observed 2026-12-27, map 2-5 "Twin Peaks", every draw of one frame listed) two more passes come
+after the ground and before the particles: `ScatteringShader`, one opaque draw over the whole picture into another target,
+which mixes mist and air into the finished ground, and `CloudBlendShader`, one blended draw (one, 1 - alpha) with
+the drifting banks of mist. `VolumetricFogShader` and `CloudFogShader` exist in the library and were never bound.
+Test copies whose `Options.ini` has no `Fog` line show none of this.
 
 Consequences:
 
@@ -190,9 +196,11 @@ Not before M or L shows a need: section 6 names what geometric normals lack.
   0.0015 ms per copy.
 
 - Cover (2026-12-26, `on12_spatial_hook_cover.h`): smoke, fog, fire and falls multiply the alpha of the scene target by
-  1 - alpha while they are drawn, so at the composite it holds the share of the scene that still shows. No draw is added;
-  other draws leave this alpha alone. The host hands it over in the green channel of the sun mask, the worker packs both into the alpha of
-  its colour texture: `lit + 2 * round(cover * 63)`. Report: `cover_frames`, `cover_draws`, `cover_kept`, `cover_hr`.
+  1 - alpha while they are drawn, so at the composite it holds the share of the scene that still shows.
+  Other draws leave this alpha alone. Since 2026-12-27 the two mist passes of section 2 count as well: the banks (`CloudBlendShader`)
+  like smoke, and for `ScatteringShader`, which has no alpha of its own, the same draw is repeated once with a program that
+  writes only the alpha (`CoverMist`; the one added draw). It also carries the alpha of the ground's target over into the next one. The host hands it over in the green channel of the sun mask, the worker packs both into the alpha of
+  its colour texture: `lit + 2 * round(cover * 63)`. Report: `cover_frames`, `cover_draws`, `cover_kept`, `cover_mists`, `cover_hr`.
 
 ## 5. Protocol extension
 
@@ -349,6 +357,8 @@ change between frames.
 - **What stands behind smoke, fog and falls** (2026-12-26). The mask above is the difference of two pictures and grows with
   their contrast: behind thin mist the shadows of trees and houses came through in patches. The light passes now use the
   cover (4.4): they may change only the share of the scene that still shows.
+  The mist of a map itself was missing in it until 2026-12-27: through it the shade of the ground stood as a blue patch with a hard
+  edge, and trees as dark outlines. Local contrast, bloom and grading (`Finish`) keep to the same share.
 - **Cloud shadows** (wave 6, off in the subtle level). Patches of 25 to 120 m (noise cell 50 m) with a rather clear edge follow the ground
   along the direction of the sun, on land, water and far mountains alike. Four layers of noise turned against
   each other move at different speeds, so nothing repeats and a cloud changes its form; the seed has no period.

@@ -1,6 +1,6 @@
 // Part of on12_spatial_hook.cpp: how much smoke, fog, fire and falling water hide (tap 4.4
 // of docs/REMASTER-FRAME-CONTRACT.md).
-// Owns: the way of the cover through the alpha of the scene target into the green channel of
+// Owns: the share the mist of the map hides, and the way of the cover through the alpha of the scene target into the green channel of
 // the sun mask. The picture itself is not changed: only the alpha channel is written.
 // Needs the water and effect features (what they draw), the sun mask and ScreenPass.
 #pragma once
@@ -13,10 +13,10 @@ namespace {
 // The light passes of the worker see the depth, the normal and the shade of the ground behind such
 // things. What they may still change there is what still shows, so they need the share of it, not
 // the difference of two pictures: that one grows with the contrast and leaves patches.
-std::uint64_t cover_frame=0,cover_frames=0,cover_draws=0,cover_kept=0;IDirect3DSurface9* cover_target=nullptr;HRESULT cover_hr=S_FALSE;
-ComPtr<IDirect3DPixelShader9> cover_shader;ComPtr<IDirect3DTexture9> cover_texture;ComPtr<IDirect3DSurface9> cover_surface;volatile long long cover_ticks=0;
+std::uint64_t cover_frame=0,cover_frames=0,cover_draws=0,cover_kept=0,cover_mists=0;IDirect3DSurface9* cover_target=nullptr;HRESULT cover_hr=S_FALSE;
+ComPtr<IDirect3DPixelShader9> cover_shader,cover_mist_shader;ComPtr<IDirect3DTexture9> cover_texture;ComPtr<IDirect3DSurface9> cover_surface;volatile long long cover_ticks=0;
 bool CoverDrawing()noexcept{return cover_frame==presents+1;}
-void ReleaseCover()noexcept{cover_frame=0;cover_target=nullptr;cover_shader.Reset();cover_surface.Reset();cover_texture.Reset();}
+void ReleaseCover()noexcept{cover_frame=0;cover_target=nullptr;cover_shader.Reset();cover_mist_shader.Reset();cover_surface.Reset();cover_texture.Reset();}
 HRESULT CoverShader(){
     if(cover_shader)return S_OK;static const char source[]="sampler2D Scene:register(s0);float4 P:register(c0);float4 main(float2 uv:TEXCOORD0):COLOR0{return P.x>0?1:P.y*(1-tex2D(Scene,uv).a);}";
     ComPtr<ID3DBlob> code,messages;auto hr=D3DCompile(source,sizeof(source)-1,"on12-cover",nullptr,nullptr,"main","ps_3_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&messages);
@@ -42,15 +42,41 @@ void FinishCover()noexcept{
         if(SUCCEEDED(cover_hr)){sun_mask_complete=presents+1;cover_frames+=drawn;}
     }catch(...){cover_hr=E_OUTOFMEMORY;}
 }
+// The mist of the map (option Fog) is not made of such draws. One opaque pass mixes it into the finished ground:
+// picture * (clear + (1 - clear) * rest) + (1 - clear) * light. The same draw again, with a program that only writes
+// the alpha: the share of the ground in a pixel of middle brightness. Not of the real one, which would grow with the
+// contrast and leave patches. s0 depth, s1 the ground, c3 eye, c10 sun, c30 air, c86 mist: as the game has set them.
+static constexpr char CoverMistSource[]="sampler2D Depth:register(s0);sampler2D Ground:register(s1);float4 Eye:register(c3);float4 Sun:register(c10);float4 Air[8]:register(c30);float4 Mist:register(c86);float4 P:register(c200);"
+    "float4 main(float4 uv:TEXCOORD0,float3 ray:TEXCOORD1):COLOR0{float3 way=tex2D(Depth,uv.xy).r*ray;float range=max(length(way),1);float rise=Mist.z*way.z*.01;"
+    "float thick=abs(rise)>1e-4?(1-exp(-rise))/rise:1,clear=saturate(exp2(Mist.y-thick*range*.01*Mist.x));"
+    "float2 air=(exp(-(Eye.z+way.z)/float2(1500000,500000))+Air[7].xy)*range*1e-6;float3 rest=exp(-Air[2].rgb*air.x-Air[0].rgb*air.y);"
+    "float toward=-dot(Sun.xyz,way/range),down=way.z/range;float3 light=(Air[3].rgb*(1+toward*toward)*pow(max(Air[1].w+Air[0].w*toward,1e-4),-1.5)+Air[5].rgb*.75*(2-down*down))*(1-rest)*Air[6].rgb*Air[4].w;"
+    "const float3 Grey=float3(.2126,.7152,.0722);float ground=P.y*(clear+(1-clear)*dot(rest,Grey)),shows=ground/(ground+(1-clear)*max(dot(light,Grey),0));return shows*(P.x>0?tex2D(Ground,uv.xy).a:1);}";
+template<class Again> void CoverMist(IDirect3DDevice9* d,Again&& again)noexcept{
+    if(!boundary->GroundFog()||!SunMaskWanted()||sun_mask_frame!=presents+1||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui())return;
+    Guard guard;Scope scope;On12Graphics::On12Ticks timer(cover_ticks);IDirect3DSurface9* target=nullptr;D3DSURFACE_DESC desc{};
+    if(!CachedTarget(target,desc)||desc.Format!=D3DFMT_A8R8G8B8||!ColourTarget(desc)||desc.MultiSampleType!=D3DMULTISAMPLE_NONE)return;
+    auto* raw=context->NativeDevice();
+    try{if(!cover_mist_shader){ComPtr<ID3DBlob> code,messages;cover_hr=D3DCompile(CoverMistSource,sizeof(CoverMistSource)-1,"on12-cover-mist",nullptr,nullptr,"main","ps_3_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&messages);
+        if(SUCCEEDED(cover_hr))cover_hr=raw->CreatePixelShader(static_cast<const DWORD*>(code->GetBufferPointer()),&cover_mist_shader);if(FAILED(cover_hr))return;}
+    }catch(...){cover_hr=E_OUTOFMEMORY;return;}
+    ComPtr<IDirect3DPixelShader9> program;float kept[4]{};const float own[4]{CoverDrawing()?1.f:0.f,.35f,0,0};DWORD write=0;
+    if(FAILED(raw->GetPixelShader(&program))||FAILED(raw->GetPixelShaderConstantF(200,kept,1))||FAILED(raw->GetRenderState(D3DRS_COLORWRITEENABLE,&write)))return;
+    raw->SetPixelShader(cover_mist_shader.Get());raw->SetPixelShaderConstantF(200,own,1);raw->SetRenderState(D3DRS_COLORWRITEENABLE,D3DCOLORWRITEENABLE_ALPHA);
+    cover_hr=again(raw);
+    raw->SetRenderState(D3DRS_COLORWRITEENABLE,write);raw->SetPixelShaderConstantF(200,kept,1);raw->SetPixelShader(program.Get());
+    // What comes now is drawn into this target; what the ground target had so far is part of the alpha above.
+    if(SUCCEEDED(cover_hr)){cover_frame=presents+1;cover_target=target;++cover_mists;}
+}
 struct CoverFeature:On12Graphics::HookFeature {
     static void Release(IDirect3DDevice9*)noexcept{ReleaseCover();}
     static void Stop(IDirect3DDevice9*)noexcept{ReleaseCover();}
-    static void Report(std::ostringstream& text){text<<",\"cover_frames\":"<<cover_frames<<",\"cover_draws\":"<<cover_draws<<",\"cover_kept\":"<<cover_kept<<",\"cover_hr\":"<<static_cast<long>(cover_hr)<<",\"cover_ticks\":"<<cover_ticks;}
+    static void Report(std::ostringstream& text){text<<",\"cover_frames\":"<<cover_frames<<",\"cover_draws\":"<<cover_draws<<",\"cover_kept\":"<<cover_kept<<",\"cover_mists\":"<<cover_mists<<",\"cover_hr\":"<<static_cast<long>(cover_hr)<<",\"cover_ticks\":"<<cover_ticks;}
     // From the first such draw to the composite the alpha of the scene is the share of the scene that still
-    // shows. Smoke, fog, fire and falls multiply it by 1 - alpha; every other draw leaves it alone.
+    // shows. Smoke, fog, clouds, fire and falls multiply it by 1 - alpha; every other draw leaves it alone.
     struct Draw {
         explicit Draw(IDirect3DDevice9* d)noexcept{
-            const bool covers=water.covers||effects.covers;if(!covers&&!CoverDrawing())return;
+            const bool covers=water.covers||effects.covers||boundary->CloudLayer();if(!covers&&!CoverDrawing())return;
             if(!SunMaskWanted()||sun_mask_frame!=presents+1||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui())return;
             Guard guard;Scope scope;IDirect3DSurface9* target=nullptr;D3DSURFACE_DESC desc{};
             if(!CachedTarget(target,desc)||desc.Format!=D3DFMT_A8R8G8B8||!ColourTarget(desc)||desc.MultiSampleType!=D3DMULTISAMPLE_NONE||(CoverDrawing()&&target!=cover_target))return;
