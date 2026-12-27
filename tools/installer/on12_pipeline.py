@@ -123,6 +123,9 @@ QUALIFIED_PAYLOADS = {
     # Host 76d29ee3, worker 3dc10efd, runtime 7a44bfba (cheaper draws), two generator sources: less time per frame, picture
     # complete from the first frames, relief for weak cards, calmer rock and water. Owner approved the release rc4.21-dev.4 on 2026-12-27.
     '37b56792cb2f92b61b4a39c9d815c675593b0c153cf74c3f6086da487766c08f',
+    # Host 0639e3b0: leaves out dxwrapper's write into freed surfaces while the device closes (on12_wrapper_teardown.h).
+    # Every other file as in 37b56792. Owner approved the release rc4.21-dev.5 on 2026-12-27.
+    '132820678ba483ae69145581de0de6c33c36020aca09dbcc37a810d82b000af5',
 }
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).

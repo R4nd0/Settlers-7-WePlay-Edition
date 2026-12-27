@@ -7,6 +7,18 @@ What changed for players, newest version first. Dates are the dates of the Git t
 - **Rule for every version: all players in one multiplayer match need the same WePlay version.** After most updates the launcher offers **Update / repair** once; it renews your separate game copy and keeps saves and settings. Close Settlers 7 before updating.
 - Regel für jede Version: Alle Spieler einer Mehrspielerpartie brauchen dieselbe WePlay-Version. Nach den meisten Updates bietet der Launcher einmal **Aktualisieren / reparieren** an; Spielstände und Einstellungen bleiben erhalten. Schließe Siedler 7 vor dem Update.
 
+## rc4.21-dev.5 (2026-12-27)
+
+Development-Version. / Development version. [Notes](docs/RC4.21-DEV.5-RELEASE-NOTES.md)
+
+**Deutsch**
+
+- **Seltener Absturz beim Beenden im Grafikmodus D3D12 behoben.**
+
+**English**
+
+- **Rare crash while closing in the D3D12 graphics mode fixed.**
+
 ## rc4.21-dev.4 (2026-12-27)
 
 Development-Version. / Development version. [Notes](docs/RC4.21-DEV.4-RELEASE-NOTES.md)
