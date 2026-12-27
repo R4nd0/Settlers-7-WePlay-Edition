@@ -16,17 +16,34 @@ HRESULT STDMETHODCALLTYPE SceneGetScissor(IDirect3DDevice9* d,RECT* r){return Sc
 HRESULT STDMETHODCALLTYPE SceneStretch(IDirect3DDevice9* d,IDirect3DSurface9* s,const RECT* sr,IDirect3DSurface9* t,const RECT* tr,D3DTEXTUREFILTERTYPE f){return SceneOwn(d)?SceneAccess([&]{return scene->Stretch(s,sr,t,tr,f);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DSurface9*,const RECT*,IDirect3DSurface9*,const RECT*,D3DTEXTUREFILTERTYPE)>(34)(d,s,sr,t,tr,f);}
 HRESULT STDMETHODCALLTYPE SceneFill(IDirect3DDevice9* d,IDirect3DSurface9* s,const RECT* r,D3DCOLOR c){return SceneOwn(d)?SceneAccess([&]{return scene->Fill(s,r,c);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DSurface9*,const RECT*,D3DCOLOR)>(35)(d,s,r,c);}
 HRESULT STDMETHODCALLTYPE SceneClear(IDirect3DDevice9* d,DWORD n,const D3DRECT* r,DWORD flags,D3DCOLOR c,float z,DWORD stencil){return SceneOwn(d)?SceneAccess([&]{return scene->Clear(n,r,flags,c,z,stencil);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,DWORD,const D3DRECT*,DWORD,D3DCOLOR,float,DWORD)>(43)(d,n,r,flags,c,z,stencil);}
-HRESULT STDMETHODCALLTYPE SceneVertex(IDirect3DDevice9* d,IDirect3DVertexShader9* shader){Features::Restore();++shader_generation;const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DVertexShader9*)>(92)(d,shader);if(SUCCEEDED(hr)&&SceneOwn(d)&&!boundary->CachedVertex(shader))SceneAccess([&]{boundary->Vertex(shader);return S_OK;});return hr;}
-HRESULT STDMETHODCALLTYPE ScenePixel(IDirect3DDevice9* d,IDirect3DPixelShader9* shader){++shader_generation;const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DPixelShader9*)>(107)(d,shader);if(d==admitted){if(SUCCEEDED(hr))Features::Overwritten();else Features::Restore();}if(SUCCEEDED(hr)&&SceneOwn(d)&&!boundary->CachedPixel(shader))SceneAccess([&]{boundary->Pixel(shader);return S_OK;});return hr;}
+// The pair CachedShaders gives follows the game's own binds, so the next draw need not ask the device. Only from a known
+// pair, and only for a program the boundary holds a reference to; everything else is asked as before. Another bind in
+// between, from any thread, leaves the generations apart and the device is asked too.
+bool ShadersKnown()noexcept{return draw_cache_enabled&&!block_recording&&draw_state.shader_generation==shader_generation&&SUCCEEDED(draw_state.shader_hr);}
+HRESULT STDMETHODCALLTYPE SceneVertex(IDirect3DDevice9* d,IDirect3DVertexShader9* shader){Features::Restore();const bool known=ShadersKnown();const auto bound=draw_state.shader_generation+1;++shader_generation;const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DVertexShader9*)>(92)(d,shader);
+    if(SUCCEEDED(hr)&&SceneOwn(d)){++program_binds;bool held=boundary->CachedVertex(shader);if(!held){SceneAccess([&]{boundary->Vertex(shader);return S_OK;});held=boundary->CachedVertex(shader);}
+        if(known&&held&&!scene->Suspended()){draw_state.vs=shader;draw_state.shader_generation=bound;}}
+    return hr;}
+HRESULT STDMETHODCALLTYPE ScenePixel(IDirect3DDevice9* d,IDirect3DPixelShader9* shader){const bool known=ShadersKnown();const auto bound=draw_state.shader_generation+1;++shader_generation;const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DPixelShader9*)>(107)(d,shader);if(d==admitted){if(SUCCEEDED(hr))Features::Overwritten();else Features::Restore();}
+    if(SUCCEEDED(hr)&&SceneOwn(d)){++program_binds;bool held=boundary->CachedPixel(shader);if(!held){SceneAccess([&]{boundary->Pixel(shader);return S_OK;});held=boundary->CachedPixel(shader);}
+        if(known&&held&&!scene->Suspended()){draw_state.ps=shader;draw_state.shader_generation=bound;}}
+    return hr;}
 HRESULT STDMETHODCALLTYPE SceneGetPixel(IDirect3DDevice9* d,IDirect3DPixelShader9** shader){if(!internal)Features::Restore();return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DPixelShader9**)>(108)(d,shader);}
 HRESULT STDMETHODCALLTYPE SceneCreateBlock(IDirect3DDevice9* d,D3DSTATEBLOCKTYPE type,IDirect3DStateBlock9** block){Features::Restore();return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DSTATEBLOCKTYPE,IDirect3DStateBlock9**)>(59)(d,type,block);}
 HRESULT STDMETHODCALLTYPE SceneSetConstants(IDirect3DDevice9* d,UINT first,const float* values,UINT count){
     const auto caller=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    if(SceneOwn(d)&&projection_jitter)return SceneAccess([&]{const auto hr=projection_jitter->SetConstants(first,values,count,scene->Suspended());
-        if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&!scene->Suspended())motion_pose->Upload(first,values,count,caller);return hr;});
+    if(first<18&&(first>=12||count>12-first))camera_rows_known=false;
+    if(SceneOwn(d)&&projection_jitter){++constant_sets;
+        const auto set=[&]{const auto hr=projection_jitter->SetConstants(first,values,count,scene->Suspended());
+            // Only the world matrix (c68) and the bones (c80 to c229) are followed.
+            if(SUCCEEDED(hr)&&first<230&&count>0&&first+count>68&&motion_pose&&motion_pose->Enabled()&&!scene->Suspended())motion_pose->Upload(first,values,count,caller);return hr;};
+        // Nearly every set: handed on as it is. Nothing in between computes or can fail, so it needs no Guard.
+        if(projection_jitter->Untouched(first,count)){Scope scope;return set();}
+        return SceneAccess(set);}
     if(d==admitted&&!internal&&projection_jitter&&GetCurrentThreadId()!=owner)projection_jitter->ForeignMutation();
     if(d==admitted&&!internal&&motion_pose&&GetCurrentThreadId()!=owner)motion_pose->ForeignUpdate();
-    return SceneOriginal<On12Graphics::ProjectionJitter::Set>(94)(d,first,values,count);
+    const HRESULT hr=SceneOriginal<On12Graphics::ProjectionJitter::Set>(94)(d,first,values,count);
+    camera_rows_known=false;return hr;
 }
 HRESULT STDMETHODCALLTYPE SceneGetConstants(IDirect3DDevice9* d,UINT first,float* values,UINT count){
     if(SceneOwn(d)&&projection_jitter)return SceneAccess([&]{return projection_jitter->GetConstants(first,values,count);});
@@ -36,8 +53,8 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
     if(!SceneOwn(d)||!scene->Active()||scene->Suspended())return S_OK;
     if(!scene->Safe()||!context->SafeForD3D9())return D3DERR_DEVICELOST;
     if(projection_jitter){
-        const auto viewport=scene->PhysicalViewport();
-        projection_jitter_hr=SceneAccess([&]{return projection_jitter->BeforeDraw(scene->Ui()?0:boundary->ProjectionRegister(),viewport.Width,viewport.Height);});
+        const auto viewport=scene->PhysicalViewport();const UINT projection=scene->Ui()?0:boundary->ProjectionRegister();
+        projection_jitter_hr=projection_jitter->Settled(projection,viewport.Width,viewport.Height)?S_OK:SceneAccess([&]{return projection_jitter->BeforeDraw(projection,viewport.Width,viewport.Height);});
         if(FAILED(projection_jitter_hr)){failure=409;return D3DERR_DEVICELOST;}
     }
     if(native_temporal&&native_temporal->Scope().Enabled()){
@@ -112,8 +129,16 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
     // engine's virtual native view. Physical getters use the raw On12 device.
     if(SUCCEEDED(result))TemporalInputCapture(d,true);return result;
 }
+// Neither the depth pass nor the scene's colour (shadow maps, reflection, small pictures): both hooks below leave at their
+// first test, which needs the target and the viewport only. False while one of the two is not known.
+bool OtherTarget()noexcept{
+    const auto& s=draw_state;return draw_cache_enabled&&s.target_generation==target_generation&&SUCCEEDED(s.target_hr)&&s.view_generation==view_generation&&SUCCEEDED(s.view_hr)
+        &&!ColourTarget(s.desc)&&!(s.desc.Format==D3DFMT_R32F&&s.desc.Width==render_width&&s.desc.Height==render_height);
+}
 void DrawHooks(IDirect3DDevice9* d)noexcept{
-    if(reactive_probe&&reactive_probe->Active())Features::Restore();  // the diagnostic reads the bound programs
+    const bool probing=reactive_probe&&reactive_probe->Active();
+    if(probing)Features::Restore();  // the diagnostic reads the bound programs
+    else if(OtherTarget())return;
     if(AutomaticActive()&&automatic_motion){Guard guard;draw_guarded=true;ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);draw_guarded=false;}
     else{ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}
 }
@@ -153,12 +178,14 @@ HRESULT STDMETHODCALLTYPE SceneApply(IDirect3DStateBlock9* block){
     const HRESULT hr=block_apply(block);
     if(own){HRESULT after=SceneAccess([&]{boundary->Refresh(admitted);auto result=SUCCEEDED(hr)?scene->AfterApply():S_OK;return FAILED(result)?result:NativeResume();});if(FAILED(after))return after;}return hr;}
 HRESULT STDMETHODCALLTYPE SceneBeginBlock(IDirect3DDevice9* d){Features::Restore();
-    using Call=HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*);if(!SceneOwn(d)||!scene->Active())return SceneOriginal<Call>(60)(d);
+    using Call=HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*);if(!SceneOwn(d)||!scene->Active()){const HRESULT plain=SceneOriginal<Call>(60)(d);if(SUCCEEDED(plain))block_recording=true;return plain;}
     HRESULT hr=SceneAccess([&]{auto result=NativeSuspend();return FAILED(result)?result:scene->BeforeCapture();});if(FAILED(hr))return hr;const HRESULT original=SceneOriginal<Call>(60)(d);
+    if(SUCCEEDED(original))block_recording=true;
     if(FAILED(original))SceneAccess([&]{auto result=scene->AfterCapture();return FAILED(result)?result:NativeResume();});return original;
 }
 HRESULT STDMETHODCALLTYPE SceneEndBlock(IDirect3DDevice9* d,IDirect3DStateBlock9** block){
     const HRESULT original=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DStateBlock9**)>(61)(d,block);
+    if(SUCCEEDED(original))block_recording=false;
     if(SceneOwn(d)&&scene->Suspended()){HRESULT after=SceneAccess([&]{boundary->Refresh(d);auto result=scene->AfterCapture();return FAILED(result)?result:NativeResume();});if(FAILED(after))return after;}return original;
 }
 }

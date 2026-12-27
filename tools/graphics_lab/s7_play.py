@@ -37,7 +37,7 @@ def publish(case, name, payload):
 
 def frame_generation(case, generation, hudless, pacing=1, debug=0, queue=2, swap_latency=0, sequence=None):
     """Write the v4 frame-generation command (generation 0/1/2, HUD-less 0/1, pacing 0 SDK / 1 hybrid sleep,
-    debug 1 = present only generated frames, queue = frames in flight to the worker (1 or 2),
+    debug 1 = present only generated frames, 64/128 = the runtime without one of its cheaper draws, queue = frames in flight to the worker (1 or 2),
     swap_latency = frames the FFX swap chain may hold (0 unbounded, 1)).
     Without a sequence, the next one after the running host's is used."""
     if sequence is None:

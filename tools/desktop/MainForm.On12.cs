@@ -13,7 +13,7 @@ internal sealed partial class MainForm
     private readonly ComboBox on12Remaster=Combo();
     private readonly CheckBox on12Ultrawide=new() {AutoSize=true,Margin=new Padding(0,4,0,8)};
     private Control? on12Options,on12RemasterField,on12RemasterInfo;
-    private bool on12RemasterAvailable;
+    private bool on12RemasterAvailable,on12Chosen;
     private static readonly string[] On12FrameGenerationModes=["off","on","auto"];
     private static readonly string[] On12UpscaleModes=["native","quality","performance"];
     private static readonly string[] On12Upscalers=["auto","fsr41","fsr31","fsr23"];
@@ -60,18 +60,18 @@ internal sealed partial class MainForm
         on12RemasterAvailable=value.TryGetProperty("on12_remaster_supported",out var remaster)&&remaster.ValueKind==JsonValueKind.True;
         remasterDataAsked=false;
         if(!replaceFields)return;
-        // Who picks this mode for the first time gets the Remaster it is named after. A saved choice without a level means off.
+        // The Remaster belongs to this mode: a choice without a level, new or saved before there was one, means all of it.
         on12FrameGeneration.SelectedIndex=2;on12Upscale.SelectedIndex=1;on12Upscaler.SelectedIndex=0;
         on12Remaster.SelectedIndex=on12RemasterAvailable?2:0;on12Ultrawide.Checked=false;
-        if(!value.GetProperty("choice").TryGetProperty("on12",out var saved)||saved.ValueKind!=JsonValueKind.Object)return;
+        on12Chosen=value.GetProperty("choice").TryGetProperty("on12",out var saved)&&saved.ValueKind==JsonValueKind.Object;
+        if(!on12Chosen)return;
         if(saved.TryGetProperty("frame_generation",out var mode)&&Array.IndexOf(On12FrameGenerationModes,mode.GetString()) is int fg and >=0)
             on12FrameGeneration.SelectedIndex=fg;
         if(saved.TryGetProperty("upscale",out var scale)&&Array.IndexOf(On12UpscaleModes,scale.GetString()) is int up and >=0)
             on12Upscale.SelectedIndex=up;
-        on12Remaster.SelectedIndex=0;
         if(saved.TryGetProperty("upscaler",out var version)&&Array.IndexOf(On12Upscalers,version.GetString()) is int chosen and >=0)
             on12Upscaler.SelectedIndex=chosen;
-        if(saved.TryGetProperty("remaster",out var level)&&Array.IndexOf(On12RemasterLevels,level.GetString()) is int look and >=0)
+        if(saved.TryGetProperty("remaster",out var level)&&on12RemasterAvailable&&Array.IndexOf(On12RemasterLevels,level.GetString()) is int look and >=0)
             on12Remaster.SelectedIndex=look;
         on12Ultrawide.Checked=saved.TryGetProperty("ultrawide",out var fill)&&fill.ValueKind==JsonValueKind.True;
     }
@@ -80,7 +80,20 @@ internal sealed partial class MainForm
         ["frame_generation"]=On12FrameGenerationModes[Math.Clamp(on12FrameGeneration.SelectedIndex,0,2)],
         ["upscale"]=On12UpscaleModes[Math.Clamp(on12Upscale.SelectedIndex,0,2)],
         ["upscaler"]=On12Upscalers[Math.Clamp(on12Upscaler.SelectedIndex,0,3)],
-        ["remaster"]=On12RemasterLevels[Math.Clamp(on12Remaster.SelectedIndex,0,2)],["ultrawide"]=on12Ultrawide.Checked};
+        ["remaster"]=on12RemasterAvailable?On12RemasterLevels[Math.Clamp(on12Remaster.SelectedIndex,0,2)]:"full",["ultrawide"]=on12Ultrawide.Checked};
+
+    // The first time a player picks this mode, the game settings under it are raised to what the Remaster is made for.
+    // Only upward, and only then: later the player's own values stay. Low screens render at full size, where
+    // two thirds of it are visibly soft and the extra work is small.
+    private void OfferOn12Settings()
+    {
+        if(on12Chosen||RendererMode!="on12"||!on12RemasterAvailable)return;
+        on12Chosen=true;
+        foreach(var quality in qualities.Values)quality.SelectedIndex=2;
+        if(visualDetailAvailable&&detailLevel.Value==0)detailLevel.Value=1;
+        if(resolution.SelectedItem is Item {Key:var size}&&size.Split('x') is [_,var lines]&&int.TryParse(lines,out int height)&&height<=1200)
+            on12Upscale.SelectedIndex=0;
+    }
 
     private void UpdateOn12()
     {

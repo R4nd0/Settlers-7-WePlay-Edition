@@ -15,18 +15,18 @@ $names=@('on12_frame_context.h','on12_frame_context.cpp','on12_spatial_pass.h','
 $files=@{}
 # Modules and features of on12_spatial_hook.cpp (docs/ON12-HOOK-MODULES.md): every file of that name.
 $names+=@(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'on12_spatial_hook_*.h' -File | Sort-Object Name | ForEach-Object Name)
-$names+=@('on12_hook_feature.h','on12_hook_feature_fixture.cpp','on12_feature_hold_gpu.h')
+$names+=@('on12_hook_feature.h','on12_hook_feature_fixture.cpp','on12_feature_hold_gpu.h','on12_hook_cost_gpu.h')
 $names+='windows_system_file.h'
 $names+='on12_alpha_history_policy.h'
 $names+=@('on12_alpha_dependencies.h','on12_colour_motion_policy.h','on12_native_colour_packet.h','on12_pose_bindings.h')
 $names+='on12_scene_extent.h'
 $names+='on12_scene_capture.h'
-$names+=@('on12_frame_generation_wire.h','on12_presentation_control.h','on12_worker_presentation.h','on12_loading_control.h','on12_worker_presentation_fixture.cpp','on12_frame_pacing_policy.h','on12_frame_limiter.h','on12_frame_pacing_fixture.cpp');$names+=@('on12_reconstruction_session.h','on12_reconstruction_session.cpp','on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_reconstruction_resolve.hlsl',
+$names+=@('on12_frame_generation_wire.h','on12_presentation_control.h','on12_worker_presentation.h','on12_loading_control.h','on12_worker_presentation_fixture.cpp','on12_frame_pacing_policy.h','on12_remaster_relief.h','on12_frame_limiter.h','on12_frame_pacing_fixture.cpp');$names+=@('on12_reconstruction_session.h','on12_reconstruction_session.cpp','on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_reconstruction_resolve.hlsl',
     'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_link.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_protocol.h')
 $names+=@('on12_projection_binding.h','on12_projection_jitter.h','on12_projection_jitter_fixture.cpp','on12_native_temporal_gpu.cpp','on12_jitter_program.h')
 $names+=@('on12_frame_temporal_gpu.h','on12_temporal_camera.h','on12_temporal_camera.cpp','on12_temporal_camera.hlsl','on12_temporal_camera_pass.h','on12_temporal_camera_pass.cpp','on12_temporal_pass.h','on12_temporal_pass.cpp','on12_temporal.hlsl','on12_temporal_graph.h','on12_temporal_graph.cpp','on12_temporal_pipeline.h','on12_temporal_pipeline.cpp')
 $names+=@('on12_motion_pose.h','on12_motion_pose_fixture.cpp')
-$names+=@('on12_resource_lifetime.h','on12_doodad_lifetime.h')
+$names+=@('on12_resource_lifetime.h','on12_doodad_lifetime.h','on12_wrapper_teardown.h')
 $names+=@('on12_motion_binding.h','on12_motion_binding.cpp','on12_motion_assets.h')
 $names+=@('on12_native_mailbox.h','on12_native_mailbox_link.h')
 $names+=@('on12_native_motion_client.h','on12_native_motion_packet.h','on12_pose_history.h')

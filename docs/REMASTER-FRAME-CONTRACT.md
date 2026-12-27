@@ -251,11 +251,11 @@ the upscaler.
 | `contact_shadow` | switch, needs sun | 12 steps, 2.4 m, one filter | .7 (.45 / .85) |
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
-| `sun_contact` | switch, needs sun; replaces `contact_shadow` | 14 steps, 2.4 m, sun disc of .06, one filter, own composite | large .85, small .7 (.55, .4 / 1, .9) |
-| `far_shadows` | switch, needs sun; on in the full level | 16 steps, 22 m towards the sun, one filter, the composite of `sun_contact` | .9 of the sun; in from 90 to 160 m, out from 900 to 1800 m |
-| `foot_shade` | switch, needs no sun; on in the full level | 12 taps on a ring of 1.1 m in the plane of the ground, the filter of `sun_contact` | .7 at the foot of what stands 7 cm to 1.6 m high |
+| `sun_contact` | switch, needs sun; replaces `contact_shadow` | 14 steps, 2.4 m, sun disc of .06, filter and composite in `ground_shade` | large .85, small .7 (.55, .4 / 1, .9) |
+| `far_shadows` | switch, needs sun; on in the full level | 16 steps, 22 m towards the sun, filter and composite in `ground_shade` | .9 of the sun; in from 90 to 160 m, out from 900 to 1800 m |
+| `foot_shade` | switch, needs no sun; on in the full level | 12 taps on a ring of 1.1 m in the plane of the ground, filter and composite in `ground_shade` | .7 at the foot of what stands 7 cm to 1.6 m high |
 | `cloud_shadows` | switch, needs sun; last pass | the pattern once per frame on a grid of 512x512 on the ground, then a lookup per pixel | .25 of the sun (.15 / .25), 40 % of the ground, cell 50 m, wind 5 m/s |
-| `indirect_light` | switch; replaces `ambient_occlusion` and `bounce_light` | light and occlusion from nearby surfaces in one trace (visibility bitmask, 2 directions, 2x7 samples, 12 m, occlusion 4 m), own composite | light 12, occlusion 1.1, power 2.8 (6, .7, 2 / 16, 1.25, 3.2) |
+| `indirect_light` | switch; replaces `ambient_occlusion` and `bounce_light` | light and occlusion from nearby surfaces in one trace at half size (visibility bitmask, 2 directions, 2x7 samples, 12 m, occlusion 4 m), own composite | light 12, occlusion 1.1, power 2.8 (6, .7, 2 / 16, 1.25, 3.2) |
 | `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
 | `aerial_perspective` | switch | distance and height haze, sun tint | .35, reach 1300 m (.22, 1500 / .55, 950) |
 | `valley_fog` | switch, not in the default (511) | thin mist over water, soft up to 22 m beside it, gone 5 m above it; from the land seen so far, 512 x 512 cells of 4 m | at most .32 of the light (.15 / .36) |
@@ -440,7 +440,29 @@ and pipelines are made at the first switch-on, which may cost one hitch.
   32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog, 1024 indirect light, 2048 sun contact, 4096 cloud shadows, 8192 shadows from afar, 16384 foot of low things), view (0 to 3), look
   (0 default, 1 subtle, 2 strong). A change restarts the rest hold.
 - Live report: `remaster_*` (look: `remaster_look`) and `remaster_ms` with one time per pass. A new pass
-  or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.
+  or helper in `AddEffects` also needs its name in `TimerNames`, in graph order. `gpu_wait` is no pass:
+  the time a frame waited in the worker for the card to finish the frame before.
+
+**Relief for a weak card** (`native/on12_remaster_relief.h`, 2026-12-27). While the game runs for six
+seconds below 90 % of its rate (the limiter's cap, 60 at most) **and** the card is the reason
+(`gpu_wait` at least 1 ms, passes at least 5 % of the frame), the host asks the worker for fewer passes:
+
+| Step | full level loses | subtle level loses |
+|---|---|---|
+| 1 | `sun_contact`, `far_shadows` | `contact_shadow`, `bounce_light` |
+| 2 | `foot_shade` | `ambient_occlusion` |
+| 3 | `indirect_light` | - |
+
+Haze, shafts, bloom, contrast, grading, form and cloud shadows always stay: they make the look and cost
+little. Between two changes lie at least 14 seconds. A step comes back after two minutes at the full rate
+with an idle card, each step once only; after that it stays away until the player changes the setting or
+the game starts again. So there are at most nine changes in a session. The setting on disk is never
+touched. A slow processor triggers nothing. Live report: `remaster_wanted` (the setting),
+`remaster_enabled` (what runs), `remaster_relief` (step), `remaster_relief_changes`, `remaster_fps`.
+Tests: `on12-remaster-relief.private.command`, four 32-bit values: 16, 1, sequence, mode
+(0 automatic, 1 never, 2 to 4 step 1 to 3 for good). *Checked in the fixture `on12_frame_pacing_fixture.cpp`
+with whole simulated sessions; in the game the forced steps 1 to 3 switch the
+passes as in the table and the river view stays alike (2026-12-27). The automatic change is not yet seen on a weak card.*
 
 **Version 4 in the game** (*observed*, 2560x1440, FSR Quality, 1696x954 rendered, ground and water
 replacements on, save 69, paused): all passes 1.13 ms in the town, 0.86 at the river, 1.17 in the forest;
@@ -523,6 +545,33 @@ running. A single pass includes the helpers it needs, so rows do not add up:
 The limit was 2.0 ms at 1707x960. The first version took 0.531 there and 1.190 ms
 at 2560x1440 (139 MB); the larger size was not measured again. Inside the running
 worker, next to the game, the same passes take longer: see section 6.
+
+**Cheaper passes** (*fixture*, 2026-12-27, RX 9070 XT, 1707x960, full level, medians of 400 frames,
+recorded views town / forest / castle; the shadow mask was made from the picture, not recorded;
+`remaster_replay.py time-stages` gives one time per stage):
+
+| ms | before | now |
+|---|---:|---:|
+| **full level** | 1.262 / 1.227 / 1.226 | 0.755 / 0.725 / 0.733 |
+| **subtle level** | .643 / .651 / .647 | .573 / .578 / .577 |
+| `indirect_light` | .51 / .51 / .50 | .203 / .201 / .202 |
+| `sun_contact`, `far_shadows`, `foot_shade`, now with `ground_shade` | .376 / .339 / .347 | .260 / .230 / .239 |
+| `crowns` | .098 / .102 / .100 | .023 / .024 / .024 |
+| full level, relief step 1 / 2 / 3 (town) | - | .657 / .486 / .277 |
+
+- `indirect_light` traces and filters at half size; `Found` takes the four half pixels around that lie on
+  the pixel's own surface. `Spread` no longer mixes light across an edge between wall and ground.
+- The three shades on the ground share one filter (four gathers, done at once where nothing is shaded)
+  and one composite. `FootRay` asks for colour and leaves only where something rises.
+- `crowns` marks every pixel once (`Jumps`) instead of once per neighbour.
+- `idle` of a pass: `light_shafts` with the sun behind the camera and `cloud_shadows` without cloud light
+  are not run at all. They did not change the picture before either.
+- Picture, new against old, full level, seven views: mean difference .7 to 1.05 of 255, 99 % of the pixels within 8,
+  brightness within .06. Moving camera (six bursts): what the passes add changes by 1.22 instead of 1.19 levels
+  a frame, the finished picture by 3.76 instead of 3.74. Still view: flicker 5.70 instead of 5.69 % of the pixels.
+
+*Not measured*: the game itself and weaker cards. Expected there is the same share, about 40 % of the
+time of the passes in the full level.
 
 **Open terrain guard** (`native/remaster_tone.py`; how terrain is found and why these
 limits: see its header). Default look against off, in CIELAB; limits: lightness

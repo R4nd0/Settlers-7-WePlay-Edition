@@ -73,7 +73,10 @@ HRESULT Attach(IDirect3DDevice9* device) {
         // The same without the locks of draws that have no work (docs/ON12-HOOK-CPU.md).
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "9d26fadf96c1138399207077fc3a1bb193a236171cd51cec74117bb21820f6a4")
         // With ready memory and known pipelines for view changes (docs/ON12-LOADING.md).
-        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "01dad212e5ed4d47d7c9a63cf4ed6a724b7cef2ce1cc1b8f0edbd1f41b3f9344")) return E_NOINTERFACE;
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "01dad212e5ed4d47d7c9a63cf4ed6a724b7cef2ce1cc1b8f0edbd1f41b3f9344")
+        // Cheaper draws (docs/ON12-DRAW-CPU.md).
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "7a44bfba0d1c2173736847acb6bb1e0d79cd25b2446a86c71ed07e612df45103")) return E_NOINTERFACE;
+    wrapper_teardown = WrapperTeardown::Repair(wrapper); // A refusal only leaves the old behaviour; the report shows it.
     ComPtr<ID3DBlob> vs, ps, compiler_error;
     constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_WARNINGS_ARE_ERRORS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
     HRESULT hr = D3DCompile(On12SpatialShader, sizeof(On12SpatialShader) - 1, "on12_spatial_pass.hlsl", nullptr, nullptr, "VS", "vs_5_0", flags, 0, &vs, &compiler_error);

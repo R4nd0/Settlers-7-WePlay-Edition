@@ -160,3 +160,19 @@ No picture is held or faded over the start. The host cannot tell a multiplayer m
 
 **To check:** in the live report `scene_light_frames` - `reconstruction_submitted` (was 82, a few frames expected),
 `jitter_suspended_frames` (was 274, 0 expected), `geometry_start_frames`. Tested so far by fixtures only, not in the game.
+
+### The first three seconds of a world
+
+`tools/graphics_lab/start_sampler.py` samples the game's main thread from the start of a world, the same way under On12 and DXVK.
+
+**Why the frames stay long (runs r1 full, r2 `--remaster off`, r3 DXVK).** Frames per second in the first half second and in
+seconds 1, 2, 3 to 4: r1 22/24/34/55, r2 31/30/44/55, r3 107/171/177/178 (r3 without frame limit and without longer distances).
+In r1 and r2 the game's thread sleeps in 34 and 29 % of the samples of the first 3 s, in r3 in 6 %. It waits for no thread,
+lock or loader: this is the game's own evening out of the frame time. It keeps a running average; a frame that took between 30
+and 80 % of it waits until it has 80 %, a shorter or longer one does not wait. Loading and the first frames (52, 103, 75, 90 ms
+in r1) raise the average, which then falls by only a few percent per frame. DXVK's frames of about 6 ms drop below 30 % and
+leave the wait at once; the 16 to 20 ms of On12 lie inside the band until the average has come down.
+
+**Timer step: no cause.** One `Sleep(1)` takes 1.88 ms before and 1.94 ms after `timeBeginPeriod(1)` (run r6), so the request
+gains nothing and is not in the host. What remains is the game's rule: only shorter frames end it earlier. By the model, frames
+of 10 instead of 17.5 ms would shorten the first 89 frames from 2.7 to 1.5 s. The game's code and its average are not touched.

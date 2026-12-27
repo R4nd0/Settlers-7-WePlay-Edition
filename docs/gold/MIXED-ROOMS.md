@@ -271,7 +271,7 @@ The transferred stream is the uncompressed `SaveGame.s7` member, not the archive
 | Gold site | Purpose |
 | --- | --- |
 | `0x94688a` | end of the task serializer: remember the saved request |
-| `0x901300` | scheduler entry |
+| `0x901280` | logistics step of a logic turn: compare the world with the save, before this step wakes waiting tasks (up to rc4.21-dev.4 at `0x901300`, after it; a save with a waiting settler assignment then ended the room) |
 | `0x949a90` | the "reset?" predicate |
 | `0x91b971` | original reset; only for a guest of a History host |
 

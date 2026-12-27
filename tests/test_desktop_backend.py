@@ -718,15 +718,18 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse((self.desktop.state/'settings-transaction.json').exists())
         self.assertEqual(quality.load(self.desktop.game())['ShaderQuality'],2)
 
-    def test_remaster_is_saved_and_off_leaves_no_key(self):
+    def test_remaster_is_saved_and_off_is_kept(self):
         self.prepare()
         screen=self.screens[0];on12=dict(frame_generation='on',upscale='quality')
         with patch.object(self.desktop,'supported_renderers',return_value=(*graphics.RENDERERS,'on12')):
-            for sent,kept in ((dict(remaster='full',ultrawide=True),)*2,(dict(remaster='off',ultrawide=False),{})):
+            for sent,kept in ((dict(remaster='full',ultrawide=True),)*2,(dict(remaster='off',ultrawide=False),dict(remaster='off')),({},dict(remaster='full'))):
                 result=self.desktop.save_settings(dict(renderer_policy='on12',player_name='Tester',quality=dict(quality.DEFAULTS),
                     choice=dict(format=choice.FORMAT,choice=None,
                                 display=dict(device=screen['device'],width=1280,height=720,mode='windowed'),on12={**on12,**sent})))
                 self.assertEqual(result['committed_settings']['choice']['on12'],{**on12,**kept})
+            with patch('on12_pipeline.render_size',side_effect=ValueError('on12_resolution_unsupported')),self.assertRaisesRegex(ValueError,'on12_resolution_unsupported'):
+                self.desktop.save_settings(dict(renderer_policy='on12',player_name='Tester',quality=dict(quality.DEFAULTS),
+                    choice=dict(format=choice.FORMAT,choice=None,display=dict(device=screen['device'],width=1280,height=720,mode='windowed'),on12=on12)))
             # The field is offered only when the payload of this package carries the remaster.
             for supported in (False,True):
                 with patch('on12_pipeline.remaster_available',return_value=supported):
@@ -755,7 +758,7 @@ class DesktopTests(unittest.TestCase):
             saved['on12']=dict(frame_generation='auto',upscale='quality',remaster='full')
             self.assertEqual(self.desktop.on12_renderer()[1].settings['remaster'],'full')
             self.desktop.without_remaster=True  # for this start only
-            self.assertIsNone(self.desktop.on12_renderer()[1].settings.get('remaster'))
+            self.assertEqual(self.desktop.on12_renderer()[1].settings['remaster'],'off')
         self.assertEqual(asked,[False]*4)  # the start itself never makes the remaster data
         self.assertEqual(events,[('progress','on12_data'),('progress','starting')])
         session.note('on12_remaster_incomplete');session.note('on12_uses_fsr41')

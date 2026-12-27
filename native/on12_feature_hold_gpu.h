@@ -57,6 +57,7 @@ struct Stage {
     bool Hold(int feature){at_once=false;return Bind(feature)&&Draw(0)&&Features::held&&!Same(feature);}
 };
 
+template<class Frame,class End> int Cost(Stage&,Frame&&,End&&);template<class Frame,class End> int Trace(Stage&,Frame&&,End&&);  // on12_hook_cost_gpu.h
 int Run(IDirect3DDevice9* device,D3DPRESENT_PARAMETERS pp,IDirect3DVertexShader9* ui_vertex,IDirect3DPixelShader9* ui_pixel){
     Stage g;g.d=device;g.raw=context->NativeDevice();checks=0;
     wchar_t folder[MAX_PATH]{};S7_HOLD(GetCurrentDirectoryW(MAX_PATH,folder));directory=folder;
@@ -156,12 +157,15 @@ int Run(IDirect3DDevice9* device,D3DPRESENT_PARAMETERS pp,IDirect3DVertexShader9
             dissolve_block.draw=low;S7_HOLD(g.Bind(n)&&g.Draw(0));dissolve_block.draw=0;S7_HOLD(end());S7_HOLD(SUCCEEDED(device->Reset(&pp))&&!DissolveFeature::range&&!Features::held);}
         dissolve_active=false;S7_HOLD(!dissolve.counters.whole&&!dissolve.counters.failed);}
     S7_HOLD(!failure);
+#ifndef S7_ON12_HOOK_COST_ONLY
+    {const int line=Trace(g,frame,end);if(line)return line;}
+#endif
+    if(GetEnvironmentVariableW(L"S7_ON12_HOOK_COST",nullptr,0)){const int line=Cost(g,frame,end);if(line)return line;}
     // 11. Without the draw cache nothing is held.
     draw_cache_enabled=false;S7_HOLD(frame()&&g.Clear());const auto before=Features::reused;S7_HOLD(g.Four(0)&&g.Same(0)&&Features::reused==before&&g.Read(seen)&&seen==wanted[0]&&end());
     all(false);draw_cache_enabled=original_cache;S7_HOLD(SUCCEEDED(device->SetVertexShader(nullptr))&&SUCCEEDED(device->SetPixelShader(nullptr))&&SUCCEEDED(device->SetTexture(0,nullptr))&&SUCCEEDED(device->SetStreamSource(0,nullptr,0,0)));
     Features::Release(context->NativeDevice());materials.Close();roads.Close();cloth.Close();units.Close();farground.Close();material_opened=roads_opened=cloth_opened=units_opened=farground_opened=false;directory.clear();
     return 0;
 }
-#undef S7_HOLD
 }
 }

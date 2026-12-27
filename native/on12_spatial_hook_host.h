@@ -19,6 +19,7 @@ Getter original_getter = nullptr;
 Present original_present = nullptr; Reset original_reset = nullptr;
 DeinitD3D original_deinit_d3d = nullptr; DeinitScreen original_deinit_screen = nullptr;
 HMODULE wrapper = nullptr, apphelp = nullptr;
+bool wrapper_teardown = false; // on12_wrapper_teardown.h: dxwrapper's write after free is left out.
 IDirect3DDevice9* admitted = nullptr; DWORD owner = 0;
 // Process-lifetime host: never run a COM destructor after renderer DLL teardown.
 On12Graphics::FrameContext* context = nullptr;
@@ -66,7 +67,14 @@ std::uint64_t target_generation=1,view_generation=1,shader_generation=1;bool dra
 struct DrawState{std::uint64_t target_generation=0,view_generation=0,shader_generation=0;IDirect3DSurface9* target=nullptr;D3DSURFACE_DESC desc{};HRESULT target_hr=E_FAIL;
     D3DVIEWPORT9 viewport{};HRESULT view_hr=E_FAIL;IDirect3DVertexShader9* vs=nullptr;IDirect3DPixelShader9* ps=nullptr;HRESULT shader_hr=E_FAIL;} draw_state;
 std::uint64_t draw_cache_hits=0,draw_cache_misses=0;
-void InvalidateDrawState()noexcept{++target_generation;++view_generation;++shader_generation;}
+// c12 to c17, the camera and depth scale of the depth pass, as the game has set them. Any set that touches one of them,
+// a state block, Present and Reset end it.
+std::atomic_bool camera_rows_known{false};std::array<float,24> camera_rows{};
+void InvalidateDrawState()noexcept{++target_generation;++view_generation;++shader_generation;camera_rows_known=false;}
+// While the game records a block its sets do not reach the device.
+bool block_recording=false;
+// How often the game does it (live report): sets of vertex constants, and binds of programs.
+std::uint64_t constant_sets=0,program_binds=0;
 bool CachedTarget(IDirect3DSurface9*& target,D3DSURFACE_DESC& desc)noexcept{auto* raw=context->NativeDevice();
     if(!draw_cache_enabled){ComPtr<IDirect3DSurface9> current;if(FAILED(raw->GetRenderTarget(0,&current))||!current||FAILED(current->GetDesc(&desc)))return false;target=current.Get();return true;}
     if(draw_state.target_generation!=target_generation){++draw_cache_misses;draw_state.target_generation=target_generation;ComPtr<IDirect3DSurface9> current;

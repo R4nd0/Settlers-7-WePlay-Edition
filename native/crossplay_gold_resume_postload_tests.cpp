@@ -155,9 +155,9 @@ int main(){
  check(!CrossplayGoldResume::Validate(reinterpret_cast<uintptr_t>(main_data)));
  Setup();task[6]++;check(!CrossplayGoldResume::Validate(reinterpret_cast<uintptr_t>(main_data)));
  Setup();check(!CrossplayGoldResume::Validate(reinterpret_cast<uintptr_t>(main_data)+4));
- Setup();frame[10]=reinterpret_cast<uintptr_t>(main_data);uint32_t unchanged[32]{};memcpy(unchanged,task,sizeof(task));
+ Setup();frame[1]=reinterpret_cast<uintptr_t>(main_data);uint32_t unchanged[32]{};memcpy(unchanged,task,sizeof(task));
  CrossplayGoldResume::BeforeScheduler(frame);check(CrossplayGoldResume::attempted&&CrossplayGoldResume::validated&&!failures&&memcmp(unchanged,task,sizeof(task))==0);
- Setup();frame[10]=reinterpret_cast<uintptr_t>(main_data);task[6]++;CrossplayGoldResume::BeforeScheduler(frame);check(CrossplayGoldResume::invalid&&!CrossplayGoldResume::validated&&failures==1);
+ Setup();frame[1]=reinterpret_cast<uintptr_t>(main_data);task[6]++;CrossplayGoldResume::BeforeScheduler(frame);check(CrossplayGoldResume::invalid&&!CrossplayGoldResume::validated&&failures==1);
  // Hook lifetime tests use only owned scratch bytes, never a game image.
  unsigned char code[3][6]{};
  const auto prepare_hooks=[&](){Setup();for(unsigned i=0;i<3;++i){auto& hook=CrossplayGoldResume::hooks[i];hook.at=reinterpret_cast<uintptr_t>(code[i]);hook.size=6;

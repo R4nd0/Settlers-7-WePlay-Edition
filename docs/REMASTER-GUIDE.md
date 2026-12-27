@@ -2,7 +2,7 @@
 
 *Stand: 26. Dezember 2026 · [English version below](#english)*
 
-> Das Remaster gehört zum Kanal **Development**. Siehst du die Einstellung „Remaster“ im Launcher nicht,
+> Das Remaster ist ab **rc4.21** enthalten. Siehst du die Einstellung „Remaster“ im Launcher nicht,
 > hat deine Version sie noch nicht. Getestet ist es bisher nur auf **einem PC mit einer AMD Radeon RX 9070 XT**.
 
 ![Stadtplatz: links Original, rechts Remaster](screenshots/remaster/town.jpg)
@@ -27,7 +27,7 @@ Du kannst das Remaster jederzeit wieder ausschalten. Deine Spielstände enthalte
 ## Was ist neu?
 
 **Zu den Bildern:** Links ist das Original mit DXVK und hohen Einstellungen, rechts das Remaster auf „Voll“ in nativer Auflösung ohne Frame Generation. Kamera und Spielmoment sind gleich.
-Rechts ist außerdem **„Hohe Details beim Herauszoomen“ auf +400 %** gestellt, links nicht. Das siehst du vor allem in der Ferne. Die Wolken ziehen weiter und stehen deshalb anders.
+Auf beiden Seiten ist **„Hohe Details beim Herauszoomen“ auf +400 %** gestellt. Der Unterschied kommt also allein vom Remaster. Die Wolken ziehen weiter und stehen deshalb anders.
 Alle Bilder stammen aus der Ubisoft History Edition und sind nur zugeschnitten und verkleinert.
 
 **Licht und Himmel.** Sonnige Flächen geben ihre Farbe an den Schatten daneben ab. Am Fuß von Häusern, Kisten und Zäunen liegt ein
@@ -85,7 +85,7 @@ und mit „Voll“ verlieren Wälder ihre Schatten nicht mehr auf einen Schlag. 
 
 ![Blick über die Karte: links Original, rechts Remaster](screenshots/remaster/far-view.jpg)
 
-*Blick über die Karte. In der Ferne stehen mehr Bäume und mehr feine Modelle. Das kommt vor allem von der Detailstufe +400 %.*
+*Blick über die Karte mit der Detailstufe +400 % auf beiden Seiten. Rechts haben Wälder und Fels in der Ferne mehr Farbe.*
 
 **Ultrawide.** Ladebilder und Technologietafel füllen auf breiten Bildschirmen auch die Seiten, ohne das Bild zu strecken.
 
@@ -94,7 +94,7 @@ und mit „Voll“ verlieren Wälder ihre Schatten nicht mehr auf einen Schlag. 
 1. Öffne im WePlay-Launcher **Einstellungen → Grafik**.
 2. Wähle unter **Grafikmodus** den Eintrag **D3D12 Remaster (empfohlen)**.
 3. Wähle Bildschirm, Fenstermodus und eine **feste Auflösung**. „Bisherige Anzeigeeinstellungen des Spiels verwenden“ geht hier nicht.
-4. Prüfe die Einstellung **Remaster**. Wählst du den Modus zum ersten Mal, steht sie schon auf **Voll**. Hast du ihn früher schon gespeichert, bleibt deine alte Wahl, auch „Aus“.
+4. Prüfe die Einstellung **Remaster**. In diesem Modus gilt **Voll**, solange du nichts anderes speicherst. Beim ersten Wechsel in den Modus stellt der Launcher auch die Spielqualität auf „Hoch“ und den Regler für Details in der Ferne auf die erste Stufe.
 5. Klicke auf **Einstellungen speichern** und starte das Spiel.
 
 WePlay setzt beim Speichern „Beleuchtung“ auf „Hoch“ und ersetzt die Kantenglättung des Spiels durch FSR. Vor jedem Start prüft der
@@ -125,7 +125,7 @@ Das Spiel wird kleiner berechnet und von AMD FSR auf die volle Größe gebracht.
 | **Qualität (1,5x)** | Voreinstellung, für die meisten richtig. |
 | **Leistung (2x)** | Die Grafikkarte kommt nicht mit. Das Bild ist weicher. |
 
-Die Ausgabe darf höchstens 4096 × 4096 Pixel groß sein. Sehr kleine Auflösungen gehen mit „Qualität“ und „Leistung“ nicht, weil
+Die Ausgabe darf höchstens 4096 × 4096 Pixel groß sein. Bis 1200 Zeilen Höhe schlägt der Launcher beim ersten Mal „Nativ“ vor. Eine größere Ausgabe lehnt er schon beim Speichern ab. Sehr kleine Auflösungen gehen mit „Qualität“ und „Leistung“ nicht, weil
 das Spiel intern mindestens 640 × 360 Pixel braucht.
 
 ### FSR-Version
@@ -268,7 +268,7 @@ Technisch übersetzt eine WePlay-Version von Microsofts D3D9On12 das Spiel nach 
 
 *State: 26 December 2026*
 
-> The remaster belongs to the **Development** channel. If the launcher shows no "Remaster" setting,
+> The remaster is part of **rc4.21** and newer. If the launcher shows no "Remaster" setting,
 > your version does not have it yet. So far it was tested only on **one PC with an AMD Radeon RX 9070 XT**.
 
 ![Town square: original on the left, remaster on the right](screenshots/remaster/town.jpg)
@@ -293,7 +293,7 @@ You can switch the remaster off at any time. Your saves contain nothing of it an
 ### What is new?
 
 **About the pictures:** on the left is the original with DXVK and high settings, on the right the remaster at "Full" in native resolution without frame generation. Camera and moment are the same.
-On the right, **"Keep high detail longer when zooming out" is also set to +400 %**, on the left it is not. You see this mainly in the distance. The clouds keep moving, so they stand differently.
+On both sides, **"Keep high detail longer when zooming out" is set to +400 %**, so the difference comes from the remaster alone. The clouds keep moving, so they stand differently.
 All pictures are from the Ubisoft History Edition and are only cropped and scaled down.
 
 **Light and sky.** Sunny surfaces give their colour to the shade beside them. Houses, crates and fences have a soft shadow at their foot.
@@ -351,7 +351,7 @@ and with "Full" forests no longer lose their shadows all at once. This costs som
 
 ![View over the map: original on the left, remaster on the right](screenshots/remaster/far-view.jpg)
 
-*View over the map. More trees and more fine models stand in the distance. This comes mainly from the +400 % detail step.*
+*View over the map with the +400 % detail step on both sides. On the right, distant forests and rock have more colour.*
 
 **Ultrawide.** Loading pictures and the technology board also fill the sides of wide screens, without stretching the picture.
 
@@ -360,7 +360,7 @@ and with "Full" forests no longer lose their shadows all at once. This costs som
 1. In the WePlay launcher, open **Settings → Graphics**.
 2. Under **Graphics mode**, choose **D3D12 Remaster (recommended)**.
 3. Choose a display, a window mode and a **fixed resolution**. "Use current game display settings" does not work here.
-4. Check the **Remaster** setting. If you choose this mode for the first time, it is already set to **Full**. If you saved it before, your old choice stays, "Off" included.
+4. Check the **Remaster** setting. This mode uses **Full** unless you save something else. The first time you switch to it, the launcher also sets the game's quality to "High" and the slider for distant detail to its first step.
 5. Click **Save settings** and start the game.
 
 When you save, WePlay sets "Lighting" to "High" and replaces the game's anti-aliasing with FSR. Before every start the launcher checks
@@ -374,7 +374,7 @@ whether D3D12 Remaster runs on your PC. If not, the game starts with **DXVK (com
 |---|---|---|
 | **Off (original look)** | The original graphics, with FSR. | You only want FSR, or your PC is at its limit. |
 | **Subtle** | New surfaces, calm water, light close to the original, soft changes when you zoom, no cloud shadows. | You like the original look. |
-| **Full** | The default when you choose this mode for the first time. Everything, with stronger water, richer light, cloud shadows and soft changes when you zoom. | You want the whole remaster and have a fast graphics card. |
+| **Full** | The default in this mode. Everything, with stronger water, richer light, cloud shadows and soft changes when you zoom. | You want the whole remaster and have a fast graphics card. |
 
 "Subtle" calculates less in some places. How much faster it is was not measured.
 
@@ -391,7 +391,7 @@ The game is calculated at a smaller size and brought to full size by AMD FSR. Th
 | **Quality (1.5x)** | The default, right for most people. |
 | **Performance (2x)** | The graphics card cannot keep up. The picture is softer. |
 
-The output can be 4096 × 4096 pixels at most. Very small resolutions do not work with "Quality" and "Performance", because the
+The output can be 4096 × 4096 pixels at most. Up to a height of 1200 lines the launcher suggests "Native" the first time. It refuses a larger output as soon as you save. Very small resolutions do not work with "Quality" and "Performance", because the
 game needs at least 640 × 360 pixels internally.
 
 #### FSR version

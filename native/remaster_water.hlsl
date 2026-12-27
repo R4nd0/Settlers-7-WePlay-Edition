@@ -349,16 +349,17 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
 #endif
     float3 shallow = lerp(deep, light * float3(.74f, 1.08f, 1.14f), .3f) * 1.15f;
     float3 body = lerp(shallow, deep * float3(.8f, .8f, .88f), saturate(tone / (reach * 1.3f)));
-    // Strong: the same hue, lifted to turquoise green where light still reaches the bed.
+    // Strong: the same hue, lifted toward a muted green where light still reaches the bed. A full turquoise stood out of
+    // the game's autumn colours like a tropical sea.
     float3 own = deep / max(light, 1e-3f);
-    float3 lagoon = lerp(own, float3(.42f, 1.18f, 1.12f), .6f) * (light * 1.1f + .13f * day);
-    float3 open_ = deep * float3(.8f, .95f, 1.02f) + light * float3(.0f, .06f, .2f);
+    float3 lagoon = lerp(own, float3(.62f, 1.05f, 1.05f), .35f) * (light * .95f + .05f * day);
+    float3 open_ = deep * float3(.8f, .95f, 1.02f) + light * float3(.0f, .02f, .08f);
     body = lerp(body, lerp(lagoon, open_, smoothstep(.15f, 1.7f, tone / reach)), strong);
     body *= (1 + dot(slope, -g_Sun.xy) * .35f) * lerp(.65f, 1, lift) * lerp(.7f, 1, day);
 #if MORE
     // From the bank outward: warm and clear, a green tone over sand, then the colour of the deep.
     float shelf = saturate(tone / 55) * saturate(1.6f - tone / 190) * lift * day * (1 - sea * .6f);
-    body = lerp(body, light * float3(.62f, 1.22f, .92f) * 1.05f, shelf * (STRONG ? .42f : .25f));
+    body = lerp(body, light * float3(.72f, 1.12f, .86f), shelf * (STRONG ? .32f : .25f));
 #if OCEAN
     float lee = 0;
 #endif
@@ -392,7 +393,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     // only the large waves: with the fine ones the sky share flickered more than the original.
     float broadside = saturate(-dot(v, normalize(float3(normal.xy * .4f, normal.z))));
     float cloud = tex2Dbias(g_Detail, float4((at + v.xy / (.35f - v.z) * 1500) / 26000 + time * .0011f, 0, 3.5f)).z;
-    float broad = saturate((.13f + .85f * pow(1 - broadside, 3)) * reflectiveness * 1.5f * g_Look.z) * (.72f + .56f * smoothstep(.1f, .9f, cloud));
+    float broad = saturate((.09f + .75f * pow(1 - broadside, 3)) * reflectiveness * 1.5f * g_Look.z) * (.72f + .56f * smoothstep(.1f, .9f, cloud));
 #if MORE
     // The open sea shows them wide and faint: from afar they would be a pattern.
     float veil = tex2Dbias(g_Detail, float4(float2(dot(at, float2(.6f, .8f)), dot(at, float2(-.8f, .6f))) / 91000 + time * .0006f, 0, 2.5f)).z;

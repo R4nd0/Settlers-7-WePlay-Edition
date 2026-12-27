@@ -26,6 +26,7 @@
 #include "water_on12_identity.h"
 #include "windows_system_file.h"
 #include "on12_spatial_shader.generated.h"
+#include "on12_wrapper_teardown.h"
 #include <d3dcompiler.h>
 #include <map>
 #include <unordered_map>
@@ -151,6 +152,7 @@ extern "C" HRESULT On12SpatialFixtureAttach(IDirect3DDevice9* device) {
     apphelp = GetModuleHandleW(L"apphelp.dll"); return Attach(device);
 }
 #include "on12_feature_hold_gpu.h"
+#include "on12_hook_cost_gpu.h"
 extern "C" int On12SpatialFixtureHold(IDirect3DDevice9* device,D3DPRESENT_PARAMETERS* pp,IDirect3DVertexShader9* v,IDirect3DPixelShader9* p,unsigned* checks){
     errors=0;const int line=!scene_mode||!context?-1:FeatureHoldGpu::Run(device,*pp,v,p);*checks=FeatureHoldGpu::checks;return line;}
 static bool FixtureEnd();

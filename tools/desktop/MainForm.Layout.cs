@@ -60,7 +60,7 @@ internal sealed partial class MainForm
         Add(display,Field("activeRenderer",renderer));Add(display,Label("rendererAdvice"));
         BuildOn12Fields(display);
         graphicsGpuField=Field("gpu",gpu);Add(display,graphicsGpuField);
-        renderer.SelectedIndexChanged+=(_,_)=>{if(!loading)DisplayEnabled();};
+        renderer.SelectedIndexChanged+=(_,_)=>{if(!loading){OfferOn12Settings();DisplayEnabled();}};
         Bind(keepDisplay,"keepDisplay");Add(display,keepDisplay);
         var outputs=Quiet(new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=2});
         outputs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));outputs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));

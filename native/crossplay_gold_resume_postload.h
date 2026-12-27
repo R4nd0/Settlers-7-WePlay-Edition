@@ -141,11 +141,14 @@ inline bool Validate(uint32_t expected_main){
     verified_original_resets=original_resets;
     return true;
 }
+// Runs before 0x901280, the original step of every logic turn that wakes waiting tasks (wait 0: assignments without
+// a settler 0x90bdc0, the first construction 0x90be10, requests 0x90bcf0) and then calls the scheduler 0x901300 for
+// each player. Behind that step a correctly loaded world can differ from the save. ESI is the scheduler object.
 inline void __cdecl BeforeScheduler(const uint32_t* frame){
     ErrorScope error;
     if(!installed || attempted || GetCurrentThreadId()!=owner)return;
     attempted=true;
-    try{validated=Validate(frame[10]);}catch(...){validated=false;}
+    try{validated=Validate(frame[1]);}catch(...){validated=false;}
     if(!validated)return Reject("saved-request-postload-full-registry-excluded");
     if(report)report(true,verified_original_resets?"saved-request-postload-exact-original-resets-verified":
                                                  "saved-request-postload-original-state-preserved-before-scheduler");
@@ -206,7 +209,7 @@ __declspec(naked) inline void SchedulerEntry(){__asm{
     popfd
     push ebp
     mov ebp,esp
-    push -1
+    mov eax,dword ptr [esi+4]
     jmp dword ptr [scheduler_resume]
 }}
 __declspec(naked) inline void Predicate(){__asm{
@@ -243,11 +246,11 @@ inline uint64_t Hash(uintptr_t at,unsigned size){
     for(unsigned i=0;i<size;++i)value=(value^reinterpret_cast<const unsigned char*>(at)[i])*1099511628211ull;
     return value;
 }
-// The serializer exit, the scheduler entry, the predicate and, for a guest of a History host only, the original
+// The serializer exit, the logistics step of a logic turn, the predicate and, for a guest of a History host only, the original
 // request reset. The last one lies inside the fingerprint of GoldLogisticsInline (crossplay_room_hooks.h).
-inline constexpr CrossplayGuardRegions::Site HookSites[4]={{0x94688a,6},{0x901300,5},{0x949a90,5},{0x91b971,7}};
+inline constexpr CrossplayGuardRegions::Site HookSites[4]={{0x94688a,6},{0x901280,6},{0x949a90,5},{0x91b971,7}};
 inline constexpr CrossplayGuardRegions::Region GuardRegions[]={
-    {0x946750,320,0x18abd9fbaebad71cull},{0x901300,1121,0xa1d923e7d2cc3e42ull},{0x949a90,18,0x335103c9432c50f2ull},
+    {0x946750,320,0x18abd9fbaebad71cull},{0x901280,123,0xfc35a245b1355578ull},{0x901300,1121,0xa1d923e7d2cc3e42ull},{0x949a90,18,0x335103c9432c50f2ull},
     {0x902d60,398,0x4436f1fc0a332341ull},{0xf4c6c8,4,0x27d7652dc429d973ull},{0xf4c6a0,4,0xd1fce427e570f253ull},
 };
 inline bool Methods(){
@@ -286,7 +289,7 @@ inline bool Install(Crossplay::Edition edition,DWORD thread,uint32_t turn,bool (
         const auto displacement=static_cast<int32_t>(hook.target-hook.at-5);memcpy(hook.after+1,&displacement,4);
         for(unsigned byte=5;byte<hook.size;++byte)hook.after[byte]=0x90;
     }
-    owner=thread;checkpoint_turn=turn;authority=authorized;report=notice;predicate_resume=0x949a95;scheduler_resume=0x901305;
+    owner=thread;checkpoint_turn=turn;authority=authorized;report=notice;predicate_resume=0x949a95;scheduler_resume=0x901286;
     for(size_t i=0;i<HookCount();++i)if(!Patch(hooks[i].at,hooks[i].before,hooks[i].after,hooks[i].size)){
         while(i){--i;if(!Patch(hooks[i].at,hooks[i].after,hooks[i].before,hooks[i].size))__fastfail(7);}
         allow_history_guest_reset=false;

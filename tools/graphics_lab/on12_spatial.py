@@ -31,7 +31,7 @@ SOURCES += ('on12_scene_extent.h',)
 SOURCES += ('on12_frame_generation_wire.h', 'on12_presentation_control.h', 'on12_worker_presentation.h', 'on12_loading_control.h', 'on12_worker_presentation_fixture.cpp')
 BINARIES += ('on12_worker_presentation_fixture.exe',)
 SOURCES += ('on12_scene_capture.h',)
-SOURCES += ('on12_frame_pacing_policy.h', 'on12_frame_limiter.h', 'on12_frame_pacing_fixture.cpp', 'windows_system_file.h')
+SOURCES += ('on12_frame_pacing_policy.h', 'on12_remaster_relief.h', 'on12_frame_limiter.h', 'on12_frame_pacing_fixture.cpp', 'windows_system_file.h')
 SOURCES += ('on12_sun_mask_pass.h', 'on12_scene_light.h', 'on12_scene_light_fixture.cpp', 'on12_frame_generation_camera.h', 'remaster_frame_contract.h', 'on12_remaster_passes.h')
 SOURCES += ('on12_rest_hold.h', 'on12_rest_hold.cpp', 'on12_rest_hold.hlsl', 'on12_rest_hold_fixture.cpp')
 SOURCES += ('remaster_fx.h',)
@@ -44,7 +44,7 @@ SOURCES += ('on12_reconstruction_session.h','on12_reconstruction_session.cpp','o
             'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_link.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_protocol.h')
 SOURCES += ('on12_reactive_sources.h',)
 SOURCES += ('on12_motion_pose.h','on12_motion_pose_fixture.cpp')
-SOURCES += ('on12_resource_lifetime.h','on12_doodad_lifetime.h')
+SOURCES += ('on12_resource_lifetime.h','on12_doodad_lifetime.h','on12_wrapper_teardown.h')
 SOURCES += ('on12_motion_binding.h','on12_motion_binding.cpp','on12_motion_assets.h')
 SOURCES += ('on12_native_mailbox.h','on12_native_mailbox_link.h')
 SOURCES += ('on12_native_motion_client.h','on12_native_motion_packet.h','on12_pose_history.h')
@@ -53,7 +53,7 @@ SOURCES += ('on12_frame_temporal_gpu.h','on12_temporal_camera.h','on12_temporal_
             'on12_temporal.hlsl','on12_temporal_graph.h','on12_temporal_graph.cpp','on12_temporal_pipeline.h','on12_temporal_pipeline.cpp')
 # Modules and features of the hook: every file of that name, as in the build script.
 SOURCES += tuple(sorted(path.name for path in (ROOT / 'native').glob('on12_spatial_hook_*.h')))
-SOURCES += ('on12_hook_feature.h', 'on12_hook_feature_fixture.cpp', 'on12_feature_hold_gpu.h')
+SOURCES += ('on12_hook_feature.h', 'on12_hook_feature_fixture.cpp', 'on12_feature_hold_gpu.h', 'on12_hook_cost_gpu.h')
 MANIFEST = 'on12-spatial-build.json'
 WINDOWS_ON12 = '8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a'
 SOURCE_ON12 = '24aceac4aa280d09f1ec2c4c9a2b3d784bf158fe1f0f23292ab1072db9187364'
@@ -106,7 +106,9 @@ PRODUCT_LOCKED_ON12 = '82229291e02e1897738031d7dc07d65e6d26d0f78742436ea327d7334
 # Draws without work pass no lock (docs/ON12-HOOK-CPU.md).
 PRODUCT_NO_LOADING_ON12 = '9d26fadf96c1138399207077fc3a1bb193a236171cd51cec74117bb21820f6a4'
 # Ready memory and known pipelines for view changes (docs/ON12-LOADING.md).
-PRODUCT_ON12 = '01dad212e5ed4d47d7c9a63cf4ed6a724b7cef2ce1cc1b8f0edbd1f41b3f9344'
+PRODUCT_READY_ON12 = '01dad212e5ed4d47d7c9a63cf4ed6a724b7cef2ce1cc1b8f0edbd1f41b3f9344'
+# Cheaper draws: settled transitions, equal constants, whole-program optimisation (docs/ON12-DRAW-CPU.md).
+PRODUCT_ON12 = '7a44bfba0d1c2173736847acb6bb1e0d79cd25b2446a86c71ed07e612df45103'
 
 
 def verify_build(directory):
@@ -180,7 +182,7 @@ class Session:
                     raise ValueError('Spatial host deployment identity changed.')
             runtime=self.executable.with_name('d3d9on12.dll')
             self.leases.enter_context(file_lease(runtime))
-            if loader.digest(runtime)not in(SOURCE_ON12,TEMPORAL_ON12,MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12,MAILBOX_AUTOGEN_ON12,MAILBOX_ATLAS_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12,MAILBOX_MATERIAL_ON12,MAILBOX_QUEUE4096_ON12,MAILBOX_PLACEMENT_FAST_ON12,MAILBOX_COMPILED_POSE_ON12,MAILBOX_DIRECT_POSE_ON12,MAILBOX_COLOUR_ON12,MAILBOX_GRADED_ON12,MAILBOX_CAMERA_ON12,MAILBOX_PARTICLE_SCALE_ON12,MAILBOX_PARTICLE_NAN_ON12,MAILBOX_PARTICLE_CAP_ON12,MAILBOX_PARTICLE_NONFINITE_ON12,MAILBOX_WATER_ZERO_ON12,MAILBOX_PIN_PRUNE_ON12,MAILBOX_PSO_TRIM_ON12,MAILBOX_PRESENTATION_ON12,PRODUCT_LOCKED_ON12,PRODUCT_NO_LOADING_ON12,PRODUCT_ON12):raise ValueError('Spatial host runtime identity changed.')
+            if loader.digest(runtime)not in(SOURCE_ON12,TEMPORAL_ON12,MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12,MAILBOX_AUTOGEN_ON12,MAILBOX_ATLAS_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12,MAILBOX_MATERIAL_ON12,MAILBOX_QUEUE4096_ON12,MAILBOX_PLACEMENT_FAST_ON12,MAILBOX_COMPILED_POSE_ON12,MAILBOX_DIRECT_POSE_ON12,MAILBOX_COLOUR_ON12,MAILBOX_GRADED_ON12,MAILBOX_CAMERA_ON12,MAILBOX_PARTICLE_SCALE_ON12,MAILBOX_PARTICLE_NAN_ON12,MAILBOX_PARTICLE_CAP_ON12,MAILBOX_PARTICLE_NONFINITE_ON12,MAILBOX_WATER_ZERO_ON12,MAILBOX_PIN_PRUNE_ON12,MAILBOX_PSO_TRIM_ON12,MAILBOX_PRESENTATION_ON12,PRODUCT_LOCKED_ON12,PRODUCT_NO_LOADING_ON12,PRODUCT_READY_ON12,PRODUCT_ON12):raise ValueError('Spatial host runtime identity changed.')
             verify_build(self.directory)
             self.prepared = True
         except BaseException:
@@ -223,7 +225,7 @@ def gpu(build, package, output, runtime=None):
     if runtime is not None:
         local, local_manifest, _ = on12_runtime.verify_build(runtime)
         on12_runtime.validate_runtime()
-        allowed={'water-worker':(SOURCE_ON12,),'temporal-worker':(TEMPORAL_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12,MAILBOX_AUTOGEN_ON12,MAILBOX_ATLAS_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12,MAILBOX_MATERIAL_ON12,MAILBOX_QUEUE4096_ON12,MAILBOX_PLACEMENT_FAST_ON12,MAILBOX_COMPILED_POSE_ON12,MAILBOX_DIRECT_POSE_ON12,MAILBOX_COLOUR_ON12,MAILBOX_GRADED_ON12,MAILBOX_CAMERA_ON12,MAILBOX_PARTICLE_SCALE_ON12,MAILBOX_PARTICLE_NAN_ON12,MAILBOX_PARTICLE_CAP_ON12,MAILBOX_PARTICLE_NONFINITE_ON12,MAILBOX_WATER_ZERO_ON12,MAILBOX_PIN_PRUNE_ON12,MAILBOX_PSO_TRIM_ON12,MAILBOX_PRESENTATION_ON12),'product':(PRODUCT_LOCKED_ON12,PRODUCT_NO_LOADING_ON12,PRODUCT_ON12)}
+        allowed={'water-worker':(SOURCE_ON12,),'temporal-worker':(TEMPORAL_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12,MAILBOX_AUTOGEN_ON12,MAILBOX_ATLAS_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12,MAILBOX_MATERIAL_ON12,MAILBOX_QUEUE4096_ON12,MAILBOX_PLACEMENT_FAST_ON12,MAILBOX_COMPILED_POSE_ON12,MAILBOX_DIRECT_POSE_ON12,MAILBOX_COLOUR_ON12,MAILBOX_GRADED_ON12,MAILBOX_CAMERA_ON12,MAILBOX_PARTICLE_SCALE_ON12,MAILBOX_PARTICLE_NAN_ON12,MAILBOX_PARTICLE_CAP_ON12,MAILBOX_PARTICLE_NONFINITE_ON12,MAILBOX_WATER_ZERO_ON12,MAILBOX_PIN_PRUNE_ON12,MAILBOX_PSO_TRIM_ON12,MAILBOX_PRESENTATION_ON12),'product':(PRODUCT_LOCKED_ON12,PRODUCT_NO_LOADING_ON12,PRODUCT_READY_ON12,PRODUCT_ON12)}
         if local_manifest['files']['d3d9on12.dll'] not in allowed.get(local_manifest['variant'],()):
             raise ValueError('Use the exact admitted source runtime for spatial GPU tests.')
     payload = {name: dxwrapper.artifacts(package, mode) for name, mode in
@@ -276,7 +278,7 @@ def projection_gpu(build,package,output,runtime):
     from . import dxwrapper,on12_runtime
     directory,manifest=verify_build(build)
     local,local_manifest,_=on12_runtime.verify_build(runtime)
-    admitted={'water-worker':(SOURCE_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12,MAILBOX_MATERIAL_ON12,MAILBOX_QUEUE4096_ON12,MAILBOX_PLACEMENT_FAST_ON12,MAILBOX_COMPILED_POSE_ON12,MAILBOX_DIRECT_POSE_ON12,MAILBOX_COLOUR_ON12,MAILBOX_GRADED_ON12,MAILBOX_CAMERA_ON12,MAILBOX_PARTICLE_SCALE_ON12,MAILBOX_PARTICLE_NAN_ON12,MAILBOX_PARTICLE_CAP_ON12,MAILBOX_PARTICLE_NONFINITE_ON12,MAILBOX_WATER_ZERO_ON12,MAILBOX_PIN_PRUNE_ON12,MAILBOX_PSO_TRIM_ON12,MAILBOX_PRESENTATION_ON12),'product':(PRODUCT_LOCKED_ON12,PRODUCT_NO_LOADING_ON12,PRODUCT_ON12)}
+    admitted={'water-worker':(SOURCE_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12,MAILBOX_MATERIAL_ON12,MAILBOX_QUEUE4096_ON12,MAILBOX_PLACEMENT_FAST_ON12,MAILBOX_COMPILED_POSE_ON12,MAILBOX_DIRECT_POSE_ON12,MAILBOX_COLOUR_ON12,MAILBOX_GRADED_ON12,MAILBOX_CAMERA_ON12,MAILBOX_PARTICLE_SCALE_ON12,MAILBOX_PARTICLE_NAN_ON12,MAILBOX_PARTICLE_CAP_ON12,MAILBOX_PARTICLE_NONFINITE_ON12,MAILBOX_WATER_ZERO_ON12,MAILBOX_PIN_PRUNE_ON12,MAILBOX_PSO_TRIM_ON12,MAILBOX_PRESENTATION_ON12),'product':(PRODUCT_LOCKED_ON12,PRODUCT_NO_LOADING_ON12,PRODUCT_READY_ON12,PRODUCT_ON12)}
     if local_manifest['files']['d3d9on12.dll'] not in admitted.get(local_manifest['variant'],()):
         raise ValueError('Use the exact optimized source runtime for ordered projection tests.')
     output=recover.lab(output)

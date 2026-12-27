@@ -4,8 +4,9 @@
 // "debug_layer":false in the result means that the Windows feature Graphics
 // Tools is missing: then API misuse was NOT checked, only results.
 //   remaster_gpu batch|batch-warp|batch-keep|batch-keep-warp <label:look:passes:view,...> <list>
-//   remaster_gpu time|time-dred <frame.txt> <colour> <depth> <reactive|-> <width> <height> <frames>
+//   remaster_gpu time|time-stages|time-dred <frame.txt> <colour> <depth> <reactive|-> <width> <height> <frames>
 #include "remaster_effects.h"
+#include "on12_remaster_relief.h"
 #include "on12_reconstruction_transport_gpu.h"
 #include "remaster_test_shaders.h"
 #include <d3d12sdklayers.h>
@@ -88,7 +89,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
     settings.view=1;image=Render(device,gpu,graph,f);const auto row=[&](double world){double sum=0;const UINT y=RowOf(scene,world);for(UINT x=60;x<scene.width-60;++x)sum+=Channel(image,f,x,y,0);return sum/(scene.width-120);};
     const double open=row(900),near_wall=row(1785),mid=row(1720);
     Need(open>.985&&open<=1.001,"an open floor must not darken");Need(near_wall>.4&&near_wall<.72,"a right-angled corner must see about half the sky");Need(mid>near_wall+.05&&mid<open,"occlusion must fall with distance");
-    settings.view=7;image=Render(device,gpu,graph,f);Need(row(900)<.02&&row(1785)<.05,"smooth surfaces taken for tree crowns");
+    settings.view=7;{Inputs grey(device,gpu,scene,true);image=Render(device,gpu,graph,grey.frame);}Need(row(900)<.02&&row(1785)<.05,"smooth surfaces taken for tree crowns");
     settings.view=0;const auto occluded=Render(device,gpu,graph,f);Need(graph.Ran()==std::vector<std::string>({"surface","crowns","ambient_occlusion","shade"}),"pass selection");
     unsigned changed=0,alpha=0,brighter=0;for(size_t i=0;i<occluded.size();i+=8){changed+=std::memcmp(&occluded[i],&in.colour[i],6)!=0;alpha+=std::memcmp(&occluded[i+6],&in.colour[i+6],2)!=0;
         for(unsigned c=0;c<3;++c){std::uint16_t a,b;std::memcpy(&a,&occluded[i+c*2],2);std::memcpy(&b,&in.colour[i+c*2],2);brighter+=FromHalf(a)>FromHalf(b)+.002f;}}
@@ -107,8 +108,8 @@ void Check(ID3D12Device* device,const std::string& adapter){
     // Indirect light: open ground stays, the corner is shaded and gets the colour of the wall.
     graph.EnableAll(false);graph.Enable("indirect_light",true);settings.view=12;image=Render(device,gpu,graph,f);const double indirect_open=row(900),indirect_wall=row(1785);Need(indirect_open>.985&&indirect_wall<.9&&indirect_wall>.2,"indirect occlusion");
     double wall_light[3]{},open_light=0;{Scene red=scene;for(size_t i=0;i<red.distance.size();++i)for(unsigned c=0;c<3;++c)red.colour[i*4+c]=i/red.width<RowOf(scene,1800)&&c?.1f:.6f;Inputs r(device,gpu,red);settings.view=11;image=Render(device,gpu,graph,r.frame);const auto part=[&](double world,unsigned c){return static_cast<double>(Channel(image,r.frame,middle,RowOf(scene,world),c));};
-        for(unsigned c=0;c<3;++c)wall_light[c]=part(1700,c);open_light=part(500,0);}
-    Need(wall_light[0]>.05&&wall_light[0]>wall_light[1]*2&&open_light<.01,"light of a red wall");
+        for(unsigned c=0;c<3;++c)for(double y=1500;y<=1700;y+=20)wall_light[c]+=part(y,c)/11;open_light=part(500,0);}
+    Need(wall_light[0]>.05&&wall_light[0]>wall_light[1]*2&&open_light<.01,("light of a red wall "+std::to_string(wall_light[0])+" "+std::to_string(wall_light[1])+" "+std::to_string(open_light)).c_str());
     settings.view=0;const auto indirect_alone=Render(device,gpu,graph,f);graph.Enable("ambient_occlusion",true);graph.Enable("bounce_light",true);image=Render(device,gpu,graph,f);float twice=0;
     for(UINT y=0;y<scene.height;++y)for(UINT x=0;x<scene.width;++x)twice=(std::max)(twice,std::fabs(Channel(image,f,x,y,1)-Channel(indirect_alone,f,x,y,1)));Need(twice<.004f,"indirect light and the older passes shade twice");
     graph.EnableAll(false);settings.view=0;
@@ -121,6 +122,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
     const double haze_near=row(500),haze_far=row(1700),haze_sky=Channel(image,f,middle,1,0);Need(haze_near<haze_far&&haze_far>.001&&haze_far<.2&&haze_sky==0,"haze by distance");
     graph.EnableAll(false);graph.Enable("light_shafts",true);settings.view=5;auto away=f;away.sun.direction={0,-1,.2f};const double toward=Channel(Render(device,gpu,graph,f),f,middle,2,0);image=Render(device,gpu,graph,away);const double behind=Channel(image,f,middle,2,0);
     Need(toward>.02&&behind<toward*.1,"shafts towards and away from the sun");
+    settings.view=0;away.sun.direction={0,-.825f,.565f};Render(device,gpu,graph,f);Need(!graph.Ran().empty(),"shafts toward the sun left out");Need(Render(device,gpu,graph,away)==in.colour&&graph.Ran().empty(),"shafts away from the sun cost time");
     // Fog lies over and beside water: not in a dry valley, over snow, over a small blue thing or up on the bank.
     graph.EnableAll(false);graph.Enable("valley_fog",true);settings.view=10;settings.fog_cell_metres=.5f;settings.fog_reach_metres=2;settings.fog_height_metres=3;
     enum Ground {Dry,River,Snow,Roof};struct Fog {double middle,beside,bank,most;};
@@ -140,7 +142,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
         settings.cloud_metres=4;settings.cloud_wind=1;float shade=0,least=1,most=0;std::array<Bytes,3> at;for(unsigned n=0;n<3;++n){r.frame.air_seconds=n*3.;at[n]=Render(device,gpu,graph,r.frame);}r.frame.air_seconds=0;const bool steady=Render(device,gpu,graph,r.frame)==at[0];
         for(UINT y=4;y<plain.height;++y)for(UINT x=0;x<plain.width;++x){const float v=Channel(at[0],r.frame,x,y,1);if(x<plain.width/2-2)shade=(std::max)(shade,std::fabs(v-.5f));else if(x>plain.width/2+2){least=(std::min)(least,v);most=(std::max)(most,v);}}
         Need(shade<.001f&&least>.5f*.85f&&least<.5f*.93f&&most>.499f&&most<.501f,"clouds in sunlight only");Need(steady&&at[1]!=at[0]&&at[2]!=at[1],"clouds follow the time");
-        const auto clear=[&]{const auto seen=Render(device,gpu,graph,r.frame);for(UINT y=0;y<plain.height;++y)for(UINT x=0;x<plain.width;++x){for(UINT k=0;k<3;++k)if(Channel(seen,r.frame,x,y,k)!=Channel(r.colour,r.frame,x,y,k))return false;if(Channel(seen,r.frame,x,y,3)!=0)return false;}return true;};
+        const auto clear=[&]{const auto seen=Render(device,gpu,graph,r.frame);for(UINT y=0;y<plain.height;++y)for(UINT x=0;x<plain.width;++x){for(UINT k=0;k<3;++k)if(Channel(seen,r.frame,x,y,k)!=Channel(r.colour,r.frame,x,y,k))return false;}return graph.Ran().empty();};  // left out: Drift() is 0 then, so nobody reads alpha
         // What was taken can be put back from alpha alone (on12_fsr_still.hlsl).
         const auto taken=R::CloudTaken(r.frame);float wrong=0;for(UINT y=0;y<plain.height;++y)for(UINT x=0;x<plain.width;++x)for(UINT k=0;k<3;++k)wrong=(std::max)(wrong,std::fabs(Channel(at[0],r.frame,x,y,k)-.5f*(1-Channel(at[0],r.frame,x,y,3)*taken[k])));Need(wrong<.0006f,"clouds are a plain factor");
         r.frame.sun.colour={.07f,.25f,.51f};Need(clear(),"clouds by night");r.frame.sun.colour={.60f,.73f,1.02f};r.frame.ambient[4]={.489f,.628f,.862f};Need(clear(),"clouds on the map of fogs");settings=R::EffectSettings{};}
@@ -180,7 +182,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
     // Two lists in flight share nothing.
     {Queue second(device);R::Graph two;DrainGuard keep{second},first{gpu};HR(two.Initialize(device,2),"two slots");HR(R::AddEffects(two,&settings),"two slot effects");two.EnableAll(true);two.Profile(gpu.queue.Get());Queue* queues[]{&gpu,&second};auto size=f;
         for(int n=0;n<6;++n){auto& q=*queues[n&1];q.Begin();if(n){HR(q.queue->Wait(queues[(n+1)&1]->local.Get(),queues[(n+1)&1]->serial),"order");}ID3D12Resource* out=nullptr;HR(two.Record(q.list.Get(),size,&out),"overlapped record");HR(two.Error(),"overlapped error");Need(out!=size.inputs[0],"overlapped output");q.Execute();}
-        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==21&&t[0].name=="total"&&t[0].milliseconds>0&&t[3].name=="ambient_occlusion"&&t[3].milliseconds<=t[0].milliseconds,"timestamps");}
+        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==22&&t[0].name=="total"&&t[0].milliseconds>0&&t[3].name=="ambient_occlusion"&&t[3].milliseconds<=t[0].milliseconds,"timestamps");}
     const unsigned errors=Errors();
     std::printf("{\"format\":\"s7-remaster-gpu-check-v1\",\"adapter\":\"%s\",\"debug_layer\":%s,\"checks\":%u,\"debug_messages\":%u,\"open_floor\":%.4f,\"corner\":%.4f,\"corner_80cm\":%.4f,\"contact_wall\":%.4f,\"contact_open\":%.4f,\"fog_water\":%.4f,\"fog_beside\":%.4f,\"fog_dry\":%.4f,\"normal_error\":%.4f,\"texture_bytes_480x270\":%llu}\n",
         adapter.c_str(),Layer(),checks,errors,open,near_wall,mid,shadowed,lit,fog[River].middle,fog[River].beside,fog[Dry].most,normal_error,static_cast<unsigned long long>(bytes));
@@ -225,15 +227,17 @@ void Batch(ID3D12Device* device,char** a,bool keep){
             std::ofstream out(part[4]+"-"+c.label+".rgb8",std::ios::binary);out.write(reinterpret_cast<const char*>(rgb.data()),static_cast<std::streamsize>(rgb.size()));Need(!!out,"image output");}}
     Need(frames>0,"empty list");const unsigned errors=Errors();std::printf("{\"format\":\"s7-remaster-batch-v1\",\"frames\":%u,\"all_off_identical\":true,\"debug_layer\":%s,\"debug_messages\":%u}\n",frames,Layer(),errors);Need(!errors,"debug layer messages");
 }
-void Time(ID3D12Device* device,char** a){
+void Time(ID3D12Device* device,char** a,const char* mode){
     const UINT width=static_cast<UINT>(std::atoi(a[4])),height=static_cast<UINT>(std::atoi(a[5])),frames=static_cast<UINT>(std::atoi(a[6]));Need(width&&height&&frames>=50&&frames<=20000,"timing arguments");
-    const Scene scene=Load(a,width,height);Queue gpu(device);Inputs in(device,gpu,scene);R::EffectSettings settings;R::Graph graph;DrainGuard drain{gpu};HR(graph.Initialize(device),"graph");HR(R::AddEffects(graph,&settings),"effects");graph.Profile(gpu.queue.Get());
+    const Scene scene=Load(a,width,height);Queue gpu(device);Inputs in(device,gpu,scene);R::EffectSettings settings;R::Graph graph;DrainGuard drain{gpu};HR(graph.Initialize(device),"graph");HR(R::AddEffects(graph,&settings),"effects");graph.Profile(gpu.queue.Get(),std::strstr(mode,"stages")!=nullptr);
     std::printf("{\"format\":\"s7-remaster-time-v1\",\"width\":%u,\"height\":%u,\"frames\":%u,\"cases\":{",width,height,frames);
-    const char* names[]{"ambient_occlusion","contact_shadow","bounce_light","aerial_perspective","light_shafts","bloom","local_contrast","grading","sun_and_shade","indirect_light","sun_contact","cloud_shadows","far_shadows","foot_shade","all"};
-    for(int n=0;n<13;++n){graph.EnableAll(n==12);if(n==12){graph.Enable("contact_shadow",false);graph.Enable("ambient_occlusion",false);graph.Enable("bounce_light",false);}if(n<12)graph.Enable(names[n],true);std::vector<std::pair<std::string,std::vector<double>>> rows;
+    // Each switch alone, then the two levels of the launcher (REMASTER_PASSES in tools/installer/on12_pipeline.py).
+    std::vector<std::pair<std::string,std::uint32_t>> cases;for(std::uint32_t n=0;n<R::Switches;++n)cases.push_back({R::SwitchNames[n],1u<<n});cases.push_back({"subtle",511});cases.push_back({"full",32248});
+    for(unsigned step=1;step<=R::Relief::Steps;++step)cases.push_back({"full-relief-"+std::to_string(step),R::Relief::Mask(32248,step)});for(unsigned step=1;step<=2;++step)cases.push_back({"subtle-relief-"+std::to_string(step),R::Relief::Mask(511,step)});
+    for(size_t n=0;n<cases.size();++n){settings=R::Preset(cases[n].first.rfind("subtle",0)==0?R::Look::Subtle:R::Look::Default);for(std::uint32_t b=0;b<R::Switches;++b)graph.Enable(R::SwitchNames[b],((cases[n].second>>b)&1)!=0);std::vector<std::pair<std::string,std::vector<double>>> rows;
         for(UINT k=0;k<frames+31;++k){ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),in.frame,&out),"timed record");gpu.Execute();++in.frame.sequence;
             if(k>30)for(size_t t=0;t<graph.Timings().size();++t){if(rows.size()<=t)rows.push_back({graph.Timings()[t].name,{}});rows[t].second.push_back(graph.Timings()[t].milliseconds);}}
-        std::printf("%s\"%s\":{",n?",":"",names[n]);for(size_t t=0;t<rows.size();++t){auto& v=rows[t].second;std::sort(v.begin(),v.end());std::printf("%s\"%s\":{\"median\":%.4f,\"p95\":%.4f}",t?",":"",rows[t].first.c_str(),v[v.size()/2],v[v.size()*95/100]);}std::printf("}");}
+        std::printf("%s\"%s\":{",n?",":"",cases[n].first.c_str());for(size_t t=0;t<rows.size();++t){auto& v=rows[t].second;std::sort(v.begin(),v.end());std::printf("%s\"%s\":{\"median\":%.4f,\"p95\":%.4f}",t?",":"",rows[t].first.c_str(),v[v.size()/2],v[v.size()*95/100]);}std::printf("}");}
     std::printf("},\"texture_bytes\":%llu}\n",static_cast<unsigned long long>(graph.TextureBytes()));
 }
 // Reason and last GPU operations of a lost device; works without the debug layer.
@@ -257,12 +261,12 @@ int main(int count,char** a){
         // then switched off again; the result says "debug_layer":false and why.
         if(debug){ComPtr<ID3D12Device> probe;const HRESULT usable=D3D12CreateDevice(nullptr,D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&probe));ComPtr<ID3D12Debug4> off;
             if(FAILED(usable)&&SUCCEEDED(debug.As(&off))){std::fprintf(stderr,"debug layer unusable, device creation 0x%08lx: running without it\n",static_cast<unsigned long>(usable));off->DisableDebugLayer();debug.Reset();}}
-        ComPtr<ID3D12DeviceRemovedExtendedDataSettings> dred;if(mode!="time"&&SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dred)))){dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);}
+        ComPtr<ID3D12DeviceRemovedExtendedDataSettings> dred;if(mode!="time"&&mode!="time-stages"&&SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dred)))){dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);}
         ComPtr<IDXGIFactory4> factory;HR(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"DXGI factory");
         if(warp){ComPtr<IDXGIAdapter> software;HR(factory->EnumWarpAdapter(IID_PPV_ARGS(&software)),"WARP adapter");HR(D3D12CreateDevice(software.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)),"WARP device");}else device=Device();
         ComPtr<IDXGIAdapter1> used;DXGI_ADAPTER_DESC1 desc{};HR(factory->EnumAdapterByLuid(device->GetAdapterLuid(),IID_PPV_ARGS(&used)),"adapter");HR(used->GetDesc1(&desc),"adapter name");std::string adapter;for(const wchar_t* c=desc.Description;*c;++c)adapter+=static_cast<char>(*c<128?*c:'?');
         if(debug)HR(device.As(&messages),"info queue");
-        if(mode=="check")Check(device.Get(),adapter);else if(timing)Time(device.Get(),a+2);else Batch(device.Get(),a+2,mode.rfind("batch-keep",0)==0);
+        if(mode=="check")Check(device.Get(),adapter);else if(timing)Time(device.Get(),a+2,a[1]);else Batch(device.Get(),a+2,mode.rfind("batch-keep",0)==0);
         HR(device->GetDeviceRemovedReason(),"device removed");return 0;
     }catch(const std::exception& e){Errors();std::fprintf(stderr,"remaster fixture: %s\n",e.what());Removed(device.Get());return 1;}
 }

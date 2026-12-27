@@ -67,6 +67,7 @@ struct PassDesc {
     std::vector<std::string> follows;// runs only when one of these runs (e.g. a shared composite)
     bool helper=false;               // no switch of its own
     std::function<void(const Frame&,void* data,std::size_t capacity)> constants;  // register(b1)
+    std::function<bool(const Frame&)> idle;  // true: would change nothing in this frame and is left out
 };
 struct TextureDesc {const wchar_t* name=L"";DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;std::uint32_t divisor=1;bool history=false;std::uint32_t fixed=0;};  // fixed: a square of this size, whatever the picture
 struct Timing {std::string name;double milliseconds=0;};
@@ -85,7 +86,7 @@ public:
     // Never fails the frame: a pass that cannot run is skipped, an error before
     // recording returns the unchanged input with the reason in Error().
     HRESULT Record(ID3D12GraphicsCommandList* list,const Frame& frame,ID3D12Resource** colour);
-    void Profile(ID3D12CommandQueue* queue);             // enables timestamps
+    void Profile(ID3D12CommandQueue* queue,bool stages=false);  // enables timestamps; stages: also one entry "pass/stage" each
     // Timings of the newest frame known to be complete; empty until then.
     const std::vector<Timing>& Timings()const{return timings_;}
     const std::vector<std::string>& Ran()const{return ran_names_;}  // in the last Record
@@ -103,7 +104,7 @@ private:
     HRESULT Create(Transient& texture,std::uint32_t width,std::uint32_t height);
     void Collect(Slot& slot);
     Ptr<ID3D12Device> device_;Ptr<ID3D12RootSignature> root_;Ptr<ID3D12DescriptorHeap> heap_;Ptr<ID3D12Resource> upload_,readback_;Ptr<ID3D12QueryHeap> queries_;
-    unsigned char* mapped_=nullptr;UINT step_=0;double tick_ms_=0;
+    unsigned char* mapped_=nullptr;UINT step_=0;double tick_ms_=0;bool stage_times_=false;
     std::vector<Transient> textures_;std::array<Transient,2> chain_;std::vector<Pass> passes_;std::vector<Slot> slots_;
     std::vector<Timing> timings_;std::vector<std::string> ran_names_;
     static constexpr std::uint64_t RetryFrames=120;

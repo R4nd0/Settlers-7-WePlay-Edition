@@ -9,7 +9,7 @@ and an upscaler while the game runs. Nothing of the simulation is touched. It wo
 History, Steam History and Gold. **No released package contains it.** It is planned for the Development channel.
 
 **Names.** Players see the graphics mode "D3D12 Remaster" (since 2026-12-26, before that "On12 (experimental)"). The developer documents keep **On12** as its technical name.
-Who chooses it for the first time gets level Full; a saved choice without a level stays Off.
+It uses level Full unless the player saves another one.
 
 Words used in all documents: **game** or *observed* = seen in the running game; **fixture** = a stand-alone test program;
 **inferred** = neither.
@@ -91,7 +91,7 @@ models (`on12-cards`). The data are byte for byte the same for all three edition
 Five switches of the adapter (`S7_LOD_DISSOLVE`, `S7_KEEP_PROPS`, `S7_SHADOW_CASTERS`, `S7_FINE_GROUND`, `S7_ROCK_SHADING`) and
 two of the host (`on12-dissolve`, `on12-shadow`) belong together. Both levels, Full and Subtle, set them, and only when the
 adapter's hash is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. The owner approved both adapters on 2026-12-26
-(`04bc2496` for Ubisoft and Steam, `666824e5` for Gold): in the package since rc4.21-dev.1. Detail: [LOD](REMASTER-LOD.md), [ground mesh](REMASTER-GROUND.md),
+(`04bc2496` for Ubisoft and Steam, `f07b2c7d` for Gold, up to dev.4 `666824e5`): in the package since rc4.21-dev.1. Detail: [LOD](REMASTER-LOD.md), [ground mesh](REMASTER-GROUND.md),
 [detail distance and shadows](graphics/ENGINE.md#detail-distances).
 
 ## 5. Launcher and package
@@ -165,7 +165,7 @@ copy, windowed. A film passes two gates: little changes from step to step, **and
 | All parts of level Full in the game | yes | yes | yes |
 | First start with an empty cache | 10 of 10 parts | 10 of 10 | 10 of 10 |
 | Campaign maps opened | 11 of 12 | save 69, maps 7 and 12 | save 69, maps 7 and 12 |
-| Smooth changes of detail: adapter | `04bc2496` | the same file | `666824e5` |
+| Smooth changes of detail: adapter | `04bc2496` | the same file | `f07b2c7d` (up to dev.4 `666824e5`) |
 | ... same picture, nothing missing | films of save 69, maps 7 and 12 with earlier builds; save 69 repeated with this one | maps 7 and 12 with an earlier build | maps 7 and 12 with an earlier build |
 | ... turn checksums off and on | equal, about 1,000 turns; 3,000 to 5,649 with earlier builds | equal, about 1,000; 3,000 with the earlier build | equal, about 1,000; 3,000 with the earlier build |
 | Host of a room with the remaster | yes, 468 turns | **not run** | yes, 592 turns |
@@ -258,6 +258,7 @@ At +400 % detail distance the smooth changes cost +0.3 to +1.9 ms on the main th
 | [ON12-HOOK-MODULES](ON12-HOOK-MODULES.md) | structure of the host hook, adding a feature |
 | [ON12-HOOK-CPU](ON12-HOOK-CPU.md) | processor time per draw |
 | [ON12-LOADING](ON12-LOADING.md) | shorter pauses when the view changes |
+| [ON12-DRAW-CPU](ON12-DRAW-CPU.md) | less work per draw in the runtime |
 
 **Beside them:** [Detail distance and shadows](graphics/ENGINE.md#detail-distances) (detail distance, shadows, in every graphics mode) and
 [Shadow acne](graphics/ENGINE.md#acne-on-rocks-and-buildings-depth-bias) (flickering shadows on rock and houses).

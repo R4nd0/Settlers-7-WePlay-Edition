@@ -15,7 +15,7 @@ Since 2026-12-26 players see the name **"D3D12 Remaster (recommended)"**; On12 s
 | D3D9On12 (patched, x86) | microsoft/D3D9On12 `9543ac63` + WePlay patches | MIT | Yes, with notice |
 | D3D12TranslationLayer | microsoft/D3D12TranslationLayer `4b9c8f8a` | MIT | Linked into D3D9On12, notice |
 | DirectX-Headers | microsoft/DirectX-Headers `9e393d6d` | MIT | Headers only, notice |
-| dxwrapper 1.9.8700.25 (stub `d3d9.dll`, `dxwrapper.dll`) | elishacloud/dxwrapper | zlib (+ notices in its `License.txt`) | Yes, unmodified, with its `License.txt` |
+| dxwrapper 1.9.8700.25 (stub `d3d9.dll`, `dxwrapper.dll`) | elishacloud/dxwrapper | zlib (+ notices in its `License.txt`) | Yes, file unmodified (one faulty write is left out in memory, see ON12-HOOK-MODULES.md), with its `License.txt` |
 | AMD FidelityFX DLLs (loader, upscaler, frame generation; signed) | AMD FidelityFX SDK | AMD binary redistribution license | Yes, unmodified, with the license text |
 | `dxbcSigner.dll` | NuGet Microsoft.Direct3D.DxbcSigner 1.0.0 | Microsoft Software License Terms | **Not shipped** (see below) |
 | NVIDIA DLSS (`nvngx_dlss.dll`) | lab only | NVIDIA license | **Not shipped** |

@@ -12,6 +12,10 @@ import zipfile
 from . import recover
 
 ROOT=Path(__file__).resolve().parents[2]
+# The layer's cost is spread over thousands of small calls between its libraries:
+# the product compiles them as one program (docs/ON12-DRAW-CPU.md).
+PRODUCT_OPTIMIZATION=('-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob3 /GL /DNDEBUG','-DCMAKE_STATIC_LINKER_FLAGS_RELEASE=/LTCG',
+    '-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/INCREMENTAL:NO /LTCG','-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/INCREMENTAL:NO /LTCG')
 CONFIG=dict(platform='Win32',configuration='Release',sdk='10.0.26100.0',toolset='14.50.35717',host='x64')
 REVISIONS={
     'D3D9On12':'9543ac633c8c73b31f6a630869bc769b89dbdebc',
@@ -71,8 +75,8 @@ def project_inputs(variant):
         from . import on12_mailbox_patch
         return (*PROJECT_INPUTS,*on12_water_patch.INPUTS,*on12_mailbox_patch.INPUTS)
     if variant=='product':
-        from . import on12_loading_patch,on12_mailbox_patch,on12_product_patch
-        return (*PROJECT_INPUTS,*on12_water_patch.INPUTS,*on12_mailbox_patch.INPUTS,*on12_product_patch.INPUTS,*on12_loading_patch.INPUTS)
+        from . import on12_draw_patch,on12_loading_patch,on12_mailbox_patch,on12_product_patch
+        return (*PROJECT_INPUTS,*on12_water_patch.INPUTS,*on12_mailbox_patch.INPUTS,*on12_product_patch.INPUTS,*on12_loading_patch.INPUTS,*on12_draw_patch.INPUTS)
     return (*PROJECT_INPUTS,*on12_water_patch.INPUTS)
 
 
@@ -126,9 +130,10 @@ def expected_inputs(directory,variant='stock'):
                         from . import on12_product_patch
                         if name in on12_product_patch.EDITS:raw=on12_product_patch.patched(name,raw)
                 if variant=='product' and folder.startswith('sources/'):
-                    from . import on12_loading_patch
+                    from . import on12_draw_patch,on12_loading_patch
                     name=folder.split('/')[1]+'/'+str(PurePosixPath(*parts))
                     if name in on12_loading_patch.EDITS:raw=on12_loading_patch.patched(name,raw)
+                    if name in on12_draw_patch.EDITS:raw=on12_draw_patch.patched(name,raw)
                 result[key]=hashlib.sha256(raw).hexdigest()
     if variant!='stock':
         for name,path in on12_water_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
@@ -141,8 +146,8 @@ def expected_inputs(directory,variant='stock'):
     if variant=='product':
         from . import on12_product_patch
         for name,path in on12_product_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
-        from . import on12_loading_patch
-        for name,path in on12_loading_patch.ADDED.items():result['sources/'+name]=digest(ROOT/path)
+        from . import on12_draw_patch,on12_loading_patch
+        for name,path in (*on12_loading_patch.ADDED.items(),*on12_draw_patch.ADDED.items()):result['sources/'+name]=digest(ROOT/path)
     return result
 
 def download(url,pin,path):
@@ -211,8 +216,8 @@ def build(directory,*,variant='stock',archive_cache=None,dependency_cache=None):
     if variant=='product':
         from . import on12_product_patch
         on12_product_patch.apply(directory)
-        from . import on12_loading_patch
-        on12_loading_patch.apply(directory)
+        from . import on12_draw_patch,on12_loading_patch
+        on12_loading_patch.apply(directory);on12_draw_patch.apply(directory)
     project=directory/'project';project.mkdir();output=directory/'build'
     output.mkdir();packages=output/'packages';packages.mkdir()
     shutil.copytree(directory/'dependencies/signer',packages/'Microsoft.Direct3D.DxbcSigner.1.0.0')
@@ -227,7 +232,7 @@ def build(directory,*,variant='stock',archive_cache=None,dependency_cache=None):
         '-DCMAKE_SYSTEM_VERSION='+CONFIG['sdk'],f'-DFETCHCONTENT_SOURCE_DIR_D3D12TRANSLATIONLAYER={(directory/"sources/D3D12TranslationLayer").as_posix()}',
         f'-DFETCHCONTENT_SOURCE_DIR_DIRECTX-HEADERS={(directory/"sources/DirectX-Headers").as_posix()}',
         f'-DCMAKE_CXX_FLAGS=/EHsc /I"{wdk.as_posix()}/um" /I"{wdk.as_posix()}/shared" /I"{include.as_posix()}"',
-        f'-DCMAKE_SHARED_LINKER_FLAGS=/LIBPATH:"{library.as_posix()}"', '-DFETCHCONTENT_FULLY_DISCONNECTED=ON','-DCMAKE_SUPPRESS_REGENERATION=ON']
+        f'-DCMAKE_SHARED_LINKER_FLAGS=/LIBPATH:"{library.as_posix()}"', '-DFETCHCONTENT_FULLY_DISCONNECTED=ON','-DCMAKE_SUPPRESS_REGENERATION=ON',*(PRODUCT_OPTIMIZATION if variant=='product' else ())]
     environment=dict(os.environ,MSBUILDDISABLENODEREUSE='1')
     with (directory/'build.private.log').open('xb') as log:
         subprocess.run(arguments,stdout=log,stderr=subprocess.STDOUT,env=environment,check=True)

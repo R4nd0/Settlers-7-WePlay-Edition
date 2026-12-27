@@ -37,6 +37,11 @@ sleep, queue 2, swap latency 1.
   240 Hz, 72 at 144, 55 at 165. dxwrapper keeps a safety cap of 120. A payload without the limiter keeps the fixed cap of 60.
 - **Auto** generates only if the doubled rate divides the refresh (2 % tolerance): 120, 144, 240 Hz yes; 60, 165, 180 Hz no. **On** lowers the real rate where
   needed (45 at 180, 41 at 165). Below 40 real fps it does not generate. Rule: `native/on12_frame_pacing_policy.h`.
+- **Too slow for generation** (`GenerationGuard`, same file). The rule above only looks at the planned cap. The limiter therefore also counts the frames really
+  made: three seconds in a row below 40 fps (below 92 % of the cap where that is less) and generation pauses, with the cap it would have without it. It comes
+  back after five seconds in a row at 48 fps or more (96 % of the cap where that is less). If it has to go again within a minute, the wait doubles, up to a minute. The setting is not
+  touched, and the switch is the one of the setting itself: same swap chain, no new device. Off never changes; Auto and On change only while the game is that slow.
+  Pauses above 250 ms (loading, a covered window) do not count. Live report: `limiter_fps`, `limiter_held`, `limiter_holds`. *Checked in the fixture, not yet in the game.*
 - 60 real frames doubled to 120 cannot be even on 180 Hz: 1 and 2 refreshes alternate.
 - The release point matters. Without generation .1 of a refresh is even, .65 and later is not. With generation the limiter releases at `GeneratedPhase` (.62 at 180 Hz),
   half a refresh away from the point where the desktop picks the frame up. `PhaseSearch` tries other quarters when more than 18 % of the intervals are off plan
@@ -96,6 +101,8 @@ Toggle, minimise, resize, Alt+Tab, other monitor, killed worker: passed. Two gap
 
 ## 8. Open
 
+- `GenerationGuard` works in the game (2026-12-27, 180 Hz, artificial load): held at 32 fps with the cap going from 45 to 60, back at 45 about 8 s after the load ended.
+  Open: does a player see the switch in motion? The slow first seconds of a world can also hold it once.
 - VRR, borderless with tearing, AMD's driver-assisted pacing; refresh rates other than 60 and 180 Hz.
 - Known limits of the generator at screen edges and behind objects: FidelityFX issues
   [190](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/190), [197](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/197),
