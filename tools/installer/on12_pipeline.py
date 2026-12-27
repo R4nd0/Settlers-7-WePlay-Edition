@@ -120,6 +120,9 @@ QUALIFIED_PAYLOADS = {
     # Host 286809b9, worker 2311928f, two generator sources (d8e91181): light behind fog, smoke and falls, near rock,
     # goods in generated frames, pebbles, calmer surfaces. Owner approved the release rc4.21-dev.3 on 2026-12-26.
     'a074b5f4365c089bf85182e41c5997cc16855eff931a8380c51a91232d026496',
+    # Host 76d29ee3, worker 3dc10efd, runtime 7a44bfba (cheaper draws), two generator sources: less time per frame, picture
+    # complete from the first frames, relief for weak cards, calmer rock and water. Owner approved the release rc4.21-dev.4 on 2026-12-27.
+    '37b56792cb2f92b61b4a39c9d815c675593b0c153cf74c3f6086da487766c08f',
 }
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).
