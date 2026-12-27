@@ -27,6 +27,21 @@ float FoliageSideFar(float facing) { return smoothstep(-.9f, 1, facing); }
 // Leaves are no boards: grazed and averted ones already glow. .5 at a right angle to the sun.
 float FoliageBack(float3 n, float3 light) { float back = saturate(.5f - .5f * dot(n, light)); return back * back * 1.6f; }
 
+// Needles are thick and dark: hardly any light comes through them. Light leaves are bright by themselves and need less.
+float FoliageThin(float3 albedo)
+{
+    float y = dot(albedo, s_Weights);
+    return lerp(.4f, .6f, smoothstep(.08f, .16f, y)) * lerp(1, .5f, smoothstep(.16f, .34f, y));
+}
+
+// Pure yellow and light green run to neon before they run to white. Pale colours (snow, haze) stay.
+float3 FoliageCalm(float3 c)
+{
+    float top = max(c.r, c.g), pure = smoothstep(.35f, .7f, 1 - min(c.b, top) / (top + .001f)), over = max(0, top - .34f);
+    c.r *= 1 - .10f * pure * smoothstep(0, .08f, (c.g - c.r) / (top + .001f)); // yellow green towards green; autumn red stays
+    return c * lerp(1, (top - over + over / (1 + 1.8f * over)) / (top + .001f), pure);
+}
+
 // lit: result of the game. back: share of direct sun on the far side of the leaf. toward: 1 when
 // the camera looks into the sun.
 float3 FoliageCrown(float3 lit, float3 albedo, float3 sun, float shadow, float side, float back, float toward, float form, float through)
@@ -34,13 +49,23 @@ float3 FoliageCrown(float3 lit, float3 albedo, float3 sun, float shadow, float s
     // The moon draws the same sides, but weakly and without warmth: factors that suit the day make
     // dark crowns stand out of a night. 1 from a covered sky upward.
     float day = smoothstep(.15f, .8f, dot(g_PSSunDiffuseColor.rgb, s_Weights)), weak = lerp(.35f, 1, day);
-    form *= weak; through *= weak;
+    form *= weak; through *= weak * FoliageThin(albedo);
     float3 tint = lerp(lerp(1, float3(.90f, .99f, 1.14f), g_FoliageCrown.w * weak), lerp(1, float3(1.07f, 1.0f, .86f), g_FoliageTone.x * day), side);
     float3 c = lit * lerp(1 - .4f * form, 1 + .45f * form * saturate(1.15f - max(lit.r, lit.g)), side) * tint;
     // The shadow map shades a crown with its own leaves as if they were boards.
     c += albedo * sun * (g_FoliageCrown.z * weak * .3f * side * (1 - shadow));
     c += FoliageThrough(albedo) * sun * (through * back * lerp(.35f, 1, shadow) * (.3f + .9f * toward));
-    return c;
+    return FoliageCalm(c);
+}
+
+// The light above filled the gaps between the twigs and laid one even green over a near crown. This gives the drawing of the leaf
+// picture back, against its own mean over about eight texels, and keeps the gaps dark. Neutral on average, so that cards and
+// baked pictures of the same tree still fit.
+float3 FoliageDrawing(float3 c, sampler2D from, float2 uv, float shadow)
+{
+    float4 here = tex2D(from, uv), wide = tex2Dbias(from, float4(uv, 0, 3));
+    float ratio = clamp((dot(here.rgb, s_Weights) + .03f) / (dot(wide.rgb, s_Weights) + .03f), .55f, lerp(1.5f, 1.15f, smoothstep(.10f, .28f, dot(wide.rgb, s_Weights))));
+    return c * lerp(1, lerp(1, ratio, .8f) * lerp(.74f, 1.08f, shadow), saturate(g_FoliageCrown.x));
 }
 
 half4 FoliageLeaf(PSLeafIn i) : COLOR
@@ -54,6 +79,7 @@ half4 FoliageLeaf(PSLeafIn i) : COLOR
     float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
     float facing = i.m_TSLight.z;
     c.rgb = FoliageCrown(c.rgb, albedo, g_fDiffuseScale * g_PSSunDiffuseColor.rgb, shadow, FoliageSide(facing), FoliageBack(n, i.m_TSLight), i.m_Parameters.y, g_FoliageCrown.x, g_FoliageCrown.y);
+    c.rgb = FoliageDrawing(c.rgb, g_LeafDiffuseMap, i.m_BaseTexCoords.xy, shadow);
 #ifdef FOLIAGE_LAB
     if (g_FoliageLab.x == 1) c.rgb = facing * .5f + .5f;
     if (g_FoliageLab.x == 2) c.rgb = shadow;
@@ -76,6 +102,7 @@ float4 FoliageLeafModel(PSBBLeafIn i) : COLOR
     float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
     float facing = i.m_TSLight.z;
     c.rgb = FoliageCrown(c.rgb, albedo, g_PSSunDiffuseColor.rgb, shadow, FoliageSideModel(facing), FoliageBack(n, i.m_TSLight), i.m_Weight, g_FoliageCrown.x, g_FoliageCrown.y);
+    c.rgb = FoliageDrawing(c.rgb, g_LeafDiffuseMap, i.m_BaseTexCoords, shadow);
 #ifdef FOLIAGE_LAB
     if (g_FoliageLab.x == 1) c.rgb = facing * .5f + .5f;
     if (g_FoliageLab.x == 2) c.rgb = shadow;
