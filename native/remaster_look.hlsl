@@ -284,6 +284,9 @@ void Base(int2 p,int spread){
         // the same tint turns green into olive. Brightness stays.
         float3 tint=lerp(float3(.93,.99,1.10),float3(1.03,1.0,.95),smoothstep(.1,.7,wanted));tint/=dot(tint,Luminance);
         c*=lerp(1,tint,g_grade.z*saturate(1-chroma*1.6)*room);
+        // Occlusion, shade and clouds take light everywhere: what lies in the sun gets it back, or the picture is duller than
+        // the game's own. The depths stay deep.
+        const float back=1+g_grade.x*2.5*smoothstep(.14,.42,y)*room;c=back*c/(1+(back-1)*c);
         c=lerp(plain,c,clear);
     }
     float noise=(Noise(id.xy,0)+Noise(id.xy,71.3)-1)*g_finish.w/255;  // triangular, against banding of the 8-bit source

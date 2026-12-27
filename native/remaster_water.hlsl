@@ -239,7 +239,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
                   + float2(dot(s2.xy - .5f, float2(.39f, .92f)), dot(s2.xy - .5f, float2(-.92f, .39f))) * .9f * close_
                   + float2(dot(s3.xy - .5f, float2(.98f, .21f)), dot(s3.xy - .5f, float2(-.21f, .98f))) * .8f) * (.3f + gust * 1.3f);
     float2 ripple = (tex2D(g_Detail, at / 263 + slope * .04f + time * float2(.071f, -.052f)).xy - .5f) * near_ * (.5f + gust * .7f) * lerp(1, .6f, sea);
-    slope = lerp(slope, swell * 1.05f + slope * (.12f + .4f * near_) * (.6f + gust * .6f), sea) + ripple * (STRONG ? .55f : .3f) + crest.xy * .8f * near_;
+    slope = lerp(slope, swell * 1.05f + slope * (.12f + .4f * near_) * (.6f + gust * .6f), sea) + ripple * (STRONG ? lerp(1.2f, .55f, sea) : .3f) + crest.xy * .8f * near_;
     deep = lerp(deep, g_SeaFog.rgb / max(g_SeaFog.w, .01f) * float3(.70f, .66f, .92f), sea);
     density = lerp(density, .15f, sea);
     alive = max(alive, sea);
@@ -345,7 +345,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float reach = (1000 - density * 990) * 1.5f * g_Look.x;
     float3 through = exp(-(path * .6f + tone * .6f) * clear_ / reach * lerp(float3(1.6f, 1.02f, .86f), float3(2.1f, .95f, .85f), strong));
 #if MORE
-    through *= 1 - .22f * lift * smoothstep(10, 60, tone);
+    through *= 1 - lerp(.42f, .22f, sea) * lift * smoothstep(10, 70, tone);
 #endif
     float3 shallow = lerp(deep, light * float3(.74f, 1.08f, 1.14f), .3f) * 1.15f;
     float3 body = lerp(shallow, deep * float3(.8f, .8f, .88f), saturate(tone / (reach * 1.3f)));
@@ -355,15 +355,15 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float3 lagoon = lerp(own, float3(.62f, 1.05f, 1.05f), .35f) * (light * .95f + .05f * day);
     float3 open_ = deep * float3(.8f, .95f, 1.02f) + light * float3(.0f, .02f, .08f);
     body = lerp(body, lerp(lagoon, open_, smoothstep(.15f, 1.7f, tone / reach)), strong);
-    body *= (1 + dot(slope, -g_Sun.xy) * .35f) * lerp(.65f, 1, lift) * lerp(.7f, 1, day);
+    body *= (1 + dot(slope, -g_Sun.xy) * (MORE ? 1.6f : .35f)) * lerp(.65f, 1, lift) * lerp(.7f, 1, day);
 #if MORE
     // From the bank outward: warm and clear, a green tone over sand, then the colour of the deep.
     float shelf = saturate(tone / 55) * saturate(1.6f - tone / 190) * lift * day * (1 - sea * .6f);
-    body = lerp(body, light * float3(.72f, 1.12f, .86f), shelf * (STRONG ? .32f : .25f));
+    body = lerp(body, light * float3(.62f, 1.02f, 1.10f), shelf * (STRONG ? .5f : .25f));
 #if OCEAN
     float lee = 0;
 #endif
-    body = lerp(body, light * float3(.95f, 1.3f, 1.3f) + .05f * day, saturate(foot.y * .7f + lee * .25f) * lift);  // full of air
+    body = lerp(body, light * float3(.95f, 1.3f, 1.3f) + .05f * day, saturate(foot.y * foot.y * .7f + lee * .25f) * lift);  // full of air
 #endif
     body = lerp(body, dot(body, float3(.3f, .59f, .11f)) * float3(.41f, .52f, .63f), grey * .93f);
 #if MORE

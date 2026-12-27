@@ -99,7 +99,7 @@ inline bool Between(const Rays& from, const float* from_eye, const Rays& to, con
     return std::all_of(rows, rows + 12, [](float v) { return std::isfinite(v); });
 }
 
-struct MixSettings { float band = .22f, fade_start = .55f; };  // share of a box that is blended at each face; where the fade starts
+struct MixSettings { float band = .09f, fade_start = .55f; };  // share of a box that is blended at each face; where the fade starts
 struct MixCounters { std::uint64_t draws = 0, blended = 0, ranges = 0, lone = 0; unsigned programs = 0, failed = 0; };
 
 class Mixer {

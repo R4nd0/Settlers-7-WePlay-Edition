@@ -62,11 +62,14 @@ DRAWN_WALL = ('float second = i.m_TexCoord2.z > .5f; RemasterSurfaces(lerp(i.m_T
 LAYER = 'RemasterGround(i.m_TexCoord0, i.m_TexCoord1.zw, i.m_TexCoord1.xy, {});'
 SIDES = 'i.m_Weight = RemasterSides(i.m_Weight, i.m_TexCoord1); '
 WORLD = 'RemasterRockWorld(i.m_TexCoord1 * {}, i.m_Weight);'
+# Snow as the game lays it on: by the steepness of the surface and the map's season.
+SNOW = ('float4 cover = tex2D(g_CoverMap, i.m_TexCoord0.zw); float up = max(GetWorldSpaceNormal(i.m_TexCoord0.xy, i.m_Tangent, i.m_Binormal, i.m_Normal).z, 0); '
+        'RemasterSnow(up * up * g_BlendFactor * cover.a, cover.rgb, i.m_TexCoord0.xy * 9, i.m_Tangent.xyz, i.m_Binormal.xyz);')
 # library: {original program: (input structure, group, preparation)}. Rock textures repeat about
 # every 44 m, mountains every 89 m; sediment passes world position / 5000, one unit is a centimetre.
 PROGRAMS = {
-    'Cliff': {'PSRock0Main': ('PSRock0In', ROCK, SIDES + ON_ROCK + UV.format('9')), 'PSRock1Main': ('PSRock1In', ROCK, ON_ROCK_1 + UV.format('9')), 'PSRock2Main': ('PSRock2In', ROCK, UV.format('9')),
-              **{f'PSSediment{n}Main': (f'PSSediment{n}In', ROCK, SIDES + (ON_SEDIMENT if n < 2 else '') + WORLD.format('50')) for n in range(4)}},
+    'Cliff': {'PSRock0Main': ('PSRock0In', ROCK, SIDES + ON_ROCK + UV.format('9') + SNOW), 'PSRock1Main': ('PSRock1In', ROCK, ON_ROCK_1 + UV.format('9') + SNOW), 'PSRock2Main': ('PSRock2In', ROCK, UV.format('9')),
+              **{f'PSSediment{n}Main': (f'PSSediment{n}In', ROCK, SIDES + (ON_SEDIMENT if n < 2 else '') + WORLD.format('50') + SNOW * (n < 2)) for n in range(4)}},
     'Mountain': {'PSMountain0Main': ('PSMountain0In', ROCK, 'RemasterRockUV(i.m_TexCoord.xy * 15, i.m_Tangent, i.m_Binormal);')},
     'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, (ON_PAVING if n == 'BumpLayer' else '') + LAYER.format('i.m_WSView.xyz' if n == 'Layer' else '0')) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
     'Clutter': {'PSGrassMain': ('PSGrassIn', GROUND, 'RemasterTuft(i.m_TerrainTexCoord.zw * 64);')},  # 64 tiles of 32 m
@@ -196,7 +199,7 @@ def build(archive, own=None, samples=None):
     key = lambda code: hashlib.sha256(assets.executable(code)).digest()
     pairs, programs, report, made = {}, [], {}, {}  # made: the vendor variants share most originals
     try:
-        texts = {(vendor, library): compose(flatten(library + '.inc', read), define, own, wanted, dict(Entity='STONE', Terrain='GROUND', Clutter='TUFT').get(library, ''))
+        texts = {(vendor, library): compose(flatten(library + '.inc', read), define, own, wanted, dict(Cliff='ROCK', Mountain='ROCK', Entity='STONE', Terrain='GROUND', Clutter='TUFT').get(library, ''))
                  for vendor, define in FLAVORS.items() for library, wanted in PROGRAMS.items()}
         for library, wanted in PROGRAMS.items():
             compiler.expect(texts[next(iter(FLAVORS)), library], ['Remaster_' + name for name in wanted])

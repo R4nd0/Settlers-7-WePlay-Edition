@@ -66,6 +66,8 @@ sandbar keeps its own warm colour.
 - Seen in the game on campaign map 8 (jetty, swamp from above, river, lake) and on save 68, off, level 2 and level 6.
 - The water at the map border has no current in the game's data and therefore no foam either.
 
+Small ponds and lakes show more of their own body colour and calmer, larger ripples since 2026-12-27; the sea keeps its waves.
+
 ### Weak light: night and rain (all levels)
 
 - `day` = `smoothstep(.2, .7, luminance of c6)`, the map's own sun or moon: 0 to .01 at night (.22), .12 in the

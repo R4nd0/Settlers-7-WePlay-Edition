@@ -197,6 +197,31 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
 
 float3 RemasterAmbient(float3 n) { return GetAmbientLight(RemasterBump(n)) * (s_Albedo * s_Cavity * s_Pit); }
 float3 RemasterAmbient() { return GetAmbientLight(); }
+// Sunlit snow goes far above white and the game cuts it off: one flat patch, which any shade that comes later
+// turns into flat grey. A soft shoulder keeps the forms in it. The same lines stand in remaster_farground.hlsl.
+float3 RemasterWhite(float3 c, float share)
+{
+    return lerp(c, min(c, .84f) + .16f * (1 - exp(-max(0, c - .84f) / .2f)), share);
+}
+// Snow on the ground: bright and without a colour. Sand and stone keep their own light.
+float RemasterPale(float3 c)
+{
+    float most = max(c.r, max(c.g, c.b));
+    return smoothstep(.72f, .84f, min(c.r, min(c.g, c.b)) / max(most, .01f)) * smoothstep(.7f, .9f, most);
+}
+
+// Snow on rock. The cracks and stains of the rock below do not show through it: they looked like dirt. It
+// lies in soft drifts of its own instead. amount: the share the game gives its cover here, cover: its colour.
+static float s_Snow = 0;
+void RemasterSnow(float amount, float3 cover, float2 uv, float3 t, float3 b)
+{
+    s_Snow = saturate(amount * 1.4f) * smoothstep(.5f, .7f, min(cover.r, min(cover.g, cover.b))) * (g_RemasterRock.x > 0);
+    float2 d = tex2Dbias(g_RemasterDetail, float4(uv * .37f, 0, 3)).xy * 2 - 1;
+    s_Bump = lerp(s_Bump, (t * d.x + b * d.y) * (g_RemasterRock.x * 1.1f), s_Snow * .9f);
+    s_Albedo = lerp(s_Albedo, 1, s_Snow * .9f);
+    s_Cavity = lerp(s_Cavity, 1, s_Snow * .9f);
+}
+
 float3 RemasterDiffuse(float3 l, float3 n) { return GetDiffuseLight(l, n); }
 float3 RemasterDiffuse(float3 n) { return GetDiffuseLight(RemasterBump(n)) * (s_Albedo * s_Sun * (s_Pit * .5f + .5f)); }
 
@@ -408,7 +433,7 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     // Plaster is smooth paint: spots on it read as dirt.
                     float even = kind > 1.5f && kind < 2.5f ? .45f : 1;
                     shape *= even;
-                    float tone = shape * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) - .08f * rose : kind < 1.5f ? .02f + .04f * max(smooth_, pale) + .05f * rose : kind < 2.5f ? .01f + .06f * rose : .01f);
+                    float tone = shape * own.w - (kind > 2.5f && kind < 4.5f ? lerp(kind < 3.5f ? .06f : .14f, .02f, saturate(plain * 1.6f)) - .08f * rose : kind < 1.5f ? .02f + .04f * max(smooth_, pale) + .05f * rose : kind < 2.5f ? .01f + .06f * rose : .01f);
                     s_ClassHollow = saturate(-(fine + middle * .5f + ridge) * 3 - .25f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
                     // Every stone and tile lies a little differently and takes the light its own way.
@@ -474,7 +499,9 @@ void SurfaceAge(float2 uv, float3 t, float3 b, float3 n)
     float shade = 1 - smoothstep(.05f, .5f, dot(n, g_PSSunDirection.xyz));
     float moss = saturate(patch_ * 1.5f + .4f) * smoothstep(-.1f, .5f, n.z) * s_ClassHollow * (.15f + .85f * shade) * (stone + board * .6f) * .5f * all;
     s_ClassTone *= lerp(1, float3(.88f, .92f, .64f), moss);
-    s_ClassGrey = board * top * (.28f + .2f * patch_) * all;
+    // Only a breath of bleach: the red brown of sunlit boards is what makes roofs and palisades glow in the game.
+    s_ClassGrey = board * top * (s_Class < 3.5f ? .05f + .08f * patch_ : .08f + .10f * patch_) * all;
+    s_ClassTone *= lerp(1, float3(1.10f, 1.02f, .90f), all * (s_Class > 2.5f && s_Class < 3.5f));
 }
 float3 SurfaceColour(float3 c)
 {
@@ -594,6 +621,17 @@ float3 RemasterGlassFog(float4 fog, float3 c)
 #define GetSpecularLight RemasterSpecular
 #define ApplySimpleFog RemasterGlassFog
 #define GetColor RemasterColor
+#endif
+#ifdef REMASTER_ROCK
+float3 RemasterBright(float4 fog, float3 c)
+{
+    // Bare rock in full sun: red and green would be cut off before blue, a pale green stripe. The colour stays, only the
+    // brightest channel goes through the shoulder.
+    float most = max(max(c.r, max(c.g, c.b)), .01f);
+    float3 bare = c * (RemasterWhite(most, 1).r / most);
+    return ApplySimpleFog(fog, lerp(lerp(c, bare, g_RemasterRock.x > 0), RemasterWhite(c, 1), s_Snow));
+}
+#define ApplySimpleFog RemasterBright
 #endif
 #if defined(REMASTER_GROUND) || defined(REMASTER_TUFT)
 // Ground layers. One draw is one material over a tile of 32 m; up to a dozen lie on
@@ -759,6 +797,8 @@ float RemasterAlpha(float2 uv)
     float full = GetAlpha(uv), a = saturate(full);
     return clamp(full + (s_Height > 0 ? s_Height : s_Height * .35f) * 4 * a * (1 - a), 0, max(full, 1));
 }
+float3 RemasterGroundFog(float4 fog, float3 c) { return ApplySimpleFog(fog, RemasterWhite(c, RemasterPale(c) * (g_RemasterEarth.x > 0))); }
+#define ApplySimpleFog RemasterGroundFog
 #undef g_HighPassFactor
 #define g_HighPassFactor (PSConstant1.y * s_Gain)
 #define GetBaseColor RemasterBase

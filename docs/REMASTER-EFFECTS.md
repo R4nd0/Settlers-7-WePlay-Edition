@@ -70,6 +70,10 @@ in water reflections, and the wet ground of rain (`PSRain*Main` of surfaces).
 Constants c192 to c195, used by no pixel program of the game nor of the remaster (c196
 and up belong to the other parts). No own sampler.
 
+**Mist keeps its colour.** Particles that are bluer than red count as mist and keep the map's tint. Since 2026-12-27 green
+counts like blue, and the tint is taken before white cuts it off: the turquoise mist of Monhaim Valley had gone cream
+(mean of the upper right quarter: DXVK 160/179/175, before 171/177/161, now 158/176/161).
+
 ## 3. Host
 
 `native/remaster_fx.h` (class; `remaster_effects.h` is the older name of the pass

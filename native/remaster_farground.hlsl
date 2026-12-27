@@ -73,9 +73,11 @@ void FarSurface(float2 place, float distance)
 #endif
 }
 
+static float3 s_Plain = float3(0, 0, 1);  // the slope as the map has it
 float3 FarNormal(float2 place)
 {
     float3 n = GetWorldSpaceNormal(FarInside(place));
+    s_Plain = n;
 #ifndef FAR_LIGHT
     float2 wide = FarForm(0, 30);
 #else
@@ -87,6 +89,11 @@ float3 FarNormal(float2 place)
     return float3(tilt, n.z);            // every caller makes it unit length or is one below
 }
 float3 FarUnitNormal(float2 place) { return normalize(FarNormal(place)); }
+// The steeper form must not turn a slope out of the sun that the map leaves in it: whole flanks of snow went slate grey.
+float3 FarSun(float3 light, float3 n, float much)
+{
+    return max(GetTerrainDiffuseLight(light, n, much), GetTerrainDiffuseLight(light, normalize(s_Plain), much) * .66f);
+}
 
 float3 FarColour(float3 c)
 {
@@ -116,6 +123,14 @@ float4 FarBase(float2 uv, float3 modifier)
     c.rgb += SeasonTint(c.rgb) * g_SeasonBare.w;
     return float4(FarColour(c.rgb), c.a);
 }
+// Sunlit snow keeps its forms instead of being cut off at white: the lines of remaster_material.hlsl.
+float3 FarWhite(float4 fog, float3 c)
+{
+    float most = max(c.r, max(c.g, c.b)), pale = smoothstep(.72f, .84f, min(c.r, min(c.g, c.b)) / max(most, .01f)) * smoothstep(.7f, .9f, most);
+    return ApplySimpleFog(fog, lerp(c, min(c, .84f) + .16f * (1 - exp(-max(0, c - .84f) / .2f)), pale));
+}
+#define ApplySimpleFog FarWhite
+#define GetTerrainDiffuseLight FarSun
 #define GetWorldSpaceNormal FarUnitNormal
 #define GetBaseColor FarBase
 

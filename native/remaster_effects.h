@@ -39,7 +39,7 @@ struct EffectSettings {
     float shaft_strength=.3f,shaft_length=.45f;
     // bloom, local_contrast, grading (one composite, with dither in 1/255)
     float bloom_strength=.25f,bloom_threshold=.55f,local_contrast=.1f;
-    float grade_contrast=.08f,grade_vibrance=.12f,grade_split=.5f,dither=0;
+    float grade_contrast=.08f,grade_vibrance=.2f,grade_split=.5f,dither=0;
     std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns, 10 valley fog, 11 indirect light, 12 its occlusion, 13 sun contact, 14 clouds, 15 shadows from afar, 16 foot of low things
 };
 enum class Look {Subtle,Default,Strong};

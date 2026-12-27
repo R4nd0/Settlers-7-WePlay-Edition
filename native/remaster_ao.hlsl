@@ -266,6 +266,14 @@ cbuffer RelightConstants:register(b1){
 };
 float3 Ambient(float3 n){float3 s=n*n;return s.x*r_ambient[n.x>0?0:1].rgb+s.y*r_ambient[n.y>0?2:3].rgb+s.z*r_ambient[n.z>0?4:5].rgb;}
 static const float3 Grey=float3(.2126,.7152,.0722);
+// Sunlit snow is brighter than white. The materials press it into the last step (RemasterWhite), so a share of its
+// light has to be taken from what it was before: taken from the pressed value it left slate grey instead of pale blue.
+float Pale(float3 c){float most=max(c.r,max(c.g,c.b));return smoothstep(.72,.84,min(c.r,min(c.g,c.b))/max(most,.01))*smoothstep(.8,.9,most);}
+float3 Snowed(float3 c){return min(c,.84)+.16*(1-exp(-max(0,c-.84)/.2));}
+float Unsnowed(float c){return min(c,.84)-.2*log(1-min(max(0,c-.84)/.16,.985));}
+// Snow under k times the light. Only the brightness goes through the curve: channel by channel a pale rock in full sun,
+// red and green clipped and blue not, turned yellow.
+float3 SnowLight(float3 c,float3 k){const float most=max(max(c.r,max(c.g,c.b)),.01);return c*Snowed(Unsnowed(most)*k)/most;}
 // The game's shadow result is one hard sample per pixel. Its edge jumps when the camera
 // moves, so it is averaged over the neighbours at the same distance.
 float Sunlit(int2 p,float d){
@@ -310,7 +318,7 @@ float Ground(int2 p,float4 scene,float lit){
     float leaf=smoothstep(1,.85,colour.b/max(colour.g,.02)),tree=r_far.w*crown*leaf*stands*mask*smoothstep(.1,.75,facing)*day,lift=pow(clamp(dot(colour.rgb,Grey),.07,1),-tree/(1+tree));
     key*=1+(lift-1)*float3(1.05,1,.8);
     // What is dark already lies in the game's own shade and gets no second one.
-    float room=smoothstep(.06,.24,dot(colour.rgb,Grey));
+    float room=smoothstep(.1,.36,dot(colour.rgb,Grey));
     // Straw or a lamp with nearly full red is lit, whatever the smoothed form says: the cool tint would turn it green. Snow has no such colour.
     room*=1-smoothstep(.8,.96,colour.r)*smoothstep(.15,.35,colour.r-colour.b);
     if(relief<1)relief=lerp(1,relief,room);
@@ -320,7 +328,9 @@ float Ground(int2 p,float4 scene,float lit){
     if(r_view==8){c0[p]=float4(k*.5,colour.a);return;}if(r_view==9){c0[p]=float4(n*.5+.5,colour.a);return;}
     // The sun warms and lifts what it reaches, shade turns cool: the mean of a picture stays.
     // Brighter without clipping, darker as a plain product.
-    c=k>1?c*k/(1+c*(k-1)):c*k;c0[p]=float4(c,colour.a);
+    // White snow has no room for a tint: it made cream patches of it.
+    float white=Pale(c);[branch]if(white>0)k=lerp(k,dot(k,Grey),white*.7);const float3 snow=SnowLight(c,k);
+    c=lerp(k>1?c*k/(1+c*(k-1)):c*k,snow,white);c0[p]=float4(c,colour.a);
 }
 
 // ---- indirect light ----
@@ -466,10 +476,12 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
     float d=t0[p];[branch]if(!any(share>0)||Sky(d)){c0[p]=colour;return;}
     float3 n=t4[p].xyz*2-1,ambient=max(Ambient(n),.1),sun=max(g_sun_colour.rgb,0)*saturate(dot(n,g_sun.xyz));float lit=r_mask?Sunlit(p,d):1;sun*=lit;float3 rest=ambient/(ambient+sun);
     // In the shade there is no sun to take, but the foot of a wall still sees less of the sky.
+    const float white=Pale(colour.rgb);const float3 before=colour.rgb;
     float taken=share.x*Ground(p,colour,lit);colour.rgb*=lerp(1,rest,taken)*(1-taken*i_receive.w*(1-lit));
     // Dark ground lies in shade already and keeps its drawing.
     float hidden=share.z*r_shade.w*Ground(p,colour,lit)*lerp(.4,1,smoothstep(.06,.25,dot(colour.rgb,Grey)));colour.rgb*=1-hidden*float3(.96,1,1);
-    colour.rgb*=lerp(1,rest,share.y*Ground(p,colour,lit));c0[p]=colour;
+    colour.rgb*=lerp(1,rest,share.y*Ground(p,colour,lit));
+    [branch]if(white>0)colour.rgb=lerp(colour.rgb,SnowLight(before,colour.rgb/max(before,.01)),white);c0[p]=colour;
 }
 
 // ---- the foot of low things ----
@@ -481,12 +493,14 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
     uint2 p=id.xy;float d=t0[p];u0[p]=0;if(Sky(d)||d>=i_share.y)return;
     float flat=smoothstep(.45,.8,t4[p].z*2-1),smooth=1-t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);if(flat*smooth<=.01)return;
     float reach=min(r_shade.x*g_right.w/d,64);if(reach<1.5)return;
-    float turn=((((p.x+p.y)&3)<<2)+(p.x&3)+.5)/16,along=(((p.y-p.x)&3)+.5)/4,sum=0;float3 centre=ViewPosition(p,d),upward=ToView(float3(0,0,1)),own=t5[p].rgb;
+    float turn=((((p.x+p.y)&3)<<2)+(p.x&3)+.5)/16,along=(((p.y-p.x)&3)+.5)/4,sum=0;float3 centre=ViewPosition(p,d),upward=ToView(float3(0,0,1)),own=t5[p].rgb,face=ToView(normalize(t4[p].xyz*2-1));
     [loop]for(uint k=0;k<12;++k){
         // A ring in the plane of the ground: seen flat it stays round on the ground, not in the picture.
         float2 way;sincos((k+turn)*Pi/6,way.y,way.x);float far_=r_shade.x*sqrt((frac(k*.618+along)+.08)/1.08);
         float2 q=round(PixelOf(centre+ToView(float3(way*far_,0))));if(any(q<0)||any(q>=g_size.xy)||all(q==float2(p)))continue;
-        float z=t0[uint2(q)];if(Sky(z))continue;float3 delta=ViewPosition(q,z)-centre;float rise=dot(delta,upward);
+        float z=t0[uint2(q)];if(Sky(z))continue;float3 delta=ViewPosition(q,z)-centre;
+        // Above the ground and above its slope: on a rock the next point uphill is no thing that stands there.
+        float rise=min(dot(delta,upward),dot(delta,face));
         [branch]if(rise<=r_shade.y||rise>=r_shade.z*2)continue;  // open ground, most of the picture
         // What hides the ground from the camera stands before it: its foot is nearer than the point that is seen.
         float2 other_=ToWorld(delta).xy;float near=saturate(2-1.4*length(other_)/r_shade.x);
@@ -558,5 +572,7 @@ static const float CloudGrid=512,CloudWide=4;
     // to the sun. Taken per normal it would follow every blade of grass and shimmer when the camera moves.
     float3 n=t4[p].xyz*2-1;int2 limit=int2(g_size.xy)-1;[unroll]for(uint k=0;k<4;++k){int2 q=clamp(int2(p)+(int2(k&1,k>>1)*2-1)*3,0,limit);n+=(t4[q].xyz*2-1)*(abs(t0[q]/d-1)<.02);}
     float taken=cover*day*r_shade.x*smoothstep(0,.4,dot(normalize(n+1e-6),g_sun.xyz))*(r_mask?Sunlit(p,d)*(1-CoverOf(colour.a)):1);
+    // Sunlit snow is far brighter than the picture can show: the same share taken from it leaves it white, not grey.
+    taken*=1-.75*smoothstep(.62,.92,min(colour.r,min(colour.g,colour.b)));
     c0[p]=float4(colour.rgb*(1-taken*r_ambient[0].rgb),taken);
 }

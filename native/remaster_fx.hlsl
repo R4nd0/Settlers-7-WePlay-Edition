@@ -69,7 +69,9 @@ float3 FxSmoke(float2 uv, float4 texel, float3 colour, float3 sky, float3 sun, i
     // Mist, and smoke under a moon or a blue sky: it carries the colour and density of the map's
     // haze. It keeps both and only takes the shade side; white and thinner it would open the view.
     const float3 Grey = float3(.2126f, .7152f, .0722f);
-    float cool = saturate((given.b - given.r) / max(FxMost(given), .004f) * 6 - .2f);
+    // Green counts like blue: the turquoise mist of the haunted village went cream. Unclipped, a bright one hides its tint.
+    float3 tint = colour * plain;
+    float cool = saturate((max(tint.g, tint.b) - tint.r) / max(FxMost(tint), .004f) * 10 - .25f);
     made = lerp(made, given * clamp(dot(made, Grey) / max(dot(given, Grey), .004f), .85f, 1), cool);
     cover = lerp(cover, 1, cool);
     return lerp(colour * plain, made, amount);

@@ -271,7 +271,7 @@ the upscaler.
 | `tone` | helper | brightness at 1/4 size and its edge-aware smooth base | - |
 | `bloom` | switch | five levels, only above .55, none on large bright areas | .25 (.14 / .5) |
 | `local_contrast` | switch | structure of several pixels, less in the darks | .1 (.05 / .24) |
-| `grading` | switch | contrast, vibrance, warm light and cool shade | .08, .12, .5 (.04, .06, .25 / .18, .16, .6) |
+| `grading` | switch | contrast, vibrance, warm light and cool shade | .08, .2, .5 (.04, .06, .25 / .18, .16, .6); the contrast also gives sunlit middle tones back what the shade passes take |
 | `finish` | helper | one composite for the last three; dither possible | dither 0 |
 
 `Preset(Look::Subtle | Default | Strong)` sets these values; `EffectSettings` may
@@ -317,7 +317,8 @@ change between frames.
   pass asks around each point of the ground whether something of another colour rises from it within 1.1 m. The
   colour rule is the one of `sun_contact`: hills and steps of the same ground stay clean. Leaves give no shade here,
   dark ground takes less. Recorded town at the usual zoom: 22 % darker at the foot of 1 % of the picture, the whole
-  picture 1.5 % darker. View 16 shows the share.
+  picture 1.5 % darker. View 16 shows the share. Since 2026-12-27 the rise is measured above the plane of the point as well:
+  on a rounded rock the next point uphill counted as a thing, and the sunlit side of a near rock went dull.
 - **Shadows from afar** (`far_shadows`, 8192, on in the full level). A tree that is a card casts no shadow in the game:
   the shadow of its leaves thins out over 143 to 187 m or 200 to 247 m, then the trunk's goes too, and nothing has one behind
   the end of the shadow range. This ray looks for blockers in the picture, up to 5 m thick, from 1.2 m above the ground, and
@@ -503,7 +504,7 @@ The game draws one shadow map per cascade into the same texture and lays it over
 (MaskShader, stencil value = number of the cascade) before the next. A pixel belongs to the first cascade
 whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
 
-- **Border, all casters in every map** (`S7_SHADOW_CASTERS=1`, graphics/ENGINE.md). Over the outer 22 % of a box the result of
+- **Border, all casters in every map** (`S7_SHADOW_CASTERS=1`, graphics/ENGINE.md). Over the outer 9 % of a box (22 % until 2026-12-27; it blurred the leaves in the shadow of near trees) the result of
   the next cascade is laid over it, with a share that reaches 1 at the face (`native/remaster_shadow_mix.h`): the game's program with the
   share as alpha, drawn also over the cascade before it. States, program and constants c200 to c203 go back after the draw.
 - **Border, casters as the game has them.** The two results cannot be mixed: a map leaves out what an earlier one has drawn
@@ -521,6 +522,9 @@ whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
   6.9, 7.3, 5.8; softened 9.0, 8.6, 6.6 (one adapter). From 64 m on no difference. The large fault was the missing casters; mixing takes 10 to 25 %
   off the rest. Graphics time at 2560x1440, FSR Quality, two views, off / mixed / softened: 5.50 / 5.47 / 5.39 and 5.67 / 5.67 / 5.68 ms,
   no difference beyond the noise.
+- Width 9 % against 22 % (2026-12-27, Blazing Heat, 13 stops 3 m apart over a flat meadow, pictures laid over each other without depth, share
+  that changes by more than 10 of 255): mixed 121 against 113 per mille, not mixed 137 and 161 in the same two starts. The
+  spread of the starts is larger than the difference of the widths; no border seen in the pictures.
 
 ## 7. Build and checks
 

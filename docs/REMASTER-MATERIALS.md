@@ -125,6 +125,24 @@ inferred from the fixture, not timed in the game). CPU: about 0.2 us per
 replaced draw in the fixture; the added work in the hook for every other
 draw is not measured.
 
+### Snow, sunlit rock and wood (2026-12-27)
+
+Compared with DXVK at full quality on Twin Peaks, Glacier Vale, Blazing Heat and Monhaim Valley, both windows 1600x900.
+
+- **Snow.** The game cuts sunlit snow off at white. Every shade that came later turned the flat white into slate grey or
+  cream. `RemasterWhite` presses the light above .84 into the last step instead, in the cliffs, the ground and the far
+  ground, and the light passes take their share from the value before the press (`SnowLight` in `remaster_ao.hlsl`).
+  Only the brightness goes through that curve. Channel by channel a pale rock in full sun turned yellow.
+- **Snow on rock** has drifts of its own (`RemasterSnow`). The cracks of the rock below looked like dirt on it.
+- **Bare rock** in full sun keeps its colour: the brightest channel goes through the shoulder, the others follow.
+- **Wood.** Boards that face up were bleached by up to 48 % and darkened by up to 19 %, so roofs and palisades were grey
+  where the game's glow red brown. Now at most 13 % and 6 %, and a little warmer; weathered wood at most
+  18 % and 14 %.
+
+Graphics time per picture, Blazing Heat, three views, 1600x900, full quality, one start each: before 4.93, 4.12, 4.87 ms,
+after 5.07, 4.04, 5.02 ms (other programs ran on the card). The mist of Monhaim Valley lies differently at every start,
+with DXVK too: compare several starts before calling it thicker or thinner.
+
 ## 4. Not proven
 
 - Buildings were only looked at in the town view.

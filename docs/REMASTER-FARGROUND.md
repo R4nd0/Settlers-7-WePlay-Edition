@@ -78,6 +78,11 @@ in either. Strength 0 stays the original in the fixtures of materials, far groun
 Cost in the fixtures, one full 1707 x 960 picture, RX 9070 XT, before to now: a layer +0.004 to +0.007 ms, grass +0.005 ms, far ground
 +0.001 ms. Processor time per replaced draw 0.33 to 0.36 us, no difference; not measured in the game.
 
+## Slopes in the sun
+
+The steeper form of the far ground turned whole flanks of snow out of the sun that the map leaves in it: hard slate grey
+patches on Glacier Vale. `FarSun` keeps at least 66 % of the sunlight that the map's own slope gets (2026-12-27).
+
 ## Calm from above
 
 Until 2026-12-25 the far ground also had own tufts, hummocks of 1 to 25 m, broad light and dark patches, dry and moist land of 80 to
