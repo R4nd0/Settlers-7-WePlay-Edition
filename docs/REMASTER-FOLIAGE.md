@@ -75,6 +75,7 @@ original; none was seen drawing a plant.
   around a point. The dense middle gets less light, single tips more.
 - **Light through the blades** in their own colour, strongest at thin tips and against the
   sun, within the sun's shadow. It fades where the picture is bright already.
+- **Shade** (2026-12-27): 22 % darker in the sun's shadow, near only. The drawing of the blades hid the thin shadows of branches and poles.
 - **Variation:** brightness and hue differ a little per plant, not at the root. Corn has
   soft patches of a few metres and single stalks instead.
 - **Edge:** the outermost points of a blade take half the colour of the ground.

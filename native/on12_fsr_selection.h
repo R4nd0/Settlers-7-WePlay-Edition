@@ -43,6 +43,6 @@ inline std::string FsrSkipText(const std::vector<FsrSkip>& skipped){
 inline std::string FsrDescription(const std::string& selected,const std::vector<FsrSkip>& skipped){return skipped.empty()?selected:selected+" ("+FsrSkipText(skipped)+")";}
 // Values that differ from the SDK defaults, per FSR generation; negative: SDK
 // default. FSR 4 ignores the four history values and the reactive mask.
-struct FsrTuning {float velocity=-1,reactiveness=-1,shading=-1,accumulation=-1,disocclusion=-2,sharpness=0;};
+struct FsrTuning {float velocity=-1,reactiveness=-1,shading=-1,accumulation=-1,disocclusion=-2,sharpness=.5f;};  // sharpness: docs/ON12-STATIC-VIEW-STABILITY.md
 inline FsrTuning FsrTuningFor(unsigned)noexcept{return {};}
 }

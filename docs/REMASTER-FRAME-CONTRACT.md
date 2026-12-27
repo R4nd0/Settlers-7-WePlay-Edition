@@ -504,7 +504,7 @@ The game draws one shadow map per cascade into the same texture and lays it over
 (MaskShader, stencil value = number of the cascade) before the next. A pixel belongs to the first cascade
 whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
 
-- **Border, all casters in every map** (`S7_SHADOW_CASTERS=1`, graphics/ENGINE.md). Over the outer 9 % of a box (22 % until 2026-12-27; it blurred the leaves in the shadow of near trees) the result of
+- **Border, all casters in every map** (`S7_SHADOW_CASTERS=1`, graphics/ENGINE.md). Over the outer 22 % of a box, along the light 2.4 %, the result of
   the next cascade is laid over it, with a share that reaches 1 at the face (`native/remaster_shadow_mix.h`): the game's program with the
   share as alpha, drawn also over the cascade before it. States, program and constants c200 to c203 go back after the draw.
 - **Border, casters as the game has them.** The two results cannot be mixed: a map leaves out what an earlier one has drawn
@@ -522,9 +522,11 @@ whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
   6.9, 7.3, 5.8; softened 9.0, 8.6, 6.6 (one adapter). From 64 m on no difference. The large fault was the missing casters; mixing takes 10 to 25 %
   off the rest. Graphics time at 2560x1440, FSR Quality, two views, off / mixed / softened: 5.50 / 5.47 / 5.39 and 5.67 / 5.67 / 5.68 ms,
   no difference beyond the noise.
-- Width 9 % against 22 % (2026-12-27, Blazing Heat, 13 stops 3 m apart over a flat meadow, pictures laid over each other without depth, share
-  that changes by more than 10 of 255): mixed 121 against 113 per mille, not mixed 137 and 161 in the same two starts. The
-  spread of the starts is larger than the difference of the widths; no border seen in the pictures.
+- Along the light (2026-12-27): the box ends just below the ground, so with 22 % there whole meadows lay in the band and the thin
+  shadows of branches and leaves went soft, far from any border. A ninth of the width there gives the shadows of the game without
+  mixing (Blazing Heat, dead tree beside the road); the sideways width stays.
+  A move over a flat meadow, share of the picture that changes by more than 10 of 255: mixed 132, not mixed 152 per mille (one start).
+  Fixture: largest step 27 of 255 against 153; it tests the sideways faces, not the one along the light.
 
 ## 7. Build and checks
 

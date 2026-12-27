@@ -195,7 +195,8 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
     return found;
 }
 
-float3 RemasterAmbient(float3 n) { return GetAmbientLight(RemasterBump(n)) * (s_Albedo * s_Cavity * s_Pit); }
+// In shade the sky is the only light: at full strength the ridges of the relief were as bright there as rock in the sun.
+float3 RemasterAmbient(float3 n) { return lerp(GetAmbientLight(n), GetAmbientLight(RemasterBump(n)), .5f) * (s_Albedo * lerp(1, s_Cavity * s_Pit, .6f)); }
 float3 RemasterAmbient() { return GetAmbientLight(); }
 // Sunlit snow goes far above white and the game cuts it off: one flat patch, which any shade that comes later
 // turns into flat grey. A soft shoulder keeps the forms in it. The same lines stand in remaster_farground.hlsl.
@@ -223,7 +224,16 @@ void RemasterSnow(float amount, float3 cover, float2 uv, float3 t, float3 b)
 }
 
 float3 RemasterDiffuse(float3 l, float3 n) { return GetDiffuseLight(l, n); }
-float3 RemasterDiffuse(float3 n) { return GetDiffuseLight(RemasterBump(n)) * (s_Albedo * s_Sun * (s_Pit * .5f + .5f)); }
+// A hollow of the relief keeps a share of the sun its surface has. Without it hollows were as dark as the shadow of a tree, and that
+// shadow could not be read between them.
+// s_Even: from the light on the relief to that on the plain surface. In half shade a ridge turned to the sun was as bright as open rock.
+static float s_Even = 1;
+float3 RemasterDiffuse(float3 n)
+{
+    float3 plain = GetDiffuseLight(n), lit = max(GetDiffuseLight(RemasterBump(n)) * (s_Sun * (s_Pit * .5f + .5f)), plain * .62f);
+    s_Even = (plain.g + .001f) / (lit.g + .001f);
+    return lit * s_Albedo;
+}
 
 #ifdef REMASTER_STONE
 // Merchant carts, carriages and ships. They share their programs with every house, so the picture itself
@@ -581,14 +591,14 @@ float3 RemasterSpecular(float i, float e, float3 l, float3 v, float3 n, float3 c
 float3 RemasterSpecular(float i, float e, float3 v, float3 n) { return RemasterSpecular(i, e, g_PSSunDirection.xyz, v, n); }
 
 static float s_GlassShadow = 0;
-float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s) { s_GlassShadow = s.r; c = SurfaceColour(c) * s_CraftTone; return s_ClassKeep > 0 ? SurfaceLit((c + o) * (a + d * s)) : GetColor(c, o, a, d, s); }
+float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s) { s_GlassShadow = s.r; d *= lerp(s_Even, 1, s.r); c = SurfaceColour(c) * s_CraftTone; return s_ClassKeep > 0 ? SurfaceLit((c + o) * (a + d * s)) : GetColor(c, o, a, d, s); }
 float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s, float3 shadow)
 {
     // The original keeps a third of the sun's highlight in full shadow.
     float3 craft = 0;
     [branch] if (s_Craft > 0) craft = CraftLight(c, s_CraftView, s_CraftNormal, a, s, shadow.r);
     [branch] if (s_ClassKeep > 0) { c = SurfaceColour(c); craft += SurfaceLight(c, s_CraftView, s_CraftNormal, a, shadow.r); }
-    float3 lit = (c * s_CraftTone + o) * (a + d * shadow) + craft;
+    float3 lit = (c * s_CraftTone + o) * (a + d * lerp(s_Even, 1, shadow.r) * shadow) + craft;
     return SurfaceLit(lit + s * lerp(shadow + .333f, shadow, g_RemasterStone.y) + s_Sky * a);
 }
 // Window glass mirrors the sky; every pane lies a little differently. A lit window stays as it is.

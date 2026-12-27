@@ -269,6 +269,8 @@ float4 FoliagePlantGrass(PSGrassIn i, float4 place : TEXCOORD7) : COLOR
     float away = i.m_ScreenProjectionCoord.w, plain = saturate((away - 3000) / 4500) * g_SeasonBare.w, gone = saturate((away - 6000) / 4000) * g_SeasonBare.w;
     float3 lit = c.rgb;
     c.rgb = PlantShade(c.rgb, albedo, c.a, PlantThick(i.m_TexCoord.xy), ground * light, 1, g_PSSunDiffuseColor.rgb * shadow, p);
+    // The own drawing of the blades hides the thin shadows of branches and poles: a little more depth in the shade, near only.
+    c.rgb *= lerp(.78f, 1, max(shadow, plain));
     c.rgb = lerp(lerp(c.rgb, lit, plain), saturate(ground + SeasonTint(ground)) * light, gone);
 #ifdef FOLIAGE_LAB
     if (g_FoliageLab.x == 1) c.rgb = p.height / 100;

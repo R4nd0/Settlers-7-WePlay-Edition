@@ -135,6 +135,9 @@ Compared with DXVK at full quality on Twin Peaks, Glacier Vale, Blazing Heat and
   Only the brightness goes through that curve. Channel by channel a pale rock in full sun turned yellow.
 - **Snow on rock** has drifts of its own (`RemasterSnow`). The cracks of the rock below looked like dirt on it.
 - **Bare rock** in full sun keeps its colour: the brightest channel goes through the shoulder, the others follow.
+- **Shadows on rock.** Hollows of the relief were as dark as the shadow of a tree and ridges in half shade as bright as open rock, so a
+  tree's shadow on a boulder could not be read (Blazing Heat; with the materials off it was clear). A hollow keeps at least 62 % of the
+  sun of its plain surface, the relief in the sunlight fades out with the shadow, and the sky light follows it by half.
 - **Wood.** Boards that face up were bleached by up to 48 % and darkened by up to 19 %, so roofs and palisades were grey
   where the game's glow red brown. Now at most 13 % and 6 %, and a little warmer; weathered wood at most
   18 % and 14 %.

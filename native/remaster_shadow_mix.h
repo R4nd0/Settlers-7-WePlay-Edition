@@ -56,6 +56,10 @@ inline std::vector<DWORD> PatchMix(const std::vector<DWORD>& code, Kind& kind) {
     for (const auto& [from, to] : {std::pair<DWORD, DWORD>{c, d}, std::pair<DWORD, DWORD>{b, c}}) {  // to.x = distance to the nearest face, inside positive
         put(Add, {to | XYZ, look | XX, from | Same | Minus});
         put(Min, {to | XYZ, to | Same, from | Same});
+        // Along the light the box ends just below the ground: with the same width there whole meadows lay in the band and the
+        // shadows of thin branches went soft. A ninth of the width is enough for that face.
+        put(Mul, {to | Z, to | ZZ, look | ZZ});
+        put(Mul, {to | Z, to | ZZ, look | ZZ});
         put(Min, {to | X, to | XX, to | YY});
         put(Min, {to | X, to | XX, to | ZZ});
     }
@@ -99,7 +103,7 @@ inline bool Between(const Rays& from, const float* from_eye, const Rays& to, con
     return std::all_of(rows, rows + 12, [](float v) { return std::isfinite(v); });
 }
 
-struct MixSettings { float band = .09f, fade_start = .55f; };  // share of a box that is blended at each face; where the fade starts
+struct MixSettings { float band = .22f, fade_start = .55f; };  // share of a box that is blended at each face; where the fade starts
 struct MixCounters { std::uint64_t draws = 0, blended = 0, ranges = 0, lone = 0; unsigned programs = 0, failed = 0; };
 
 class Mixer {
