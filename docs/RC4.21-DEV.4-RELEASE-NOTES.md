@@ -10,9 +10,9 @@ Der **D3D12 Remaster** ist schneller, sieht ruhiger aus und ist jetzt von Anfang
 - **Fels, Putz und Wasser** sind näher am Original.
 - **Supportpaket:** Es enthält jetzt auch Bildfehler und Bildrate des Remasters.
 
-**Noch offen:** In den ersten drei Sekunden einer Partie läuft das Spiel im D3D12-Modus mit weniger Bildern pro Sekunde. Die automatische Entlastung ist noch auf keiner schwachen Karte geprüft. Über laufenden Siedlern rücken die Symbole weiter in kleinen Schritten vor.
+**Noch offen:** In den ersten drei Sekunden einer Partie läuft das Spiel im D3D12-Modus mit weniger Bildern pro Sekunde. Die automatische Entlastung ist noch auf keiner schwachen Karte geprüft. Über laufenden Siedlern rücken Symbole in kleinen Schritten vor. Selten stürzt das Spiel erst beim Beenden ab; Spielstände sind nicht betroffen.
 
-Alles Weitere ist wie in rc4.21-dev.1, auch die bekannten Grenzen: [Hinweise zu rc4.21-dev.1](RC4.21-DEV.1-RELEASE-NOTES.md).
+Alles Weitere wie in rc4.21-dev.1: [Hinweise zu rc4.21-dev.1](RC4.21-DEV.1-RELEASE-NOTES.md).
 
 **WePlay Online:** Am Mehrspieler hat sich nichts geändert, rc4.21-dev.1 bis rc4.21-dev.4 passen zusammen. Für **Im LAN spielen** brauchen alle PCs dieselbe Version.
 
@@ -30,9 +30,9 @@ The **D3D12 Remaster** is faster, looks calmer and is now on from the start.
 - **Rock, plaster and water** are nearer to the original.
 - **Support package:** It now holds picture faults and the frame rate of the remaster.
 
-**Still open:** In the first three seconds of a game, the D3D12 mode shows fewer frames per second. The automatic relief has not been tested on a weak card yet. Above walking settlers the icons still advance in small steps.
+**Still open:** In the first three seconds of a game, the D3D12 mode shows fewer frames per second. The automatic relief has not been tested on a weak card yet. Icons above walking settlers advance in small steps. Rarely, the game crashes while closing; saves are not affected.
 
-Everything else is as in rc4.21-dev.1, including the known limits: [notes for rc4.21-dev.1](RC4.21-DEV.1-RELEASE-NOTES.md).
+Everything else as in rc4.21-dev.1: [notes for rc4.21-dev.1](RC4.21-DEV.1-RELEASE-NOTES.md).
 
 **WePlay Online:** Multiplayer has not changed, rc4.21-dev.1 to rc4.21-dev.4 work together. **Play on LAN** needs the same version on all PCs.
 
