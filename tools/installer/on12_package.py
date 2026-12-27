@@ -6,8 +6,8 @@
 Every binary comes from a build directory with a manifest; the payload manifest
 pins every file. Its own SHA-256 must be added to
 ``on12_pipeline.QUALIFIED_PAYLOADS`` only after the qualification in
-docs/ON12-PRODUCT-INTEGRATION.md. No game data and no DLSS/dxbcSigner file is
-ever copied.
+docs/ON12-PRODUCT-INTEGRATION.md. No game data and no dxbcSigner file is ever
+copied; NVIDIA's DLSS runtime only with --dlss.
 """
 import argparse
 import hashlib
@@ -59,7 +59,7 @@ def generator(output):
     return {name: hashlib.sha256(data).hexdigest() for name, data in raw.items()}
 
 
-def build(output, *, runtime, host, worker, probe, dxwrapper):
+def build(output, *, runtime, host, worker, probe, dxwrapper, dlss=False):
     output = Path(output)
     if output.exists():
         raise ValueError('Use a fresh payload directory.')
@@ -68,8 +68,8 @@ def build(output, *, runtime, host, worker, probe, dxwrapper):
         raise ValueError('The payload needs the product runtime variant.')
     host_files, _ = manifest_files(host, 'on12-spatial-build.json')
     worker_files, worker_manifest = manifest_files(worker, 'on12-product-worker-build.json')
-    if worker_manifest.get('dlss') is not False:
-        raise ValueError('The payload needs the release worker without DLSS.')
+    if worker_manifest.get('dlss') is not dlss:
+        raise ValueError('The worker build and --dlss must agree.')
     probe_files, _ = manifest_files(probe, 'on12-compat-probe-build.json')
     sources = {
         on12.RUNTIME: (Path(runtime) / 'd3d9on12.dll', runtime_files['d3d9on12.dll']),
@@ -86,12 +86,15 @@ def build(output, *, runtime, host, worker, probe, dxwrapper):
     }
     for name in on12.FFX:
         sources[name] = (Path(worker) / name, worker_files[name])
+    if dlss:
+        for name, source in zip(on12.DLSS, ('nvngx_dlss.dll', 'nvngx_dlssg.dll', 'NVIDIA-DLSS-LICENSE.txt')):
+            sources[name] = (Path(worker) / source, worker_files[source])
     files = {}
     output.mkdir(parents=True)
     for name, (source, pin) in sources.items():
         if pin is not None and digest(source) != pin:
             raise ValueError(f'{name} differs from its build manifest.')
-        if any(word in name.lower() for word in FORBIDDEN):
+        if any(word in name.lower() for word in FORBIDDEN) and not (dlss and name in on12.DLSS):
             raise ValueError(f'{name} must not be shipped.')
         target = output / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -103,6 +106,9 @@ def build(output, *, runtime, host, worker, probe, dxwrapper):
     wire = 'on12_reconstruction_worker_protocol.h'
     choice = (dict(upscaler_choice=True) if 'on12_fsr_selection.h' in worker_files
               and host_files.get(wire, '') == worker_files.get(wire) else {})
+    if dlss and not choice:
+        raise ValueError('DLSS needs a host and a worker with the same wire header.')
+    choice.update(dict(dlss=True) if dlss else {})
     raw = json.dumps(dict(format=on12.FORMAT, **limiter, **choice, files=dict(sorted(files.items()))), indent=2).encode('utf-8')
     (output / on12.MANIFEST).write_bytes(raw)
     return hashlib.sha256(raw).hexdigest()
@@ -113,9 +119,10 @@ def main():
     parser.add_argument('output', type=Path)
     for name in ('runtime', 'host', 'worker', 'probe', 'dxwrapper'):
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--dlss', action='store_true', help='add the DLSS runtime of a worker built with -DlssBuild')
     args = parser.parse_args()
     pin = build(args.output, runtime=args.runtime, host=args.host, worker=args.worker,
-                probe=args.probe, dxwrapper=args.dxwrapper)
+                probe=args.probe, dxwrapper=args.dxwrapper, dlss=args.dlss)
     print(json.dumps({'payload': str(args.output), 'manifest_sha256': pin}))
 
 

@@ -18,7 +18,7 @@ Since 2026-12-26 players see the name **"D3D12 Remaster (recommended)"**; On12 s
 | dxwrapper 1.9.8700.25 (stub `d3d9.dll`, `dxwrapper.dll`) | elishacloud/dxwrapper | zlib (+ notices in its `License.txt`) | Yes, file unmodified (one faulty write is left out in memory, see ON12-HOOK-MODULES.md), with its `License.txt` |
 | AMD FidelityFX DLLs (loader, upscaler, frame generation; signed) | AMD FidelityFX SDK | AMD binary redistribution license | Yes, unmodified, with the license text |
 | `dxbcSigner.dll` | NuGet Microsoft.Direct3D.DxbcSigner 1.0.0 | Microsoft Software License Terms | **Not shipped** (see below) |
-| NVIDIA DLSS (`nvngx_dlss.dll`) | lab only | NVIDIA license | **Not shipped** |
+| NVIDIA DLSS (`nvngx_dlss.dll`, `nvngx_dlssg.dll`, signed) | NVIDIA/DLSS 310.9.16 | NVIDIA license | **Not shipped**; the build can add it (`-DlssBuild`, `--dlss`), the owner has not approved shipping it |
 | Game shader data (motion assets, reactive roles) | player's own game archive | game EULA | **Not shipped**; generated on the player's PC |
 
 **D3D9On12 README guidance.** The MIT license permits modifying and

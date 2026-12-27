@@ -1,6 +1,7 @@
 #pragma once
 #include "on12_reconstruction_backend.h"
 #include <memory>
+#include <mutex>
 #include <string>
 
 namespace On12Graphics::Reconstruction {
@@ -11,6 +12,8 @@ struct DlssInfo {
     std::uint64_t recorded=0,committed=0;bool available=false,created=false,retire_required=false;
     std::string selected="DLSS NGX 310.9.16";
 };
+// NGX is not thread-safe: the upscaler and frame generation run on different threads.
+inline std::mutex& NgxMutex(){static std::mutex value;return value;}
 class DlssBackend {
 public:
     DlssBackend();~DlssBackend();DlssBackend(const DlssBackend&)=delete;DlssBackend& operator=(const DlssBackend&)=delete;

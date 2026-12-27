@@ -99,7 +99,7 @@ def gpu(build, output, selection='auto', render_size=(640, 360),*,reactive_ab=Fa
             or report.get('frames') != (270 if reactive_ab else 4) or report.get('recorded') != (270 if reactive_ab else 4) or report.get('render_size') != list(render_size)
             or report.get('output_size') != [v*3//2 for v in render_size] or not report.get('selected') or report.get('changed_rgb_pixels', 0) <= 100):
         raise RuntimeError('Official FSR dispatch was not verified.')
-    if selection != 'auto' and ('3.1.' if selection == 'fsr31' else '4.1.') not in report['selected']:
+    if selection != 'auto' and not report['selected'].startswith({'fsr41': '4.1.', 'fsr31': '3.1.', 'fsr23': '2.3.'}[selection]):
         raise RuntimeError('SDK did not select the requested FSR provider.')
     if reactive_ab and (report.get('reactive_ab')is not True or report.get('control_color_stream_identical')is not True or report.get('warmup_frames')!=64 or report.get('readback_frames')!=78):raise RuntimeError('Controlled reactivity observation did not complete.')
     return result

@@ -20,7 +20,7 @@ $names=@('on12_reconstruction_protocol.h','on12_reconstruction_worker_protocol.h
     'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_depth_cases.h','on12_reconstruction_transport_gpu.h',
     'on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_spatial_pass.h','on12_spatial_pass.cpp',
     'on12_reconstruction_backend.h','on12_fsr_parameters.h','on12_fsr_selection.h','on12_fsr_rest.h','on12_fsr_rest.hlsl','on12_fsr_still.h','on12_fsr_still.hlsl','on12_fsr_device.h','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_reconstruction_worker.cpp','on12_temporal.h','on12_temporal.cpp','on12_temporal_camera.h','on12_temporal_camera.cpp','on12_reconstruction_client_gpu.cpp')
-$names+=@('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
+$names+=@('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_generation.h','on12_dlss_generation.cpp','on12_dlss_generation_gpu.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
 $names+=@('on12_frame_generation.h','on12_frame_generation.cpp','on12_frame_generation_movers.h','on12_frame_generation_movers.hlsl','on12_frame_generation_movers_fixture.cpp','on12_frame_generation_wire.h','on12_frame_pacing_policy.h','on12_frame_generation_camera.h','on12_frame_generation_camera_fixture.cpp','remaster_frame_contract.h')
 $names+=@('on12_remaster_passes.h','on12_remaster_worker.h','remaster_graph.h','remaster_graph.cpp','remaster_effects.h','remaster_effects.cpp','remaster_common.hlsli','remaster_ao.hlsl','remaster_look.hlsl')
 New-Item -ItemType Directory -Path $output | Out-Null;$files=@{}
@@ -35,6 +35,7 @@ if($Role -eq 'worker'){foreach($name in @('amd_fidelityfx_loader_dx12.dll','amd_
 if($Role -eq 'worker'){
     Copy-Item -LiteralPath (Join-Path $fg 'Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_dx12.dll') -Destination $output;$files['amd_fidelityfx_framegeneration_dx12.dll']=(Get-FileHash -LiteralPath (Join-Path $output 'amd_fidelityfx_framegeneration_dx12.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
     Copy-Item -LiteralPath (Join-Path $dlss 'sdk/lib/Windows_x86_64/rel/nvngx_dlss.dll') -Destination $output;$files['nvngx_dlss.dll']=(Get-FileHash -LiteralPath (Join-Path $output 'nvngx_dlss.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+    Copy-Item -LiteralPath (Join-Path $dlss 'sdk/lib/Windows_x86_64/rel/nvngx_dlssg.dll') -Destination $output;$files['nvngx_dlssg.dll']=(Get-FileHash -LiteralPath (Join-Path $output 'nvngx_dlssg.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
     Copy-Item -LiteralPath (Join-Path $dlss 'sdk/LICENSE.txt') -Destination (Join-Path $output 'NVIDIA-DLSS-LICENSE.txt');$files['NVIDIA-DLSS-LICENSE.txt']=(Get-FileHash -LiteralPath (Join-Path $output 'NVIDIA-DLSS-LICENSE.txt') -Algorithm SHA256).Hash.ToLowerInvariant()}
 $include='/I'+(Join-Path $fsr 'sdk/Kits/FidelityFX');$fgInclude=Join-Path $output 'fg-include/Kits/FidelityFX';$program=if($Role -eq 'worker'){'on12_reconstruction_worker.exe'}else{'on12_reconstruction_client_gpu.exe'}
 $dlssInclude='/I'+(Join-Path $dlss 'sdk/include');$dlssLibrary=Join-Path $dlss 'sdk/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib'
@@ -63,7 +64,10 @@ try {
         & .\on12_frame_generation_movers_fixture.exe | Out-Host
         if($LASTEXITCODE){throw 'Mover motion fixture failed.'}
         New-Item -ItemType Directory -Path $fgInclude | Out-Null;Copy-Item -Recurse -LiteralPath (Join-Path $fsr 'sdk/Kits/FidelityFX/api') -Destination $fgInclude;Copy-Item -Recurse -LiteralPath (Join-Path $fsr 'sdk/Kits/FidelityFX/upscalers') -Destination $fgInclude;Copy-Item -Recurse -LiteralPath (Join-Path $fg 'Kits/FidelityFX/framegeneration') -Destination $fgInclude
-        & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict ('/I'+$fgInclude) $include $dlssInclude on12_fsr_backend.cpp on12_dlss_backend.cpp on12_reconstruction_provider.cpp on12_frame_generation.cpp remaster_graph.cpp remaster_effects.cpp on12_temporal.cpp on12_temporal_camera.cpp on12_reconstruction_worker.cpp /Fe:on12_reconstruction_worker.exe /link $dlssLibrary d3d12.lib dxgi.lib user32.lib advapi32.lib shell32.lib shlwapi.lib version.lib /DYNAMICBASE /NXCOMPAT /Brepro
+        & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict ('/I'+$fgInclude) $include $dlssInclude on12_fsr_backend.cpp on12_dlss_backend.cpp on12_dlss_generation.cpp on12_reconstruction_provider.cpp on12_frame_generation.cpp remaster_graph.cpp remaster_effects.cpp on12_temporal.cpp on12_temporal_camera.cpp on12_reconstruction_worker.cpp /Fe:on12_reconstruction_worker.exe /link $dlssLibrary d3d12.lib dxgi.lib user32.lib advapi32.lib shell32.lib shlwapi.lib version.lib /DYNAMICBASE /NXCOMPAT /Brepro
+        if($LASTEXITCODE){throw 'SDK worker compilation failed.'}
+        # Needs an RTX 40 or newer, so it is only built here: on12_dlss_generation_gpu.exe <adapter-luid> [bitmap-directory|window|fail]
+        & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 ('/I'+$fgInclude) $include $dlssInclude on12_dlss_backend.cpp on12_dlss_generation.cpp on12_frame_generation.cpp on12_dlss_generation_gpu.cpp /Fe:on12_dlss_generation_gpu.exe /link $dlssLibrary d3d12.lib dxgi.lib user32.lib advapi32.lib shell32.lib shlwapi.lib version.lib /DYNAMICBASE /NXCOMPAT /Brepro
     }else{
         & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict on12_reconstruction_resolve.cpp on12_spatial_pass.cpp on12_reconstruction_client_gpu.cpp /Fe:on12_reconstruction_client_gpu.exe /link d3d12.lib dxgi.lib /DYNAMICBASE /NXCOMPAT /Brepro
     }

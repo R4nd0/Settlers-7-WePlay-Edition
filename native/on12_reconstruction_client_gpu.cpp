@@ -22,11 +22,11 @@ float Mask(const std::vector<unsigned char>& mask,UINT x,UINT y,UINT sw,UINT sh,
     const int ix=static_cast<int>(std::floor(px)),iy=static_cast<int>(std::floor(py));const float fx=px-std::floor(px),fy=py-std::floor(py);float result=0;
     for(int by=-1;by<=2;++by)for(int bx=-1;bx<=2;++bx){if((fx==0&&bx!=0)||(fy==0&&by!=0))continue;
         const auto sx=(std::max)(0,(std::min)(static_cast<int>(sw)-1,ix+bx)),sy=(std::max)(0,(std::min)(static_cast<int>(sh)-1,iy+by));result=(std::max)(result,mask[static_cast<size_t>(sy)*sw+sx]/255.f);}return result;}
-int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std::uint32_t backend,bool disconnect,std::uint32_t encoding,std::uint32_t passes_on){
+int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std::uint32_t backend,bool disconnect,std::uint32_t encoding,std::uint32_t passes_on,std::uint64_t adapter_luid){
     T::Need(sizeof(void*)==4,"SDK client must be x86");PROCESS_MITIGATION_CHILD_PROCESS_POLICY policy{};policy.NoChildProcessCreation=1;T::Need(!!SetProcessMitigationPolicy(ProcessChildProcessPolicy,&policy,sizeof(policy)),"SDK client no-child policy");policy={};
     T::Need(!!GetProcessMitigationPolicy(GetCurrentProcess(),ProcessChildProcessPolicy,&policy,sizeof(policy))&&policy.NoChildProcessCreation&&!policy.AuditNoChildProcessCreation,"SDK client policy verification");
     L::Handle worker(OpenProcess(PROCESS_DUP_HANDLE|PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,worker_pid));T::Need(!!worker.value&&L::Started(worker.value)==worker_started,"SDK worker creation identity");L::Sibling(worker_pid);
-    auto device=L::Device();W::Bind bind;W::Stamp(bind,W::Type::Bind,nonce);bind.producer=GetCurrentProcessId();bind.worker=worker_pid;bind.producer_started=L::Started(GetCurrentProcess());bind.worker_started=worker_started;bind.adapter=L::Luid(device->GetAdapterLuid());
+    auto device=L::Device(adapter_luid);T::Need(!adapter_luid||L::Luid(device->GetAdapterLuid())==adapter_luid,"requested SDK client adapter");W::Bind bind;W::Stamp(bind,W::Type::Bind,nonce);bind.producer=GetCurrentProcessId();bind.worker=worker_pid;bind.producer_started=L::Started(GetCurrentProcess());bind.worker_started=worker_started;bind.adapter=L::Luid(device->GetAdapterLuid());
     bind.width=640;bind.height=360;bind.output_width=960;bind.output_height=540;bind.color_encoding=encoding;bind.backend=backend;const UINT sw=bind.width,sh=bind.height,ow=bind.output_width,oh=bind.output_height;
     L::SharedFrames shared;shared.Create(device.Get(),bind);shared.Export(device.Get(),worker.value,bind);T::Need(W::Valid(bind,nonce),"SDK client bind validation");L::Send(bind);
     const auto bound=L::Receive<W::Status>(W::Type::Bound,nonce,10000,worker.value);L::CheckStatus(bound);const std::string provider(bound.provider.data(),strnlen_s(bound.provider.data(),bound.provider.size()));T::Need(!provider.empty(),"SDK provider missing");
@@ -69,7 +69,8 @@ int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std:
         for(unsigned n=0;n<4;++n){T::Barrier(queue.list.Get(),observed[n],n<2?D3D12_RESOURCE_STATE_RENDER_TARGET:D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);readbacks[n].Copy(queue.list.Get(),observed[n],false);}
         T::Barrier(queue.list.Get(),shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COMMON);T::Barrier(queue.list.Get(),mask.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);queue.Execute();queue.Drain();
         const auto composed=readbacks[0].Read(),current=readbacks[1].Read(),sdk=readbacks[2].Read(),current_mask=readbacks[3].Read();
-        for(UINT y=0;y<oh;++y)for(UINT x=0;x<ow;++x){const size_t i=static_cast<size_t>(y)*ow+x;T::Need(composed[i*4+3]==current[i*4+3],"SDK cross-process native alpha mismatch");++alpha_pixels;const float fallback=Mask(current_mask,x,y,sw,sh,ow,oh,frame.jitter_x,frame.jitter_y);
+        for(UINT y=0;y<oh;++y)for(UINT x=0;x<ow;++x){const size_t i=static_cast<size_t>(y)*ow+x;T::Need(composed[i*4+3]==current[i*4+3],"SDK cross-process native alpha mismatch");++alpha_pixels;// The worker's still view marks pixels it has blended itself with alpha 2 (ComposePS).
+            const float fallback=Half(sdk,i*8+6)>=1.5f?0.f:Mask(current_mask,x,y,sw,sh,ow,oh,frame.jitter_x,frame.jitter_y);
             bool moved=false;for(unsigned c=0;c<3;++c){const float value=Half(sdk,i*8+c*2);T::Need(std::isfinite(value),"SDK shared output nonfinite");const int actual=composed[i*4+(2-c)];
                 if(fallback>=1)T::Need(std::abs(actual-current[i*4+(2-c)])<=1,"SDK current-only RGB mismatch");else if(fallback==0){const int expected=static_cast<int>(std::lround((std::max)(0.f,(std::min)(1.f,value))*255));T::Need(std::abs(actual-expected)<=1,"SDK qualified RGB mismatch");}
                 if(!previous_sdk.empty()&&std::memcmp(sdk.data()+i*8+c*2,previous_sdk.data()+i*8+c*2,2))moved=true;}
@@ -82,9 +83,10 @@ int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std:
     L::Report(L"producer-result.private.json",result.str());return 0;
 }
 }
-int wmain(int argc,wchar_t** argv){try{if(argc<6||wcscmp(argv[1],L"--producer"))return 2;bool disconnect=false,encoding_seen=false;std::uint64_t encoding=1,passes=0;
+int wmain(int argc,wchar_t** argv){try{if(argc<6||wcscmp(argv[1],L"--producer"))return 2;bool disconnect=false,encoding_seen=false;std::uint64_t encoding=1,passes=0,adapter=0;
     for(int n=6;n<argc;++n){if(!wcscmp(argv[n],L"--disconnect")&&!disconnect)disconnect=true;
+        else if(!wcscmp(argv[n],L"--adapter-luid")&&!adapter&&n+1<argc){adapter=T::Number(argv[++n]);T::Need(adapter!=0,"SDK client adapter LUID");}
         else if(!wcscmp(argv[n],L"--passes")&&!passes&&n+1<argc){passes=T::Number(argv[++n]);T::Need(passes&&passes<=On12Graphics::Remaster::AllSwitches,"SDK client passes");}
         else if(!wcscmp(argv[n],L"--color-encoding")&&!encoding_seen&&n+1<argc){encoding_seen=true;encoding=T::Number(argv[++n]);}else return 2;}
-    const auto pid=T::Number(argv[2]),backend=T::Number(argv[5]);T::Need(pid<=UINT32_MAX&&backend>=W::FsrAutomatic&&backend<=W::Fsr23&&encoding>=1&&encoding<=3,"SDK client process/mode/color arguments");return Run(static_cast<DWORD>(pid),T::Number(argv[3]),L::Nonce(argv[4]),static_cast<std::uint32_t>(backend),disconnect,static_cast<std::uint32_t>(encoding),static_cast<std::uint32_t>(passes));
+    const auto pid=T::Number(argv[2]),backend=T::Number(argv[5]);T::Need(pid<=UINT32_MAX&&backend>=W::FsrAutomatic&&backend<=W::Fsr23&&encoding>=1&&encoding<=3,"SDK client process/mode/color arguments");return Run(static_cast<DWORD>(pid),T::Number(argv[3]),L::Nonce(argv[4]),static_cast<std::uint32_t>(backend),disconnect,static_cast<std::uint32_t>(encoding),static_cast<std::uint32_t>(passes),adapter);
 }catch(const std::exception& error){std::fprintf(stderr,"SDK client fixture: %s (win32=%lu)\n",error.what(),GetLastError());return 20;}}

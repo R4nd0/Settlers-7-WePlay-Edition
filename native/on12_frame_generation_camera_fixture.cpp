@@ -24,10 +24,23 @@ bool Case(const double eye[3],const double target[3],double jx,double jy,bool re
     return Close(basis.position,eye,tolerance)&&Close(basis.forward,z,1e-4)&&Close(basis.right,x,1e-4)&&Close(basis.up,y,1e-4);
 }
 }
+// The DLSS matrices: view to clip is the projection itself, and a world point's
+// clip position of this frame maps to its position of the previous one.
+bool Motion(){
+    using namespace On12Graphics::Reconstruction;const double w=1.4,h=2.4,a=1.0002,b=-0.50005;std::array<float,16> now{},before{};
+    auto camera=[&](std::array<float,16>& m,double x,double z){const M v{1,0,0,0, 0,1,0,0, 0,0,1,0, -x,-50,-z,1},p{w,0,0,0, 0,h,0,0, 0,0,a,1, 0,0,b,0};const M o=Multiply(v,p);for(int i=0;i<16;++i)m[i]=static_cast<float>(o[i]);};
+    camera(now,120,-300);camera(before,116,-303);CameraBasis basis;GenerationMatrices g;if(!DeriveCameraBasis(now,basis)||!BuildGenerationMatrices(now,before,basis,g))return false;
+    const double expected[4][4]{{w,0,0,0},{0,h,0,0},{0,0,a,1},{0,0,b,0}};for(int r=0;r<4;++r)for(int c=0;c<4;++c)if(std::fabs(g.view_to_clip[r][c]-expected[r][c])>1e-3)return false;
+    const double p[4]{150,20,100,1};double x[4]{},y[4]{},z[4]{};for(int c=0;c<4;++c)for(int k=0;k<4;++k){x[c]+=p[k]*now[k*4+c];y[c]+=p[k]*before[k*4+c];}
+    for(int c=0;c<4;++c)for(int k=0;k<4;++k)z[c]+=x[k]*g.clip_to_previous[k][c];
+    for(int c=0;c<3;++c)if(std::fabs(z[c]/z[3]-y[c]/y[3])>1e-3)return false;
+    return !BuildGenerationMatrices(std::array<float,16>{},before,basis,g);
+}
 int main(){
     const double eyes[][3]{{0,0,0},{100,250,-80},{28000,4200,87000}};const double targets[][3]{{0,0,1},{130,180,-20},{28500,0,87600}};
     int passed=0,total=0;
     for(int e=0;e<3;++e)for(int j=0;j<3;++j)for(int r=0;r<2;++r){++total;const double jx=j*0.0003,jy=-j*0.0002;if(Case(eyes[e],targets[e],jx,jy,r!=0))++passed;else std::printf("failed eye %d jitter %d reversed %d\n",e,j,r);}
     std::array<float,16> bad{};CameraBasis basis;++total;if(!DeriveCameraBasis(bad,basis))++passed;
+    ++total;if(Motion())++passed;
     std::printf("{\"passed\":%s,\"checks\":%d,\"failed\":%d}\n",passed==total?"true":"false",total,total-passed);return passed==total?0:1;
 }

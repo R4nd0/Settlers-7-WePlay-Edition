@@ -21,7 +21,7 @@ class Tests(unittest.TestCase):
         (self.dlss/worker.dlss.MANIFEST).write_text('official NVIDIA dependency');(self.fg/worker.reconstruction_sdk.FG_MANIFEST).write_text('official frame generation dependency')
         rm = {'files': {name: worker.digest(self.build / name) for name in worker.SHADERS}}
         sm = {'files': {('sdk/Kits/FidelityFX/docs/license.md' if name.endswith('.txt') else 'sdk/Kits/FidelityFX/signedbin/' + name): worker.digest(self.build / name) for name in worker.RUNTIME[:3]}}
-        nm={'files':{('sdk/LICENSE.txt' if name.endswith('.txt') else 'sdk/lib/Windows_x86_64/rel/nvngx_dlss.dll'):worker.digest(self.build/name) for name in worker.RUNTIME[3:]}}
+        nm={'files':{('sdk/LICENSE.txt' if name.endswith('.txt') else 'sdk/lib/Windows_x86_64/rel/'+name):worker.digest(self.build/name) for name in worker.RUNTIME[3:]}}
         for module, result in ((worker.resolve, (self.resolve, rm)), (worker.fsr, (self.fsr, sm)),(worker.dlss,(self.dlss,nm))):
             dependency = patch.object(module, 'verify_build', return_value=result); dependency.start(); self.addCleanup(dependency.stop)
         fg_runtime = 'amd_fidelityfx_framegeneration_dx12.dll'

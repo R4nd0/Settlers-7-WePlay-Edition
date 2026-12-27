@@ -34,7 +34,7 @@ struct DlssBackend::Impl {
 DlssBackend::DlssBackend()=default;
 DlssBackend::~DlssBackend(){if(impl_&&impl_->initialized)static_cast<void>(impl_.release());}
 HRESULT DlssBackend::Initialize(ID3D12Device* device,const std::wstring& runtime,const std::wstring& cache,const BackendConfig& config){
-    if(impl_||!device||!ValidBackendConfig(config)||!AbsoluteDirectory(runtime)||!AbsoluteDirectory(cache))return E_INVALIDARG;
+    if(impl_||!device||!ValidBackendConfig(config)||!AbsoluteDirectory(runtime)||!AbsoluteDirectory(cache))return E_INVALIDARG;std::lock_guard<std::mutex> lock(NgxMutex());
     info_={};auto p=std::make_unique<Impl>();p->device=device;p->owner=GetCurrentThreadId();p->config=config;p->runtime=runtime;p->cache=cache;p->paths[0]=p->runtime.c_str();p->common.PathListInfo.Path=p->paths.data();p->common.PathListInfo.Length=1;
     p->common.LoggingInfo.LoggingCallback=Message;p->common.LoggingInfo.DisableOtherLoggingSinks=true;
     ComPtr<IDXGIFactory4> factory;ComPtr<IDXGIAdapter> adapter;auto hr=CreateDXGIFactory2(0,IID_PPV_ARGS(&factory));if(FAILED(hr))return hr;
@@ -76,6 +76,7 @@ HRESULT DlssBackend::Record(ID3D12GraphicsCommandList* list,const BackendFrame& 
     if(!Resource(frame.color,s.device.Get(),c.render_width,c.render_height,DXGI_FORMAT_R16G16B16A16_FLOAT)||!Resource(frame.depth,s.device.Get(),c.render_width,c.render_height,DXGI_FORMAT_R32_FLOAT)
         ||!Resource(frame.motion,s.device.Get(),c.render_width,c.render_height,DXGI_FORMAT_R16G16_FLOAT)||!Resource(frame.reactive,s.device.Get(),c.render_width,c.render_height,DXGI_FORMAT_R8_UNORM)
         ||!Resource(frame.output,s.device.Get(),c.output_width,c.output_height,DXGI_FORMAT_R16G16B16A16_FLOAT,true)||frame.output==frame.color||frame.output==frame.depth||frame.output==frame.motion||frame.output==frame.reactive)return E_INVALIDARG;
+    std::lock_guard<std::mutex> lock(NgxMutex());
     if(!s.feature){const auto result=NGX_D3D12_CREATE_DLSS_EXT(list,1,1,&s.feature,s.parameters,&s.creation);info_.last_result=static_cast<std::uint32_t>(result);
         if(NVSDK_NGX_FAILED(result)||!s.feature){info_.retire_required=true;return E_FAIL;}info_.created=true;}
     NVSDK_NGX_D3D12_DLSS_Eval_Params parameters{};if(!DlssEvaluationParameters(c,frame,parameters))return E_INVALIDARG;
@@ -92,6 +93,7 @@ HRESULT DlssBackend::Shutdown(){
     if(!impl_)return S_OK;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     if(info_.retire_required||s.pending_valid)return E_UNEXPECTED;
     if(s.fence){const auto value=s.fence->GetCompletedValue();if(value==UINT64_MAX)return DXGI_ERROR_DEVICE_REMOVED;if(value<s.value)return DXGI_ERROR_WAS_STILL_DRAWING;}
+    std::lock_guard<std::mutex> lock(NgxMutex());
     auto checked=[&](NVSDK_NGX_Result result){info_.last_result=static_cast<std::uint32_t>(result);if(NVSDK_NGX_FAILED(result)){info_.retire_required=true;return false;}return true;};
     if(s.feature){if(!checked(NVSDK_NGX_D3D12_ReleaseFeature(s.feature)))return E_FAIL;s.feature=nullptr;}
     if(s.parameters){if(!checked(NVSDK_NGX_D3D12_DestroyParameters(s.parameters)))return E_FAIL;s.parameters=nullptr;}

@@ -63,6 +63,8 @@ WORKER = 'on12_reconstruction_worker.exe'
 FFX = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll',
        'amd_fidelityfx_framegeneration_dx12.dll')
 PROBE = 'on12_compat_probe.exe'
+# Only in payloads with "dlss" in the manifest (docs/ON12-ALL-GPUS.md).
+DLSS = ('nvngx_dlss.dll', 'nvngx_dlssg.dll', 'Licenses/NVIDIA-DLSS-LICENSE.txt')
 GENERATOR = 'Generator'
 LICENSES = ('Licenses/D3D9On12-LICENSE.txt', 'Licenses/D3D12TranslationLayer-LICENSE.txt',
             'Licenses/DirectX-Headers-LICENSE.txt', 'Licenses/dxwrapper-License.txt',
@@ -140,7 +142,8 @@ SETTINGS = {'frame_generation': 'auto', 'upscale': 'quality'}
 REMASTER_DEFAULT = 'full'
 # FSR version (docs/ON12-ALL-GPUS.md): auto takes the best one this PC can run; a
 # named one falls back the same way. The key is absent for auto, so older
-# launchers still read these settings.
+# launchers still read these settings. With a DLSS payload auto takes DLSS first:
+# one runtime for every RTX card, NVIDIA picks the model; other cards get FSR.
 UPSCALERS = ('auto', 'fsr41', 'fsr31', 'fsr23')
 # Remaster (docs/REMASTER-PACKAGE.md): {level: {switch file: (value, data files it needs)}}.
 # The remaster belongs to this mode: settings without a level mean Full, and Off is stored as such (rc4.21-dev.4;
@@ -183,7 +186,7 @@ FG_HUDLESS, FG_PACING, FG_QUEUE, FG_SWAP_LATENCY = 1, 1, 2, 1
 # thousandths into a refresh period.
 LIMITER_FPS, LIMITER_PHASE = 60, 100
 FIXED_CAP, SAFETY_CAP = 60, 120
-MODES = {'auto': 1, 'fsr31': 2, 'fsr41': 3, 'fsr23': 6}  # worker wire backend
+MODES = {'auto': 1, 'dlss': 4, 'fsr31': 2, 'fsr41': 3, 'fsr23': 6}  # worker wire backend; dlss: auto with a DLSS payload
 COMMAND = struct.Struct('<4I')
 CONNECTION = struct.Struct('<4I4Q4I8IfI')
 
@@ -213,11 +216,12 @@ def payload(root, *, qualified=None, directory=None):
     with manifest.open('rb') as stream:
         raw = stream.read(65537)
     value = json.loads(raw)
-    if (len(raw) > 65536 or not isinstance(value, dict) or set(value) - {'frame_limiter', 'upscaler_choice'} != {'format', 'files'}
+    if (len(raw) > 65536 or not isinstance(value, dict) or set(value) - {'frame_limiter', 'upscaler_choice', 'dlss'} != {'format', 'files'}
             or value.get('frame_limiter', True) is not True or value.get('upscaler_choice', True) is not True
+            or value.get('dlss', True) is not True or 'dlss' in value and 'upscaler_choice' not in value
             or value['format'] != FORMAT or not isinstance(value['files'], dict)
-            or set(value['files']) - set(BINARIES) - set(LICENSES) - {n for n in value['files'] if n.startswith(GENERATOR + '/')}
-            or not set(BINARIES) | set(LICENSES) <= set(value['files'])
+            or set(value['files']) - set(BINARIES) - set(LICENSES) - set(DLSS if 'dlss' in value else ()) - {n for n in value['files'] if n.startswith(GENERATOR + '/')}
+            or not {*BINARIES, *LICENSES, *(DLSS if 'dlss' in value else ())} <= set(value['files'])
             or value['files'].get(STUB) != STUB_SHA256 or value['files'].get(WRAPPER) != WRAPPER_SHA256):
         raise ValueError('on12_payload_invalid')
     result = {}
@@ -232,6 +236,7 @@ def payload(root, *, qualified=None, directory=None):
     result['_limiter'] = 'frame_limiter' in value
     # Older host and worker pairs know no FSR 2.3 and report no reasons.
     result['_upscalers'] = UPSCALERS if 'upscaler_choice' in value else tuple(u for u in UPSCALERS if u != 'fsr23')
+    result['_dlss'] = 'dlss' in value
     return result
 
 
@@ -268,10 +273,15 @@ def validate_settings(value):
 
 def running_version(text):
     """('fsr31', {'fsr41': 0}) from the worker's "3.1.6 (4.1 not offered)"; a refused version has its SDK code."""
+    if re.fullmatch(r'DLSS NGX [.\d]+', text or ''):
+        return 'dlss', {}
     match = re.fullmatch(r'([234]\.\d)[.\d]*(?: \((.*)\))?', text or '')
     if match is None:
         return None, {}
     skipped = {f"fsr{m[1].replace('.', '')}": int(m[2] or 0) for m in re.finditer(r'([234]\.\d) (?:not offered|failed (\d+))', match[2] or '')}
+    refused = re.search(r'\bDLSS (?:not offered|failed (\d+))', match[2] or '')
+    if refused is not None:
+        skipped = {'dlss': int(refused[1] or 0), **skipped}
     return 'fsr' + match[1].replace('.', ''), skipped
 
 
@@ -1095,7 +1105,10 @@ class Session:
         if self._once('upscaler', bool(provider)):
             version, skipped = running_version(provider)
             self._tell(f'on12_uses_{version}' if version else None)
+            nvidia = ((backend or {}).get('device') or {}).get('vendor_id') == 0x10de
             for name, code in skipped.items():
+                if name == 'dlss' and not code and not nvidia:  # other cards never have it: nothing to tell
+                    continue
                 self._tell(f"on12_{'refused' if code else 'missing'}_{name}")
             chosen = self.settings.get('upscaler', 'auto')
             if chosen != 'auto' and chosen not in (version, *skipped):  # an older payload without this choice
@@ -1110,7 +1123,7 @@ class Session:
         presentation = self._live(files[-1]) if files else None
         if presentation is not None and self._once('frame_generation', True):
             name = str(presentation.get('provider', ''))
-            code = 'none' if presentation.get('result') else 'ml' if name.startswith('4.') else '31'
+            code = 'none' if presentation.get('result') else 'dlss' if name.startswith('DLSS') else 'ml' if name.startswith('4.') else '31'
             self._tell('on12_frame_generation_' + code)
             self._keep(frame_generation=presentation)
 
@@ -1191,7 +1204,9 @@ class Session:
 
     def _mode(self):
         chosen = self.settings.get('upscaler', 'auto')
-        return chosen if chosen in self.files.get('_upscalers', ('auto',)) else 'auto'
+        offered = self.files.get('_upscalers', ('auto',))
+        chosen = chosen if chosen in offered else 'auto'
+        return 'dlss' if chosen == 'auto' and self.files.get('_dlss') else chosen
 
     def _close_remote(self, owned):
         k = _kernel()

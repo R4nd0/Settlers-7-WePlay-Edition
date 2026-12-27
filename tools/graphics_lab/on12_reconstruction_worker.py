@@ -17,12 +17,12 @@ SOURCES = ('on12_reconstruction_protocol.h', 'on12_reconstruction_worker_protoco
            'on12_reconstruction_depth.h', 'on12_reconstruction_depth_pass.h', 'on12_reconstruction_depth_cases.h', 'on12_reconstruction_transport_gpu.h',
            'on12_reconstruction_resolve.h', 'on12_reconstruction_resolve.cpp', 'on12_spatial_pass.h', 'on12_spatial_pass.cpp',
            'on12_reconstruction_backend.h','on12_fsr_parameters.h', 'on12_fsr_selection.h', 'on12_fsr_rest.h', 'on12_fsr_rest.hlsl', 'on12_fsr_still.h', 'on12_fsr_still.hlsl', 'on12_fsr_device.h', 'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_reconstruction_worker.cpp', 'on12_temporal.h', 'on12_temporal.cpp', 'on12_temporal_camera.h', 'on12_temporal_camera.cpp', 'on12_reconstruction_client_gpu.cpp')
-SOURCES += ('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
+SOURCES += ('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_generation.h','on12_dlss_generation.cpp','on12_dlss_generation_gpu.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
 SOURCES += ('on12_frame_generation.h', 'on12_frame_generation.cpp', 'on12_frame_generation_movers.h', 'on12_frame_generation_movers.hlsl', 'on12_frame_generation_movers_fixture.cpp', 'on12_frame_generation_wire.h', 'on12_frame_generation_camera.h', 'on12_frame_generation_camera_fixture.cpp')
 SOURCES += ('on12_frame_pacing_policy.h', 'remaster_frame_contract.h', 'on12_remaster_passes.h', 'on12_remaster_worker.h', 'remaster_graph.h', 'remaster_graph.cpp',
             'remaster_effects.h', 'remaster_effects.cpp', 'remaster_common.hlsli', 'remaster_ao.hlsl', 'remaster_look.hlsl')
 SHADERS = ('resolve-vs.bin', 'prepare-ps.bin', 'compose-ps.bin', 'spatial-vs.bin', 'spatial-ps.bin')
-RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt','nvngx_dlss.dll','NVIDIA-DLSS-LICENSE.txt','amd_fidelityfx_framegeneration_dx12.dll')
+RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt','nvngx_dlss.dll','nvngx_dlssg.dll','NVIDIA-DLSS-LICENSE.txt','amd_fidelityfx_framegeneration_dx12.dll')
 MODES = dict(auto=4,fsr=1,fsr31=2,fsr41=3,dlss=5,fsr23=6)
 FSR_VERSIONS = dict(fsr41='4.1.', fsr31='3.1.', fsr23='2.3.')
 ENCODINGS = dict(linear=1,srgb=2,perceptual=3)
@@ -34,22 +34,22 @@ def program(role): return 'on12_reconstruction_worker.exe' if role == 'worker' e
 
 
 PRODUCT_MANIFEST = 'on12-product-worker-build.json'
-# The release worker (native/on12_product_worker_build.ps1) has no NVIDIA NGX/DLSS.
+# The release worker (native/on12_product_worker_build.ps1); NVIDIA NGX/DLSS only with -DlssBuild.
 PRODUCT_RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt',
                    'amd_fidelityfx_framegeneration_dx12.dll')
 
 
 def runtime(manifest):
     """Runtime files staged next to the worker for this build."""
-    return PRODUCT_RUNTIME if manifest.get('format') == 's7-on12-product-worker-build-v1' else RUNTIME
+    return PRODUCT_RUNTIME if manifest.get('format') == 's7-on12-product-worker-build-v1' and not manifest.get('dlss') else RUNTIME
 
 
 def verify_product_build(build):
     build = recover.lab(build); value = json.loads(recover._read(build / PRODUCT_MANIFEST, 16384)[0].decode('utf-8-sig'))
-    if (not isinstance(value, dict) or value.get('format') != 's7-on12-product-worker-build-v1' or value.get('dlss') is not False
+    if (not isinstance(value, dict) or value.get('format') != 's7-on12-product-worker-build-v1' or type(value.get('dlss')) is not bool
             or value.get('build_sha256') != digest(ROOT / 'native/on12_product_worker_build.ps1')
-            or not isinstance(value.get('files'), dict) or not {program('worker'), *PRODUCT_RUNTIME} <= set(value['files'])
-            or any('nvngx' in name.lower() for name in value['files'])):
+            or not isinstance(value.get('files'), dict) or not {program('worker'), *runtime(value)} <= set(value['files'])
+            or any('nvngx' in name.lower() for name in value['files']) is not value['dlss']):
         raise ValueError('Unknown or stale release SDK worker.')
     for name, pin in value['files'].items():
         if digest(build / name) != pin:
@@ -85,8 +85,8 @@ def verify_build(build):
             if name == 'amd_fidelityfx_framegeneration_dx12.dll':
                 if value['files'][name] != fm['files']['Kits/FidelityFX/signedbin/' + name]['sha256']: raise ValueError('Official frame generation runtime changed.')
                 continue
-            if name in ('nvngx_dlss.dll','NVIDIA-DLSS-LICENSE.txt'):
-                source='sdk/LICENSE.txt' if name.endswith('.txt') else 'sdk/lib/Windows_x86_64/rel/nvngx_dlss.dll'
+            if name in ('nvngx_dlss.dll','nvngx_dlssg.dll','NVIDIA-DLSS-LICENSE.txt'):
+                source='sdk/LICENSE.txt' if name.endswith('.txt') else 'sdk/lib/Windows_x86_64/rel/'+name
                 if value['files'][name] != nm['files'][source]:raise ValueError('Official NVIDIA runtime or license changed.')
                 continue
             source = 'sdk/Kits/FidelityFX/docs/license.md' if name.endswith('.txt') else 'sdk/Kits/FidelityFX/signedbin/' + name
@@ -99,7 +99,8 @@ def verify_build(build):
     return build, value
 
 
-def gpu(producer_build, worker_build, output, selection='auto', disconnect=False,delayed_bind=False,encoding='linear'):
+def gpu(producer_build, worker_build, output, selection='auto', disconnect=False,delayed_bind=False,encoding='linear',adapter_luid=None):
+    if adapter_luid is not None and (type(adapter_luid) is not int or not 0 < adapter_luid <= 0xffffffffffffffff): raise ValueError('Use a nonzero unsigned 64-bit adapter LUID.')
     modes = MODES
     if selection not in modes or type(disconnect) is not bool or type(delayed_bind) is not bool or encoding not in ENCODINGS: raise ValueError('Unknown SDK worker selection/close/color mode.')
     producer_build, pm = verify_build(producer_build); worker_build, wm = verify_build(worker_build)
@@ -110,7 +111,7 @@ def gpu(producer_build, worker_build, output, selection='auto', disconnect=False
     recover._no_games(); output.mkdir(); pins = {}
     for name, source, manifest in ((program('producer'), producer_build, pm), (program('worker'), worker_build, wm)):
         shutil.copyfile(source / name, output / name); pins[name] = manifest['files'][name]
-    for name in (*SHADERS, *RUNTIME):
+    for name in (*SHADERS, *runtime(wm)):
         shutil.copyfile(worker_build / name, output / name); pins[name] = wm['files'][name]
     result = dict(synthetic_only=True, game_executed=False, requested=selection, disconnect=disconnect,delayed_bind=delayed_bind,color_encoding=ENCODINGS[encoding], parent_launched_siblings=True, processes={}, exit_codes={}, cleanup_errors=[])
     processes = []; fds = []; error = None; nonce = secrets.token_hex(16)
@@ -133,6 +134,7 @@ def gpu(producer_build, worker_build, output, selection='auto', disconnect=False
                 result['alive_after_delayed_bind_seconds']=12
             producer_args = [str(output / program('producer')), '--producer', str(worker.pid), str(identity['creation']), nonce, str(modes[selection])]
             producer_args.extend(('--color-encoding',str(ENCODINGS[encoding])))
+            if adapter_luid is not None: producer_args.extend(('--adapter-luid', str(adapter_luid)))
             if disconnect: producer_args.append('--disconnect')
             producer = subprocess.Popen(producer_args,
                                         cwd=output, stdin=br, stdout=aw, stderr=producer_errors, close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -188,12 +190,12 @@ def validate_provider(value,selection):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--producer-build', required=True); parser.add_argument('--worker-build', required=True)
-    parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=tuple(MODES), default='auto'); parser.add_argument('--disconnect', action='store_true'); parser.add_argument('--delayed-bind',action='store_true'); parser.add_argument('--encoding',choices=tuple(ENCODINGS),default='linear'); args = parser.parse_args()
+    parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=tuple(MODES), default='auto'); parser.add_argument('--disconnect', action='store_true'); parser.add_argument('--delayed-bind',action='store_true'); parser.add_argument('--encoding',choices=tuple(ENCODINGS),default='linear'); parser.add_argument('--adapter-luid',type=int); args = parser.parse_args()
     if args.gpu:
         if not args.output: parser.error('--gpu requires a fresh --output')
-        print(json.dumps(gpu(args.producer_build,args.worker_build,args.output,args.selection,args.disconnect,args.delayed_bind,args.encoding)))
+        print(json.dumps(gpu(args.producer_build,args.worker_build,args.output,args.selection,args.disconnect,args.delayed_bind,args.encoding,args.adapter_luid)))
     else:
-        if args.output or args.selection != 'auto' or args.disconnect or args.delayed_bind or args.encoding!='linear': parser.error('Runtime options require explicit --gpu')
+        if args.output or args.selection != 'auto' or args.disconnect or args.delayed_bind or args.encoding!='linear' or args.adapter_luid is not None: parser.error('Runtime options require explicit --gpu')
         verify_build(args.producer_build); verify_build(args.worker_build); print(json.dumps(dict(verified=True, sdk_executed=False, gpu_created=False)))
 
 

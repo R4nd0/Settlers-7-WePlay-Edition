@@ -2,7 +2,7 @@
 // (x86) process. Renders a horizontally moving bar with matching motion
 // vectors and depth, presents through the FFX frame-generation swap chain and
 // reports the provider and the real present count (DXGI frame statistics).
-// Usage: fg_swapchain_probe.exe <hwnd> <frames> <loader-path> [nofg]
+// Usage: fg_swapchain_probe.exe <hwnd> <frames> <loader-path> [nofg] [luid=<adapter>]
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -29,13 +29,16 @@ constexpr UINT W=640,H=360;
 }
 int wmain(int argc,wchar_t** argv){
     if(argc<4)return 2;HWND window=reinterpret_cast<HWND>(static_cast<UINT_PTR>(_wcstoui64(argv[1],nullptr,10)));
-    const unsigned frames=static_cast<unsigned>(_wtoi(argv[2]));const bool fg=!(argc>4&&!wcscmp(argv[4],L"nofg"));
+    const unsigned frames=static_cast<unsigned>(_wtoi(argv[2]));bool fg=true;unsigned long long luid=0;
+    for(int n=4;n<argc;++n){if(!wcscmp(argv[n],L"nofg"))fg=false;else if(!wcsncmp(argv[n],L"luid=",5))luid=_wcstoui64(argv[n]+5,nullptr,10);else return 2;}
     HMODULE loader=LoadLibraryExW(argv[3],nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);if(!loader){std::printf("{\"error\":\"loader\"}\n");return 3;}
     Create=reinterpret_cast<PfnFfxCreateContext>(GetProcAddress(loader,"ffxCreateContext"));Destroy=reinterpret_cast<PfnFfxDestroyContext>(GetProcAddress(loader,"ffxDestroyContext"));
     Configure=reinterpret_cast<PfnFfxConfigure>(GetProcAddress(loader,"ffxConfigure"));Query=reinterpret_cast<PfnFfxQuery>(GetProcAddress(loader,"ffxQuery"));Dispatch=reinterpret_cast<PfnFfxDispatch>(GetProcAddress(loader,"ffxDispatch"));
     if(!Create||!Destroy||!Configure||!Query||!Dispatch)return 4;
     ComPtr<IDXGIFactory4> factory;ComPtr<ID3D12Device> device;ComPtr<ID3D12CommandQueue> queue;
-    if(FAILED(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)))||FAILED(D3D12CreateDevice(nullptr,D3D_FEATURE_LEVEL_12_0,IID_PPV_ARGS(&device))))return 5;
+    if(FAILED(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory))))return 5;ComPtr<IDXGIAdapter> adapter;
+    if(luid&&FAILED(factory->EnumAdapterByLuid(LUID{static_cast<DWORD>(luid),static_cast<LONG>(luid>>32)},IID_PPV_ARGS(&adapter))))return 5;
+    if(FAILED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_12_0,IID_PPV_ARGS(&device))))return 5;
     D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;if(FAILED(device->CreateCommandQueue(&q,IID_PPV_ARGS(&queue))))return 6;
     // Frame-generation swap chain for the foreign window.
     DXGI_SWAP_CHAIN_DESC1 d{};d.Width=W;d.Height=H;d.Format=DXGI_FORMAT_R8G8B8A8_UNORM;d.SampleDesc.Count=1;d.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;d.BufferCount=3;d.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;

@@ -206,13 +206,51 @@ Tools: `native/on12_fsr_replay_gpu.cpp` (built like the other fixtures) with
 `--without` (feature mask), `--software`, `--loop`, `--hold`, `--no-rest`, `--light`, `--cover`. The product
 worker has no such switch; a test build sets `WEPLAY_FSR_FIXTURE=hide,refuse`.
 
-## DLSS and XeSS
+## DLSS
 
-Both would take the same inputs. DLSS would help owners of RTX cards most: it is the
-machine learning counterpart they cannot get from FSR 4. A lab backend exists
-(`native/on12_dlss_backend.cpp`); the release leaves it out because NVIDIA's libraries
-come under their own licence with conditions on redistribution and naming. XeSS
+`native/on12_dlss_backend.cpp` runs DLSS Super Resolution and DLAA from NVIDIA's SDK
+310.9.16 in the worker. There is one runtime file and no choice of model (owner,
+2026-12-27: few models, many devices). With a DLSS payload, "Auto" (wire number 4) takes
+
+- on every RTX card DLSS with NVIDIA's own model per scale: K for native and quality,
+  M (DLSS 4.5) for performance;
+- on every other card, or when DLSS cannot start, the best FSR version as before. The
+  reason is kept, for example `3.1.6 (DLSS not offered, 4.1 not offered)`.
+
+A named FSR version runs FSR on RTX cards too. Wire number 5 (lab) never falls back.
+
+### DLSS Frame Generation
+
+`native/on12_dlss_generation.cpp` uses the same SDK's `nvngx_dlssg.dll` directly through NGX,
+without Streamline or Reflex. It runs when DLSS is the upscaler and the card offers it (NVIDIA:
+RTX 40 and newer), one generated frame per real one. DLSS only computes the picture; the FFX swap
+chain still paces and presents. RTX 20/30 get DLSS upscaling with AMD's frame generation 3.1. AMD's
+version also takes over within the same frame if DLSS ever fails.
+
+Measured on an RTX 4070 Laptop with `on12_dlss_generation_gpu.exe` (lab worker build): a moving test
+scene at 1920x1080 gives 47.5 dB against the true half frame, its real neighbours 22 dB. With the
+motion scale at 0 it is 39.8 dB, so the pixel motion is used. 240 of 240 generated frames reached the
+swap chain, and a forced failure halfway switched to AMD. **Not yet tested in the game**, including
+latency: without Reflex it is as high as with AMD's frame generation or higher.
+
+A payload has DLSS only when both steps ask for it: `on12_product_worker_build.ps1
+-DlssBuild <build>` and `on12_package.py --dlss`. **Whether the release may carry
+`nvngx_dlss.dll` and `nvngx_dlssg.dll` is still the owner's decision** (ON12-PRODUCT-INTEGRATION.md).
+
+Tested on an RTX 4070 Laptop (driver 617.71) with the release worker and synthetic frames:
+auto (DLSS), FSR 3.1.6 and FSR 2.3.4; on the AMD graphics of the same PC auto
+takes FSR 3.1.6. Not tested: the picture and the cost in the game.
+
+Not included, and why:
+
+- **Ray Reconstruction** (introduced with DLSS 3.5) replaces the denoisers of a ray tracer. It
+  needs noisy ray-traced colour, albedo, normals and roughness; this game traces no rays.
+- **DLSS 5** (3D-guided neural rendering): NVIDIA names only RTX 50 cards, and the public SDKs
+  (DLSS 310.9.16, Streamline 2.14.16) hold neither its runtime nor a header (checked 2026-12-27).
+
+## XeSS
+
+XeSS would take the same inputs. It
 runs on other vendors' cards too, but there it competes with FSR 3.1 for little gain; it also
-has its own Intel licence. Before either is shipped its current licence text must be read;
-this paragraph does not replace that. First step with the most value: a test of the present
-state on one NVIDIA and one Intel card.
+has its own Intel licence. Before it is shipped its current licence text must be read;
+this paragraph does not replace that.

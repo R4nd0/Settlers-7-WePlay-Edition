@@ -36,7 +36,7 @@ class PacketTests(unittest.TestCase):
         self.assertFalse(any('water' in name.lower() for name in on12.BINARIES))
 
     def test_connection_command_matches_lab(self):
-        from tools.graphics_lab import on12_reconstruction
+        from tools.graphics_lab import on12_reconstruction, on12_reconstruction_worker
         import os
         source = dict(pid=4242, creation=123456789, parent=os.getpid())
         peer = dict(pid=4343, creation=123456999, parent=os.getpid())
@@ -47,8 +47,9 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(on12.connection_command(source, peer, (0x104, 0x108), nonce, (1280, 720), (1920, 1080), 7, 3, 'fsr41'),
                          expected)
         for mode in on12.UPSCALERS:  # the lab's 'fsr' is the launcher's automatic choice
-            lab = on12_reconstruction.MODES['fsr' if mode == 'auto' else mode]
-            self.assertEqual(on12.MODES[mode], lab)
+            lab = {'auto': 'fsr'}.get(mode, mode)
+            self.assertEqual(on12.MODES[mode], on12_reconstruction_worker.MODES[lab])
+        self.assertEqual(on12.MODES['dlss'], on12_reconstruction_worker.MODES['auto'])  # with the DLSS payload
 
     def test_scene_and_settings_commands(self):
         self.assertEqual(on12.value_command(1, on12.CAMERA_MODE), struct.pack('<4I', 16, 1, 1, 2519))
@@ -92,7 +93,7 @@ class PacketTests(unittest.TestCase):
         old = {'frame_generation': 'on', 'upscale': 'native', 'remaster': 'off'}
         self.assertEqual(on12.validate_settings(old), old)
         self.assertEqual(on12.validate_settings({**old, 'upscaler': 'auto'}), old)
-        for name in ('fsr41', 'fsr31', 'fsr23'):
+        for name in on12.UPSCALERS[1:]:
             self.assertEqual(on12.validate_settings({**old, 'upscaler': name})['upscaler'], name)
         for bad in ({**old, 'upscaler': 'dlss'}, {**old, 'upscaler': None}, {**old, 'other': 1}):
             with self.assertRaises(ValueError):
@@ -101,17 +102,20 @@ class PacketTests(unittest.TestCase):
     def test_running_version(self):
         self.assertEqual(on12.running_version('4.1.2'), ('fsr41', {}))
         self.assertEqual(on12.running_version('2.3.4 (4.1 not offered, 3.1 failed 3)'), ('fsr23', {'fsr41': 0, 'fsr31': 3}))
+        self.assertEqual(on12.running_version('DLSS NGX 310.9.16'), ('dlss', {}))
+        self.assertEqual(on12.running_version('3.1.6 (DLSS not offered, 4.1 not offered)'), ('fsr31', {'dlss': 0, 'fsr41': 0}))
+        self.assertEqual(on12.running_version('3.1.6 (DLSS failed 1)'), ('fsr31', {'dlss': 1}))
         for text in (None, '', 'DLSS SR SDK 310', '3.1.6 fallback'):
             self.assertEqual(on12.running_version(text), (None, {}))
 
 
 class VersionReportTests(unittest.TestCase):
     """What the player's history and the support package say about the running versions."""
-    def report(self, settings, provider, backend=None, presentation=None, upscalers=on12.UPSCALERS, polls=2):
+    def report(self, settings, provider, backend=None, presentation=None, upscalers=on12.UPSCALERS, polls=2, dlss=False):
         from unittest import mock
         with tempfile.TemporaryDirectory() as folder:
             root, notes = Path(folder), []
-            session = on12.Session(root, root / 'game.exe', {'_upscalers': upscalers}, settings, (1920, 1080), (None, None), notes.append)
+            session = on12.Session(root, root / 'game.exe', {'_upscalers': upscalers, '_dlss': dlss}, settings, (1920, 1080), (None, None), notes.append)
             run = session.directory / 'worker-0001'
             run.mkdir(parents=True)
             session.sequence, session.worker = 1, mock.Mock(poll=lambda: None)
@@ -139,12 +143,46 @@ class VersionReportTests(unittest.TestCase):
         notes, _, mode = self.report({**on12.SETTINGS, 'upscaler': 'fsr23'}, '4.1.2', upscalers=('auto', 'fsr41', 'fsr31'))
         self.assertEqual((notes, mode), (['on12_uses_fsr41', 'on12_missing_fsr23'], 'auto'))
 
+    def test_dlss(self):
+        nvidia, amd = ({'result': 0, 'device': {'vendor_id': vendor}} for vendor in (0x10de, 0x1002))
+        self.assertEqual(self.report(None, 'DLSS NGX 310.9.16', nvidia, dlss=True)[::2], (['on12_uses_dlss'], 'dlss'))
+        self.assertEqual(self.report(None, '3.1.6 (DLSS not offered)', nvidia, dlss=True)[0], ['on12_uses_fsr31', 'on12_missing_dlss'])
+        self.assertEqual(self.report(None, '3.1.6 (DLSS failed 1)', nvidia, dlss=True)[0], ['on12_uses_fsr31', 'on12_refused_dlss'])
+        self.assertEqual(self.report(None, '4.1.2 (DLSS not offered)', amd, dlss=True)[0], ['on12_uses_fsr41'])
+        # DLSS frame generation on RTX 40 and newer, AMD's on the other RTX cards.
+        for provider, code in (('DLSS-FG 310.9.16 3.1.7 sdk', 'dlss'), ('3.1.6 3.1.7 sdk (4.0 not offered) (DLSS-FG not offered)', '31')):
+            self.assertEqual(self.report(None, 'DLSS NGX 310.9.16', nvidia, {'result': 0, 'provider': provider}, dlss=True)[0],
+                             ['on12_uses_dlss', 'on12_frame_generation_' + code])
+        # A named FSR version stays FSR on every card.
+        self.assertEqual(self.report({**on12.SETTINGS, 'upscaler': 'fsr31'}, '3.1.6', nvidia, dlss=True)[::2], (['on12_uses_fsr31'], 'fsr31'))
+
+    def test_dlss_payload(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            def make(names, **extra):
+                for name in names:
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_bytes(name.encode())
+                (root / on12.MANIFEST).write_text(json.dumps(dict(format=on12.FORMAT, files={n: on12.digest(root / n) for n in names}, **extra)))
+                pins = {'STUB_SHA256': on12.digest(root / on12.STUB), 'WRAPPER_SHA256': on12.digest(root / on12.WRAPPER)}
+                with mock.patch.multiple(on12, **pins):
+                    return on12.payload(None, directory=root, qualified={on12.digest(root / on12.MANIFEST)})
+            plain = (*on12.BINARIES, *on12.LICENSES)
+            self.assertEqual(make(plain, upscaler_choice=True)['_dlss'], False)
+            self.assertEqual(make((*plain, *on12.DLSS), upscaler_choice=True, dlss=True)['_dlss'], True)
+            for names, extra in (((*plain, *on12.DLSS), dict(upscaler_choice=True)), (plain, dict(upscaler_choice=True, dlss=True)),
+                                 ((*plain, *on12.DLSS), dict(dlss=True)), ((*plain, *on12.DLSS), dict(upscaler_choice=True, dlss=False))):
+                with self.assertRaisesRegex(ValueError, 'on12_payload_invalid'):
+                    make(names, **extra)
+
     def test_every_code_has_a_text(self):
         for language in ('en', 'de'):
             strings = json.loads((REPOSITORY / f'tools/desktop/Strings.{language}.json').read_text(encoding='utf-8'))
             for name in ('fsr41', 'fsr31', 'fsr23'):
                 self.assertTrue({f'on12_{what}_{name}' for what in ('uses', 'missing', 'refused')} <= set(strings))
-            self.assertTrue({'on12_uses_none', *('on12_frame_generation_' + n for n in ('ml', '31', 'none'))} <= set(strings))
+            self.assertTrue({'on12_uses_dlss', 'on12_missing_dlss', 'on12_refused_dlss'} <= set(strings))
+            self.assertTrue({'on12_uses_none', *('on12_frame_generation_' + n for n in ('dlss', 'ml', '31', 'none'))} <= set(strings))
 
 
 class WindowSizeTests(unittest.TestCase):

@@ -41,6 +41,11 @@ DLSS_FILES = {
     'include/nvsdk_ngx_standalone_common.h': ('e765305ff16f92714269410a76c2bac3ffdb76f8', 12985),
     'lib/Windows_x86_64/x64/nvsdk_ngx_s.lib': ('dc416cf7c8c863dd2b3f0edc5f701fcd85c3f4f9', 3782490),
     'lib/Windows_x86_64/rel/nvngx_dlss.dll': ('23c4672e4a31ef303e8f98ff4f0d146bd1718ccf', 58956912),
+    'include/nvsdk_ngx_defs_dlssg.h': ('367a3a05c952e6de062797490979fd4616de83e2', 23208),
+    'include/nvsdk_ngx_helpers_dlssg.h': ('45d7815ae1c0b79aa2fff88d543e6c5e22ebb8cf', 732),
+    'include/nvsdk_ngx_helpers_dlssg_d3d.h': ('351245357a197aefb8c16189703ccc7656ded261', 17445),
+    'include/nvsdk_ngx_params_dlssg.h': ('69c6715e28456380a92e658a482d243f6c96b43e', 6137),
+    'lib/Windows_x86_64/rel/nvngx_dlssg.dll': ('71b8070cdced79e8df3414060337c84d91e38422', 7506544),
     'doc/DLSS_Programming_Guide_Release.pdf': ('2a7895c2692e6515900f6499d5228dd74987f81a', 6207258),
     'LICENSE.txt': ('80756566d773cdac55179c5ae16c4495df7f73b5', 26620),
 }
