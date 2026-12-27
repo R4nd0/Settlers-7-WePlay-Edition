@@ -11,6 +11,8 @@ On12Graphics::Pacing::FrameLimiter frame_limiter;
 // Frames shown without generation inputs, and the restarts of generation after them.
 std::uint64_t fg_off_frames=0,fg_resets=0,fg_applied_seen=0;bool fg_continuous=false;
 ComPtr<IDirect3DSurface9> fg_surface,fg_hudless_surface;std::uint64_t fg_hudless_frame=0;LARGE_INTEGER fg_last_present{};
+// Shows the frames D3D9 refuses to present (RTX notebooks with the display on the integrated GPU).
+On12Graphics::OwnPresent own_present;bool runtime_refused=false;
 // Runtime external-presentation control; size 0 when the runtime lacks it.
 On12PresentationControl::Packet PresentationQuery(HWND window=nullptr,int external=-1);
 
@@ -92,6 +94,7 @@ public:
     bool MarkExternal(HWND window,bool external)override{return PresentationQuery(window,external?1:0).size!=0;}
     std::uint32_t RuntimeReleases()override{return PresentationQuery().releases;}
     std::uint32_t RuntimeSuppressed()override{return PresentationQuery().suppressed;}
+    bool GiveUpOwnPresent()override{if(runtime_refused)own_present.Release();return runtime_refused;}
     HRESULT Bind(HWND window,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider)override{fg_last_present={};return context->InitializeFramePresent(window,generation,flags,fg_queue,provider);}
     HRESULT Control(std::uint32_t generation)override{return context->ControlFramePresent(generation);}
     HRESULT Present(float frame_ms,bool hudless)override{
@@ -101,7 +104,18 @@ public:
     bool WorkerExited()override{return !context||context->FrameWorkerExited();}
 };
 HostPresentation host_presentation;
-void ReleasePresentation()noexcept{presentation.Release(host_presentation);DropFrameCopies();}
+void ReleasePresentation()noexcept{presentation.Release(host_presentation);DropFrameCopies();own_present.Release();}
+// After D3D9 Present: the result the caller goes on with.
+HRESULT PresentRefused(HRESULT presented)noexcept{
+    runtime_refused=On12Graphics::OwnPresent::Refused(presented);
+    if(!runtime_refused){if(own_present.Active())own_present.Release();return presented;}
+    // The worker shows the frame, or still holds the window.
+    if(presentation.Current()==On12Graphics::WorkerPresentation::State::Worker||presentation.Current()==On12Graphics::WorkerPresentation::State::Releasing)return S_OK;
+    std::uint32_t reason=0;HWND window=FrameGenerationWindow(reason);if(!window)return presented;
+    ComPtr<IDirect3DSwapChain9> chain;D3DPRESENT_PARAMETERS pp{};auto* raw=context->NativeDevice();
+    if(FAILED(raw->GetSwapChain(0,&chain))||FAILED(chain->GetPresentParameters(&pp)))return presented;
+    return SUCCEEDED(own_present.Present(raw,window,pp.PresentationInterval==D3DPRESENT_INTERVAL_IMMEDIATE))?S_OK:presented;
+}
 // After the scene is composed, before the first UI draw: the HUD-less frame.
 void CaptureHudless()noexcept{
     if(!presentation.WantsHudless()||!context)return;ComPtr<IDirect3DSurface9> back;

@@ -76,7 +76,8 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
     // Exactly one presentation per frame, including fallback when the native
     // queue's optional slot is busy. Never present a stale output texture.
     // While the SDK worker owns the window, the runtime turns this into a flush.
-    const HRESULT presented=use_output?output_chain->Present(nullptr,nullptr,nullptr,nullptr,0):original_present(d,a,b,window,region);
+    HRESULT presented=use_output?output_chain->Present(nullptr,nullptr,nullptr,nullptr,0):original_present(d,a,b,window,region);
+    if(!internal&&d==admitted&&GetCurrentThreadId()==owner&&context&&!stopped&&!use_output&&!a&&!b&&!window&&!region){Guard guard;Scope scope;presented=PresentRefused(presented);}
     if(SUCCEEDED(presented)&&SceneOwn(d)&&scene_extent_ready&&!failure)SceneAccess([&]{last_result=scene->BeginFrame();if(SUCCEEDED(last_result))last_result=NativeBegin();if(FAILED(last_result))failure=407;
         else if(reconstruction_reset_pending){reconstruction_reset_pending=false;reconstruction_device_ready=true;Live();}return last_result;});
     return presented;

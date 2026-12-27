@@ -17,6 +17,7 @@ struct Target final:On12Graphics::WorkerPresentationTarget {
     HRESULT Stop()override{++stops;if(SUCCEEDED(stop)||exited)bound=false;return stop;}
     bool WorkerExited()override{return exited;}
     // The game's D3D9 Present: the runtime releases its swap chain for a marked window.
+    bool refuses=false;unsigned given_up=0;bool GiveUpOwnPresent()override{if(refuses)++given_up;return refuses;}
     void D3D9Present(){if(marked&&runtime_releases_on_present){++suppressed;if(holds)++releases;}holds=!marked;}
 };
 HWND Window(){return reinterpret_cast<HWND>(static_cast<std::uintptr_t>(0x1234));}
@@ -44,6 +45,8 @@ int main(){
         Check(p.Current()==State::Native&&!t.marked&&p.Report().failures==WorkerPresentation::RetryLimit+1,"bounded retries, then native for good");}
     {WorkerPresentation p;Target t;t.holds=false;p.Configure(1,true);Frame(p,t);Frame(p,t);
         Check(p.Current()==State::Worker&&t.binds==1&&!p.Report().failures,"a runtime without a swap chain yet has nothing to release: bind at once");}
+    {WorkerPresentation p;Target t;t.refuses=true;t.runtime_releases_on_present=false;p.Configure(1,true);Frame(p,t);Check(t.given_up==0,"arming frame still shown by the host");Frame(p,t);
+        Check(p.Current()==State::Worker&&t.binds==1&&t.given_up==1&&!p.Report().failures,"D3D9 refuses the window: the host gives up its own chain, then bind");}
     {WorkerPresentation p;Target t;t.runtime=false;p.Configure(1,true);Frame(p,t);Check(p.Current()==State::Native&&p.Report().reason==WorkerPresentation::RuntimeUnsupported,"runtime without export");}
     {WorkerPresentation p;Target t;t.bind=E_FAIL;p.Configure(1,true);Frame(p,t);Frame(p,t);
         Check(p.Current()==State::Native&&!t.marked&&t.stops==0&&p.Report().failures==1,"bind failure returns the window at once");

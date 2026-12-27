@@ -116,3 +116,17 @@ Toggle, minimise, resize, Alt+Tab, other monitor, killed worker: passed. Two gap
 ```powershell
 python -B -m tools.graphics_lab.s7_fg_cadence --work <checkout>/work --bundle <test copy> --payload <package>/Payload/On12 --refresh 180 --size 1920 1080 --output <fresh folder>
 ```
+
+## Notebooks where D3D9 refuses the Present (NVIDIA GPU, display on the integrated GPU)
+
+Measured 2026-12-27 on an RTX 4070 Laptop (display on a Radeon 610M): every Present of a D3D9On12 device on the
+RTX returns `E_INVALIDARG`, with Microsoft's own `d3d9on12.dll` as with ours, in every swap effect tried. The window
+stays white, and as the host begins a scene only after a successful Present, neither FSR nor frame generation ever
+started. Plain D3D9 on the RTX and D3D9On12 on the Radeon both show their picture.
+
+`native/on12_own_present.h` then shows the back buffer through a D3D12 swap chain on the same device, and the host
+goes on as after a successful Present. The host gives this swap chain up before the worker binds the window
+(`GiveUpOwnPresent`), before Reset and on stop; when D3D9 accepts a Present again, D3D9 shows the picture.
+Live report: `own_present`, `own_present_refused`, `own_presents`, `own_present_failures`, `own_present_hr`.
+In the game copy the worker took over after one frame; FSR 3.1.6 and DLSS 310.9.16 then ran in a loaded map without
+errors. Not tested: a display attached to the RTX, AMD/Intel hybrids, moving the window between displays.

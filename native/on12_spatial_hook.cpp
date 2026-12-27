@@ -2,6 +2,7 @@
 // The host is one translation unit made of the modules below, in this order
 // (docs/ON12-HOOK-MODULES.md): each may use the ones above it.
 #include "on12_worker_presentation.h"
+#include "on12_own_present.h"
 #include "on12_frame_limiter.h"
 #include "remaster_material.h"
 #include "on12_frame_generation_wire.h"
