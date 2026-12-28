@@ -287,6 +287,8 @@ void Base(int2 p,int spread){
         // Occlusion, shade and clouds take light everywhere: what lies in the sun gets it back, or the picture is duller than
         // the game's own. The depths stay deep.
         const float back=1+g_grade.x*2.5*smoothstep(.14,.42,y)*room;c=back*c/(1+(back-1)*c);
+        // Large deep shade: occlusion and shade made it darker than the game's own and its drawing was lost. Black stays black.
+        c*=1+.2*smoothstep(.02,.07,y)*(1-smoothstep(.15,.30,y));
         c=lerp(plain,c,clear);
     }
     float noise=(Noise(id.xy,0)+Noise(id.xy,71.3)-1)*g_finish.w/255;  // triangular, against banding of the 8-bit source
