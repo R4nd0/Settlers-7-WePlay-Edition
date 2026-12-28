@@ -622,6 +622,10 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue((root/'Base/Bin/dinput8.dll').is_file())
         self.originals=[self.pristine]
         self.assertFalse(self.set_up(root)['online_files_differ']);self.assertIsNone(refused(self.desktop.game()))
+        # The player's own files may exist nowhere else: they are moved beside the copies, not deleted.
+        kept=self.desktop.game().parent/backend.LEFT_OUT/self.desktop.game().name/'Base'
+        self.assertEqual((kept/'Bin/dinput8.dll').read_bytes(),b'invented mod loader')
+        self.assertEqual((kept/'Backup/old.bba').read_bytes(),b'invented leftover')
 
     def test_repair_of_a_damaged_copy_uses_the_original_on_this_pc(self):
         refused=self.online_package();self.set_up(self.fixture.source)

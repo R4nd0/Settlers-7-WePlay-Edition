@@ -475,6 +475,9 @@ def own_lan_hub(name):
         return {'action':'create','network':0,'display_name':name,'private':True}
     return pick
 
+# Folder beside the copies with the player's own files that a repair did not take over.
+LEFT_OUT='Left out of the WePlay copy'
+
 
 class Desktop:
     def __init__(self, app, emit=lambda *a,**k:None, operation=None):
@@ -1957,16 +1960,23 @@ class Desktop:
 
         A copy takes every file of the chosen folder, and a repair took them again from the copy itself: one added,
         changed or missing file refused every room after every reinstall and repair (player report 2026-12-27).
-        Added files are left out of the copy; a changed or missing file is taken from any original on this PC that has
-        it unchanged. What no folder has stays as it is and is reported. The chosen folder is never written."""
+        Added files are left out of the copy, and kept beside it when the source was a WePlay copy itself. A changed or
+        missing file is taken from any original on this PC that has it unchanged. What no folder has stays as it is and
+        is reported. The chosen folder is never written."""
         differences=self.online_file_differences(root)
         if not differences or not any(differences.values()):return
         catalog,edition=self.online_catalog(root)
         gold=edition==1
         approved=dict(catalog.profiles[edition-1])
         removed,replaced=set(),{}
+        own=any((source/file).is_file() for file in ('gold-install.json','local-bundle.json'))
         for name in differences['extra']:
-            path=graphics._plain(root/name);path.unlink()
+            path=graphics._plain(root/name)
+            if own:
+                # The copy was its own source: this may be the player's only one, and the old copy is deleted later.
+                kept=graphics._plain(root.parent/LEFT_OUT/root.name/name);kept.parent.mkdir(parents=True,exist_ok=True)
+                os.replace(path,kept)
+            else:path.unlink()
             # A room refuses some folder names even when they are empty.
             for folder in path.parents:
                 if folder==root or any(folder.iterdir()):break
