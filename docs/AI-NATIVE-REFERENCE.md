@@ -649,15 +649,41 @@ the menu, his player row in the guest's copy changed from type 1 (human) to 2 (A
 the guest's match ran on. Which strategy the new AI used was not recorded, and a match
 with a third player who stays was not tested.
 
-**WePlay Online does not get that far together.** When one member of a crossplay room
-drops, the broker (`_drop` in `tools/installer/crossplay_broker.py`) retires the room and
-closes the connection of every other member as well; it sends no leave event. The
-adapter then stops delivering events (`Fail` in
-`native/crossplay_production_runtime.cpp`). The remaining players therefore cannot
-continue the shared match with an AI in the free seat. To allow that, the broker would
-have to keep the room and tell all remaining copies to remove the player at the same
-turn; from there the game does the rest itself. *(Read from the source; what each
-remaining copy does after the connection ends was not examined.)*
+**How the original decides that a silent player has left** (`CNetwork::CStateEngine`,
+`0xa3d570`, Gold): the game stops at the last complete turn and shows "Waiting for other
+Players". Who blocks for more than 20 seconds can be voted out; the button unlocks after
+45 seconds. A vote is a network event of the class `CNetwork::CConnectionEvent`. With
+votes from all remaining players but the one voted on (`0xa3d900`), each copy sends the last
+turn it knows of him (`CLastKnownTurnInfoOnPlayerLeaveEvent`, `0xa3e640`), all agree on one
+turn, and he leaves the active list there. After that the steps above should follow.
+
+**WePlay Online does not get that far.** Seen in game on 2026-12-28, rooms of three
+editions (Steam, Ubisoft, Gold) and one AI, all on one PC over loopback:
+
+| Case | Result for the two who stay |
+|---|---|
+| a guest leaves | both stop at the same turn (320), adapter phase `failed`, waiting window stays |
+| the host leaves | the same (turn 342) |
+| a guest leaves, both vote | each copy shows one of two votes, its own; the match stays at turn 348 |
+| the same, lab broker keeps the room open | connection stays up for 175 s without a refusal, but still one vote of two; turn 337 |
+
+No AI took the seat in any case. The turn checksums of the remaining copies were equal up
+to the stop. Two things are missing, and one alone does not help:
+
+1. **The broker ends the room.** `OpenRoomBroker._drop` in
+   `tools/installer/crossplay_room_broker.py` frees a guest's seat only before the start; in a
+   running match it closes the connection of every member. (Fourth case: this one
+   method replaced at run time in the lab, nothing changed in the product.)
+2. **The adapter drops the events that are needed.** `OutgoingRoomWorld` in
+   `native/crossplay_production_room_world.inc` passes on load progress, turn batches,
+   desync turns and player commands. `CConnectionEvent` and
+   `CLastKnownTurnInfoOnPlayerLeaveEvent` have no codec, so they are discarded silently.
+
+A solution can translate these two events for all editions, or let the broker name the
+leaver and the last turn so that every adapter removes him at that turn. The case that
+the host leaves also needs somebody else to run the broker. Until then the way
+to go on is a saved game that the same players load again (save and load in mixed rooms:
+MIXED-ROOMS.md on `main`).
 
 A mod could choose another strategy here; the name must then be the same in every
 edition, and the folder must exist in every copy.
@@ -727,7 +753,9 @@ offsets over.** The Steam executable is encrypted on disk and is not mapped.
 
 ## 16. Not settled
 
-* What a remaining copy does after a crossplay room has ended (section 13).
+* Whether the AI takes the seat equally in all copies once a crossplay room survives a
+  leaver (section 13); it needs the two changes named there.
+* The changed packs of section 4 have not been played in a crossplay room.
 * Steam addresses: the executable is encrypted on disk.
 * Whether the packs get stronger without the doubled goals (section 4): needs a series.
 * Everything not marked as seen in game still needs a match.
