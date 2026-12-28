@@ -16,10 +16,10 @@ import build_package
 import compatibility as content
 import install
 
-RELEASE_GUIDE = REPO/'docs/RC4.22-RELEASE-NOTES.md'
-RELEASE_TAG = 'rc4.22'
-UPDATE_SEQUENCE = 89
-UPDATE_CHANNEL = 'stable'
+RELEASE_GUIDE = REPO/'docs/RC4.22-DEV.1-RELEASE-NOTES.md'
+RELEASE_TAG = 'rc4.22-dev.1'
+UPDATE_SEQUENCE = 90
+UPDATE_CHANNEL = 'preview'
 
 
 def public_document(source,*,revision=None):
