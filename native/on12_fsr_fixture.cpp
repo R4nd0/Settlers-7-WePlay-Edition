@@ -29,6 +29,11 @@ int main(){
     auto plan=PlanFsr(all,FsrSelection::Automatic);REQUIRE(families(plan)==432&&plan[0].offered&&plan[0].index==1&&plan[1].index==2&&plan[2].index==0);
     plan=PlanFsr(older,FsrSelection::Automatic);REQUIRE(families(plan)==432&&!plan[0].offered&&plan[1].offered&&plan[1].index==0);
     REQUIRE(families(PlanFsr(all,FsrSelection::MachineLearning41))==432&&families(PlanFsr(all,FsrSelection::Analytic31))==342&&families(PlanFsr(all,FsrSelection::Fsr23))==243);
+    const FsrTuning tuned;REQUIRE(FsrSharpness(-1,tuned,0,16,false)==1.f&&FsrSharpness(1,tuned,5,16,true)==.8f);  // the first picture and a cut: at once
+    float sharp=1;for(int n=0;n<3;++n){const float next=FsrSharpness(sharp,tuned,5,16,false);REQUIRE(next<sharp&&next>.8f);sharp=next;}
+    for(int n=0;n<20;++n)sharp=FsrSharpness(sharp,tuned,5,16,false);REQUIRE(sharp==.8f);
+    for(int n=0;n<10;++n)sharp=FsrSharpness(sharp,tuned,0,16,false);REQUIRE(sharp>.87f&&sharp<.89f);
+    for(int n=0;n<30;++n)sharp=FsrSharpness(sharp,tuned,0,16,false);REQUIRE(sharp==1.f);
     plan=PlanFsr({"3.1.6","3.1.10","3.0.9"},FsrSelection::Automatic);REQUIRE(plan[1].offered&&plan[1].index==1);
     plan=PlanFsr({"","unknown","5.0.0"},FsrSelection::Automatic);REQUIRE(!plan[0].offered&&!plan[1].offered&&!plan[2].offered);
     REQUIRE(FsrFamily("4.1.2")==4&&FsrFamily("3.1.6")==3&&FsrFamily("2.3.4")==2&&!FsrFamily("")&&!FsrFamily("41")&&!FsrFamily("5.0.0"));

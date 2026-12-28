@@ -43,6 +43,11 @@ inline std::string FsrSkipText(const std::vector<FsrSkip>& skipped){
 inline std::string FsrDescription(const std::string& selected,const std::vector<FsrSkip>& skipped){return skipped.empty()?selected:selected+" ("+FsrSkipText(skipped)+")";}
 // Values that differ from the SDK defaults, per FSR generation; negative: SDK
 // default. FSR 4 ignores the four history values and the reactive mask.
-struct FsrTuning {float velocity=-1,reactiveness=-1,shading=-1,accumulation=-1,disocclusion=-2,sharpness=.8f;};  // sharpness: docs/ON12-STATIC-VIEW-STABILITY.md
+struct FsrTuning {float velocity=-1,reactiveness=-1,shading=-1,accumulation=-1,disocclusion=-2,sharpness=.8f,still_sharpness=1.f;};  // sharpness: docs/ON12-STATIC-VIEW-STABILITY.md
+// Sharpening flickers only while the camera moves: full strength at rest, gliding so that neither start nor stop is a step.
+inline float FsrSharpness(float now,const FsrTuning& t,float camera_pixels,float ms,bool reset)noexcept{
+    const float goal=camera_pixels<.05f?t.still_sharpness:t.sharpness;if(reset||!(now>=0))return goal;
+    const float step=(ms>0&&ms<100?ms:16.f)*(goal<now?.002f:.0005f);return now<goal?(now+step<goal?now+step:goal):(now-step>goal?now-step:goal);
+}
 inline FsrTuning FsrTuningFor(unsigned)noexcept{return {};}
 }

@@ -46,7 +46,7 @@ struct FsrBackend::Impl {
     HMODULE module=nullptr;ComPtr<ID3D12Device> device;DWORD owner=0;BackendConfig config;
     PfnFfxCreateContext create=nullptr;PfnFfxDestroyContext destroy=nullptr;PfnFfxQuery query=nullptr;PfnFfxDispatch dispatch=nullptr;PfnFfxConfigure configure=nullptr;
     ffxContext context=nullptr;ffxCreateContextDescUpscale create_desc{};ffxCreateBackendDX12Desc backend_desc{};ffxCreateContextDescUpscaleVersion api_desc{};ffxOverrideVersion override_desc{};
-    ComPtr<ID3D12Fence> fence;std::uint64_t fence_value=0,last_sequence=0,last_epoch=0;BackendFrame pending;bool pending_valid=false;FsrTuning tuning;Exposure exposure;FsrRest rest;bool resting=false;FsrStill still;
+    ComPtr<ID3D12Fence> fence;std::uint64_t fence_value=0,last_sequence=0,last_epoch=0;BackendFrame pending;bool pending_valid=false;FsrTuning tuning;float sharpness=-1;Exposure exposure;FsrRest rest;bool resting=false;FsrStill still;
     ~Impl(){if(module)FreeLibrary(module);}
 };
 FsrBackend::FsrBackend()=default;
@@ -127,7 +127,7 @@ HRESULT FsrBackend::Record(ID3D12GraphicsCommandList* list,const BackendFrame& f
     d.exposure=ffxApiGetResourceDX12(s.exposure.texture.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);d.output=ffxApiGetResourceDX12(target,FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);d.jitterOffset={f.jitter_x,f.jitter_y};d.motionVectorScale={1,1};
     d.renderSize={c.render_width,c.render_height};d.upscaleSize={c.output_width,c.output_height};d.frameTimeDelta=f.frame_ms;d.preExposure=f.pre_exposure;d.reset=f.reset;
     d.cameraNear=static_cast<float>(f.projection.near_plane);d.cameraFar=(c.depth_flags&Infinite)?(std::numeric_limits<float>::max)():static_cast<float>(f.projection.far_plane);
-    d.cameraFovAngleVertical=f.fov_y;d.viewSpaceToMetersFactor=f.view_units_to_meters;d.enableSharpening=s.tuning.sharpness>0;d.sharpness=s.tuning.sharpness;d.flags=FsrDispatchFlags(c);
+    d.cameraFovAngleVertical=f.fov_y;d.viewSpaceToMetersFactor=f.view_units_to_meters;s.sharpness=FsrSharpness(s.sharpness,s.tuning,f.camera_pixels,f.frame_ms,f.reset);d.enableSharpening=s.sharpness>0;d.sharpness=s.sharpness;d.flags=FsrDispatchFlags(c);
     info_.sdk_result=s.dispatch(&s.context,&d.header);
     if(info_.sdk_result!=FFX_API_RETURN_OK){info_.retire_required=true;return E_FAIL;}
     const bool rest=s.rest.Ready()&&repeated;

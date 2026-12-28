@@ -162,6 +162,18 @@ down again by more than 8 of 255 in a slow move (trees, town), one start each:
 
 A part of the detail of DXVK is stair steps.
 
+**Full strength at rest since 2026-12-28** (`FsrSharpness`): the flicker of sharpening exists only while the camera moves, so
+a view that moves less than .05 pixels a frame glides to 1 in .4 s and back to .8 in .1 s. Same scenes, later foliage:
+
+| | detail at rest | during a real drive | after it (trees, town) |
+|---|---|---|---|
+| DXVK | 29.4, 32.1, 28.9 | 28.4, 31.2 | 23.9, 28.7 |
+| always .8 | 25.3, 30.4, 30.0 | 25.2, 29.1 | 24.5, 29.0 |
+| .8 moving, 1 at rest | 31.5, 37.6, 37.9 | 25.3, 29.3 | 28.4, 33.3 |
+
+At rest no pixel alternates in any of the three (paused game). In motion the needles stay softer than the stair steps of DXVK
+and alternate as before (10.2 % to 9.0 %). A capture in steps is no measure of motion here: the view rests between the pictures.
+
 ## Mean over whole jitter cycles (2026-12-25)
 
 **Fault.** The jitter hold gives the upscaler one sample position while the camera
