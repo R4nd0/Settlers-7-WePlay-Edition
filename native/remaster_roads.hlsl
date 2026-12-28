@@ -81,6 +81,15 @@ float2 RoadStone(float3 c, float3 mean)
     return float2(clamp(1 - a / max(b, .03f), -.8f, .8f), dot(c, float3(.299f, .587f, .114f)) / dot(mean + .01f, float3(.299f, .587f, .114f)) - 1);
 }
 
+// Paving: a joint is narrow, so it differs from its surroundings (16 texels), not from the mean of the picture: yellower,
+// and lighter or darker. Slow changes of colour over a slab are no relief. x: 1 in the joint, y: its lightness against the slabs.
+#define ROAD_WARM(c) (((c).r - (c).b) / ((c).r + (c).b + .02f))
+float2 RoadJoint(float3 c, float3 round, float mean)
+{
+    float yellow = ROAD_WARM(c) - ROAD_WARM(round), grey = dot(c - round, float3(.299f, .587f, .114f)) / mean;
+    return float2(smoothstep(.03f, .24f, yellow * 3.2f + (yellow > 0 ? abs(grey) : -grey) * .9f), grey);
+}
+
 void RoadPainted(sampler2D from, float2 p, float2 across, float on)
 {
     float2 dx = ddx(p), dy = ddy(p);
@@ -101,17 +110,36 @@ void RoadPainted(sampler2D from, float2 p, float2 across, float on)
     // Walls: the slope of the hollow. Tone: a dark floor between lighter rims, zero on average.
     float wall = track * (at < 0 ? -1 : 1) * deep;
     float rim = exp(-(abs(track) - 1.9f) * (abs(track) - 1.9f) * 2.5f) * (across.y < .49f) * g_Road.z * on * (1 - smoothstep(.02f, .075f, pixel)) * earth;
-    RoadGround(p, on * lerp(.3f, 1, earth), float4(side * wall * -.55f, deep, rim * .10f - deep * .13f));
+    RoadGround(p, on * lerp(.12f, 1, earth), float4(side * wall * -.55f, deep, rim * .10f - deep * .13f));
 
     // Relief of the painted stones: height is greyness, slope its differences.
     float reach = max(2.f / 512, pixel * .75f), stones = on * g_RoadPaving.x * (1 - smoothstep(.012f, .05f, pixel));
-    float2 here = RoadStone(tex2D(from, p).rgb, mean);
-    float2 slope = float2(RoadStone(tex2Dgrad(from, p + float2(reach, 0), dx, dy).rgb, mean).x - RoadStone(tex2Dgrad(from, p - float2(reach, 0), dx, dy).rgb, mean).x,
-                          RoadStone(tex2Dgrad(from, p + float2(0, reach), dx, dy).rgb, mean).x - RoadStone(tex2Dgrad(from, p - float2(0, reach), dx, dy).rgb, mean).x);
-    s_Bump.xy -= slope * stones;
-    s_Tone = max(.3f, s_Tone + (here.y * lerp(1, .45f, saturate(-here.x * 4)) - .16f * saturate(-here.x) + .02f) * g_RoadPaving.y * on);
-    s_Open *= 1 + min(0, here.x) * .35f * stones * (1 - earth);
-    s_Height += here.x * .5f * on;
+    float3 c = tex2D(from, p).rgb;
+    [branch] if (earth > .5f)
+    {
+        float2 here = RoadStone(c, mean);
+        float2 slope = float2(RoadStone(tex2Dgrad(from, p + float2(reach, 0), dx, dy).rgb, mean).x - RoadStone(tex2Dgrad(from, p - float2(reach, 0), dx, dy).rgb, mean).x,
+                              RoadStone(tex2Dgrad(from, p + float2(0, reach), dx, dy).rgb, mean).x - RoadStone(tex2Dgrad(from, p - float2(0, reach), dx, dy).rgb, mean).x);
+        s_Bump.xy -= slope * stones;
+        s_Tone = max(.3f, s_Tone + (here.y * lerp(1, .45f, saturate(-here.x * 4)) - .16f * saturate(-here.x) + .02f) * g_RoadPaving.y * on);
+        s_Open *= 1 + min(0, here.x) * .35f * stones * (1 - earth);
+        s_Height += here.x * .5f * on;
+    }
+    else
+    {
+        // Read at 3 texels a pixel at least: the compressed colours are noisy below that.
+        float light = dot(mean, float3(.299f, .587f, .114f)) + .01f, soft = max(1, 2.8f / max(pixel * 512, .01f));
+        float2 u = dx * soft, v = dy * soft;
+        float3 round = tex2Dlod(from, float4(p, 0, max(4, log2(max(pixel * 512, 1)) + 2))).rgb;
+        #define ROAD_JOINT(x, y) RoadJoint(tex2Dgrad(from, p + float2(x, y), u, v).rgb, round, light)
+        float2 joint = ROAD_JOINT(0, 0);
+        s_Bump.xy += float2(ROAD_JOINT(reach, 0).x - ROAD_JOINT(-reach, 0).x, ROAD_JOINT(0, reach).x - ROAD_JOINT(0, -reach).x) * stones * .19f;
+        float all = dot(c, float3(.299f, .587f, .114f)) / light - 1, slab = dot(round, float3(.299f, .587f, .114f)) / light - 1;
+        // Sand in the joints stays light, an open joint gets darker.
+        s_Tone = max(.3f, s_Tone + (all * 1.5f + slab * .4f + joint.x * (.11f * smoothstep(0, .06f, joint.y) - .13f * smoothstep(-.03f, .05f, -joint.y)) + .02f) * g_RoadPaving.y * on);
+        s_Open *= 1 - joint.x * .25f * stones * smoothstep(-.03f, .05f, -joint.y);
+        s_Height -= joint.x * .3f * on;
+    }
 }
 
 #ifdef ROAD_STRIP

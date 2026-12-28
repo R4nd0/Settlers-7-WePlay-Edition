@@ -30,6 +30,16 @@ height. The mean of a picture tells earth from paving; ruts lie on earth, faintl
 Sampler s11 and pixel constants c183 to c185 and c200 to c202 are not used by the game. Sampler s15 is shared with grass
 and c186, c187 with ground and grass (`native/remaster_slots.h`).
 
+### Slabs of paving (2026-12-28)
+
+Taking greyness itself as height turned every cloud of colour on a slab into a bump: the slabs drowned in ripples and DXVK
+showed them better. Now a **joint** is what differs from its surroundings of 16 texels: yellower, and lighter or darker. Only
+joints are low, slabs are flat; sand in a joint stays light, an open joint gets darker, and the differences between slabs are
+stronger. The pictures are read at 3 texels a pixel at least, their compressed colours are noisy below that. Grain on paving
+.12 instead of .3. Earth keeps the old way. Seen on Blazing Heat and Monhaim Valley; the grey upgraded road and the upgraded
+trail only in a calculation with the game's pictures. Cost: at most .05 ms. In a slow move in steps 9.8 % of the pixels of a
+near road alternate (before 8.2, DXVK 5.4): more contrast at the joints. From 90 m: .16, .12 and 2.5 %.
+
 ### One colour near and far
 
 The game fades a road out between 230 and 250 m (`Decal.inc`, 23,000 to 25,000). What stays is the road painted in
