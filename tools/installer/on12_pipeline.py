@@ -128,6 +128,9 @@ QUALIFIED_PAYLOADS = {
     # Host 0639e3b0: leaves out dxwrapper's write into freed surfaces while the device closes (on12_wrapper_teardown.h).
     # Every other file as in 37b56792. Owner approved the release rc4.21-dev.5 on 2026-12-27.
     '132820678ba483ae69145581de0de6c33c36020aca09dbcc37a810d82b000af5',
+    # Host 5d3edb26, worker and generators of main 2ea7c666: NVIDIA DLSS 310.9.16 for RTX cards (signed, unmodified), calmer and sharper
+    # picture, lighter shade, water at dusk and in rain. Owner approved the payload for rc4.22-dev.1 in chat on 2026-12-28.
+    'a7be5fa85a70315bc6bd8f336b04d23bf794a9230e7b1b69c1ba96f4d2c58202',
 }
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).

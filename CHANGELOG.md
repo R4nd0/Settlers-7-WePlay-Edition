@@ -7,6 +7,20 @@ What changed for players, newest version first. Dates are the dates of the Git t
 - **Rule for every version: all players in one multiplayer match need the same WePlay version.** After most updates the launcher offers **Update / repair** once; it renews your separate game copy and keeps saves and settings. Close Settlers 7 before updating.
 - Regel für jede Version: Alle Spieler einer Mehrspielerpartie brauchen dieselbe WePlay-Version. Nach den meisten Updates bietet der Launcher einmal **Aktualisieren / reparieren** an; Spielstände und Einstellungen bleiben erhalten. Schließe Siedler 7 vor dem Update.
 
+## rc4.22-dev.1 (2026-12-28)
+
+Development-Version. / Development version. [Notes](docs/RC4.22-DEV.1-RELEASE-NOTES.md)
+
+**Deutsch**
+
+- **D3D12 Remaster:** NVIDIA DLSS für RTX-Karten, hellere und besser lesbare Schatten, Wasser bei Dämmerung, Nacht und Regen, schärferes Bild bei ruhender Kamera.
+- **Frame Generation „An“** erzeugt auch bei niedriger Bildrate Bilder.
+
+**English**
+
+- **D3D12 Remaster:** NVIDIA DLSS for RTX cards, lighter and clearer shadows, water at dusk, at night and in rain, sharper picture while the camera rests.
+- **Frame generation "On"** also generates pictures at a low frame rate.
+
 ## rc4.21 (2026-12-27)
 
 Stable. [Notes](docs/RC4.21-RELEASE-NOTES.md)
