@@ -279,7 +279,9 @@
             && current->resume_bound && CrossplayResumeTransfer::Valid(current->resume_checkpoint)
             && current->channel.GetState()==Crossplay::State::Connected;
     }
-    static void SavedPostloadReport(bool okay,const char*){if(current && !okay)current->Fail();}
+    static void SavedPostloadReport(bool okay,const char*){
+        if(current && !okay){CrossplayDiag::Mark(CrossplayDiag::ResumeFile+CrossplayGoldResume::refused);current->Fail();}
+    }
     bool ReleaseSavedObservers(){
         if(!ResumeNativeReady() || !resume_world_prepared || !world_bound)return false;
         if(!launch.host)return !start_hold_installed && !gold_local_installed;

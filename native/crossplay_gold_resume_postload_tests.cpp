@@ -8,7 +8,7 @@ uint32_t logic[100]{},main_data[4]{},priority_data[1500]{},transfers[110]{},regi
 bool allow=true;unsigned failures=0;const char* last_error=nullptr;bool Authority(){return allow;}void Report(bool ok,const char* reason){if(!ok){++failures;last_error=reason;}}
 void Setup(){
  using namespace CrossplayGoldResume;
- memset(saved.data(),0,sizeof(saved));memset(task,0,sizeof(task));memset(registry,0,sizeof(registry));memset(frame,0,sizeof(frame));invalid=attempted=validated=false;installed=true;owner=GetCurrentThreadId();saved_count=1;checkpoint_turn=300;
+ memset(saved.data(),0,sizeof(saved));memset(task,0,sizeof(task));memset(registry,0,sizeof(registry));memset(frame,0,sizeof(frame));invalid=attempted=validated=false;refused=0;installed=true;owner=GetCurrentThreadId();saved_count=1;checkpoint_turn=300;
  allow_history_guest_reset=false;original_request_resets.fill(0);verified_original_resets=0;
  global_logic=reinterpret_cast<uintptr_t>(logic);logic[0]=0xf317e0;logic[0x14c/4]=reinterpret_cast<uintptr_t>(main_data);
  main_data[0]=0xf4bb0c;main_data[1]=reinterpret_cast<uintptr_t>(priority_data);main_data[2]=reinterpret_cast<uintptr_t>(transfers);priority_data[0]=0xf4beb4;
@@ -155,9 +155,11 @@ int main(){
  check(!CrossplayGoldResume::Validate(reinterpret_cast<uintptr_t>(main_data)));
  Setup();task[6]++;check(!CrossplayGoldResume::Validate(reinterpret_cast<uintptr_t>(main_data)));
  Setup();check(!CrossplayGoldResume::Validate(reinterpret_cast<uintptr_t>(main_data)+4));
- Setup();frame[1]=reinterpret_cast<uintptr_t>(main_data);uint32_t unchanged[32]{};memcpy(unchanged,task,sizeof(task));
- CrossplayGoldResume::BeforeScheduler(frame);check(CrossplayGoldResume::attempted&&CrossplayGoldResume::validated&&!failures&&memcmp(unchanged,task,sizeof(task))==0);
- Setup();frame[1]=reinterpret_cast<uintptr_t>(main_data);task[6]++;CrossplayGoldResume::BeforeScheduler(frame);check(CrossplayGoldResume::invalid&&!CrossplayGoldResume::validated&&failures==1);
+ Setup();frame[9]=0x5a6aca;uint32_t unchanged[32]{};memcpy(unchanged,task,sizeof(task));
+ CrossplayGoldResume::BeforeTurn(frame);check(CrossplayGoldResume::attempted&&CrossplayGoldResume::validated&&!failures&&memcmp(unchanged,task,sizeof(task))==0);
+ Setup();frame[9]=0x5a6aca;task[6]++;CrossplayGoldResume::BeforeTurn(frame);check(CrossplayGoldResume::invalid&&!CrossplayGoldResume::validated&&failures==1);
+ check(CrossplayGoldResume::refused==207); // the comparison, field 7: wait
+ Setup();task[6]++;CrossplayGoldResume::BeforeTurn(frame);check(!CrossplayGoldResume::attempted&&!failures); // another caller
  // Hook lifetime tests use only owned scratch bytes, never a game image.
  unsigned char code[3][6]{};
  const auto prepare_hooks=[&](){Setup();for(unsigned i=0;i<3;++i){auto& hook=CrossplayGoldResume::hooks[i];hook.at=reinterpret_cast<uintptr_t>(code[i]);hook.size=6;
