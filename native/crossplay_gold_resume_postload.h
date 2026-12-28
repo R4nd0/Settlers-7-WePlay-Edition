@@ -37,6 +37,18 @@ inline bool Same(const Saved& a,const Saved& b){
         && a.wait==b.wait && a.group==b.group && a.bucket==b.bucket && a.parent==b.parent && a.flags==b.flags
         && a.birth==b.birth && a.last==b.last && a.player==b.player;
 }
+// The first field that differs, counted as in Saved from 1 (table) to 14 (player); 0 = the same.
+inline unsigned Difference(const Saved& a,const Saved& b){
+    const uint32_t left[]={a.table,a.id,a.state,a.base,a.cached,a.priority,a.wait,a.group,a.bucket,a.parent,a.flags,a.birth,a.last,a.player};
+    const uint32_t right[]={b.table,b.id,b.state,b.base,b.cached,b.priority,b.wait,b.group,b.bucket,b.parent,b.flags,b.birth,b.last,b.player};
+    for(unsigned i=0;i<14;++i)if(left[i]!=right[i])return i+1;
+    return 0;
+}
+// Why the check refused, for the failure line in the support package (CrossplayDiag::ResumeFile). 1 to 6: the saved rows or
+// the postload, 11 to 16: the comparison of the whole registry, 100 or 200 plus Difference: a changed field in the postload
+// or in the comparison. The first reason stays.
+inline unsigned refused=0;
+inline bool Refuse(unsigned code){if(!refused)refused=code;return false;}
 inline bool MatchesOriginalReset(const Saved& source,const Saved& live,uintptr_t object){
     if(!allow_history_guest_reset || !object || source.table!=0xf4c684 || source.state!=6 || !source.wait
         || original_request_resets[source.id&65535u]!=object)return false;
@@ -63,9 +75,9 @@ inline void __cdecl Capture(const uint32_t* frame){
     Saved row;
     if(frame[0]<0x10034 || !Read(frame[0]-0x34,row)
         || static_cast<int32_t>(row.birth)>static_cast<int32_t>(checkpoint_turn)
-        || static_cast<int32_t>(row.last)>static_cast<int32_t>(checkpoint_turn))return Reject("saved-request-source-excluded");
+        || static_cast<int32_t>(row.last)>static_cast<int32_t>(checkpoint_turn)){Refuse(1);return Reject("saved-request-source-excluded");}
     auto& previous=saved[row.id&65535u];
-    if(previous.id){if(!Same(previous,row))Reject("saved-request-repeated-source-excluded");return;}
+    if(previous.id){if(!Same(previous,row)){Refuse(2);Reject("saved-request-repeated-source-excluded");}return;}
     previous=row;++saved_count;
 }
 #ifdef S7_GOLD_RESUME_POSTLOAD_TESTING
@@ -81,16 +93,16 @@ inline bool __cdecl Preserve(const uint32_t* frame){
     if(!Word(object,table) || table!=0xf4c684)return false;
     Saved row;GoldLogisticsBinding::World world;uint32_t bound=0;
     if(invalid || !authority || !authority()){
-        Reject("saved-request-postload-authority-excluded");return false;
+        Refuse(3);Reject("saved-request-postload-authority-excluded");return false;
     }
     if(!Read(object,row)){
-        Reject("saved-request-postload-fields-excluded");return false;
+        Refuse(4);Reject("saved-request-postload-fields-excluded");return false;
     }
     if(!GoldLogisticsBinding::CaptureWorld(world) || !GoldLogisticsBinding::Task(world,row.id,bound) || bound!=object){
-        Reject("saved-request-postload-registry-excluded");return false;
+        Refuse(5);Reject("saved-request-postload-registry-excluded");return false;
     }
     const auto& source=saved[row.id&65535u];
-    if(!source.id){Reject("saved-request-postload-source-missing");return false;}
+    if(!source.id){Refuse(6);Reject("saved-request-postload-source-missing");return false;}
     if(!Same(source,row)){
         const char* reason="saved-request-postload-source-changed";
         if(source.table!=row.table)reason="saved-request-postload-table-changed";
@@ -107,7 +119,7 @@ inline bool __cdecl Preserve(const uint32_t* frame){
         else if(source.birth!=row.birth)reason="saved-request-postload-birth-changed";
         else if(source.last!=row.last)reason="saved-request-postload-last-changed";
         else if(source.player!=row.player)reason="saved-request-postload-player-changed";
-        Reject(reason);return false;
+        Refuse(100+Difference(source,row));Reject(reason);return false;
     }
     // Both original History request-class vfunc44 methods return false without
     // consulting state. The first tested save happened to contain states0/1/6;
@@ -119,25 +131,25 @@ inline bool __cdecl Preserve(const uint32_t* frame){
 inline bool Validate(uint32_t expected_main){
     GoldLogisticsBinding::World world;uint32_t begin=0,end=0;
     if(invalid || !authority || !authority() || !GoldLogisticsBinding::CaptureWorld(world)
-        || world.main!=expected_main || !Word(world.priority+0x164c,begin) || !Word(world.priority+0x1650,end))return false;
+        || world.main!=expected_main || !Word(world.priority+0x164c,begin) || !Word(world.priority+0x1650,end))return Refuse(11);
     // An early original save can have an empty or unallocated registry.
-    if(!begin && !end)return saved_count==0;
-    if(begin<0x10000 || begin>end || (end-begin)%8 || (end-begin)/8>65536)return false;
+    if(!begin && !end)return saved_count==0 || Refuse(12);
+    if(begin<0x10000 || begin>end || (end-begin)%8 || (end-begin)/8>65536)return Refuse(13);
     uint32_t matched=0,original_resets=0;
     for(uint32_t at=begin;at<end;at+=8){
-        uint32_t id=0,object=0,bound=0;if(!Word(at,id) || !Word(at+4,object))return false;
+        uint32_t id=0,object=0,bound=0;if(!Word(at,id) || !Word(at+4,object))return Refuse(14);
         if(!object)continue;
         Saved live;
         const auto& source=saved[id&65535u];
         if(!Read(object,live) || live.id!=id || !GoldLogisticsBinding::Task(world,id,bound) || bound!=object
-            || !source.id)return false;
+            || !source.id)return Refuse(15);
         if(!Same(source,live)){
-            if(!MatchesOriginalReset(source,live,object))return false;
+            if(!MatchesOriginalReset(source,live,object))return Refuse(200+Difference(source,live));
             ++original_resets;
         }
         ++matched;
     }
-    if(matched!=saved_count)return false;
+    if(matched!=saved_count)return Refuse(16);
     verified_original_resets=original_resets;
     return true;
 }
@@ -317,7 +329,7 @@ inline bool Release(){
     }
     installed=false;owner=0;authority=nullptr;report=nullptr;
     allow_history_guest_reset=false;verified_original_resets=0;original_request_resets.fill(0);
-    invalid=attempted=validated=false;checkpoint_turn=saved_count=first_pass=second_pass=0;
+    invalid=attempted=validated=false;checkpoint_turn=saved_count=first_pass=second_pass=refused=0;
     memset(saved.data(),0,sizeof(saved));hooks={};predicate_resume=scheduler_resume=0;
     return true;
 }

@@ -26,6 +26,8 @@ inline bool Ready(unsigned n){if(!ready)ready=n;return false;}
 // which the first lobby read of a room reports it: Gold ended every room after its first match there without a reason.
 constexpr unsigned CaptureFile=8000;
 inline unsigned session=0;
+// Base of the marks for a loaded match in Gold (CrossplayGoldResume::refused): why the world was not the saved one.
+constexpr unsigned ResumeFile=10000;
 inline bool Session(unsigned n){session=n;return false;}
 // Two lobby rows with the same connection or seat (Session 9, lab run 9: Gold in every room after a match). Kept are
 // the row numbers and the local values of both rows; no names and no account numbers.
