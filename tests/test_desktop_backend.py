@@ -643,6 +643,15 @@ class DesktopTests(unittest.TestCase):
                 self.assertFalse(self.set_up(root)['online_files_differ'])
                 self.assertNotEqual(self.desktop.game(),root);self.assertIsNone(refused(self.desktop.game()))
 
+    def test_an_update_remembers_the_original_game_so_that_a_later_repair_can_use_it(self):
+        # The game lies in a folder of the player's own choice, which the search for installed games does not know.
+        refused=self.online_package();source=self.fixture.source;self.spoil(source)
+        self.assertTrue(self.set_up(source)['online_files_differ'])
+        self.assertTrue(self.set_up(self.desktop.game())['online_files_differ'])
+        self.assertEqual(self.desktop.installed()['source'],str(source))
+        shutil.rmtree(source);shutil.copytree(self.pristine,source)      # the store repaired the original
+        self.assertFalse(self.set_up(self.desktop.game())['online_files_differ']);self.assertIsNone(refused(self.desktop.game()))
+
     def test_repair_leaves_the_renderer_files_to_the_renderer_setup(self):
         # Before that setup a new copy has no d3d9.dll; the old copy has the approved one, and taking it ended every repair.
         self.online_package();self.set_up(self.fixture.source);old=self.fixture.root/'old copy'

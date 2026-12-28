@@ -1496,7 +1496,7 @@ class Desktop:
                 verified=self.verify_instance(root)
                 self.record_ownership(root,verified)
                 accepted=self.online_files_accepted(root)
-            record={'format':INSTALL_FORMAT,'source':'' if managed else str(source),'container':str(base),'current':instance,
+            record={'format':INSTALL_FORMAT,'source':previous['source'] if managed else str(source),'container':str(base),'current':instance,
                     'previous':([{'container':previous['container'],'instance':previous['current']},*previous['previous']] if previous else []),
                     'package_id':self.package_id(),'renderer_policy':policy}
             self.progress('finish')
