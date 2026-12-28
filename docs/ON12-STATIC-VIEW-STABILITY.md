@@ -280,3 +280,19 @@ the old way ends in stair steps; a running settler and his shadow leave no trail
 *Device reset* at the same size: worker and still view came back by themselves. A lasting
 **size change** ended the upscaler until the next start when this was measured; since
 2026-12-25 the launcher starts a worker for the new size ([ON12-FRAME-GENERATION.md](ON12-FRAME-GENERATION.md)).
+
+### Flicker or detail that moves past (2026-12-28)
+
+The share of alternating pixels also counts fine detail that moves through a pixel. The forest view of Blazing Heat gave 9.3 to 9.5 % against
+9.0 % with DXVK, but the surplus lies on the near rock with its added cracks; the trees alone have 9.9 against 11.3 %. With the motion between
+two pictures taken out (sub-pixel shift of a small crop), what is left is the real flicker, in levels of 255:
+
+| Crop | DXVK | Remaster |
+|---|---|---|
+| Tree | 10.67 | 4.52 |
+| Meadow | 3.74 | 2.31 |
+| Near rock | 1.31 | 1.35 |
+| Middle rock | 1.48 | 1.86 |
+
+Camera moved in steps of 3 units, sharpness as in motion, 13 pairs of pictures per crop, one view. Not a recorded drive. The river of the
+same map (alternating pixels): dusk 2.2 % against 13.4 %, night 5.3 % against 12.1 %.
