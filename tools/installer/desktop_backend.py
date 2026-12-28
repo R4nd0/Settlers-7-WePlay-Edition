@@ -1967,6 +1967,11 @@ class Desktop:
         if not differences or not any(differences.values()):return
         catalog,edition=self.online_catalog(root)
         gold=edition==1
+        if not gold:
+            # WePlay's own files: set up later (the renderer) or already (the adapter), never taken from another folder. An old
+            # copy holds the renderer's files; taken from there, the renderer's own setup refused them and every repair ended.
+            for kind in ('missing','changed'):
+                differences[kind]=[name for name in differences[kind] if name.lower() not in install.GENERATED_BASE]
         approved=dict(catalog.profiles[edition-1])
         removed,replaced=set(),{}
         own=any((source/file).is_file() for file in ('gold-install.json','local-bundle.json'))

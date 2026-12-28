@@ -643,6 +643,20 @@ class DesktopTests(unittest.TestCase):
                 self.assertFalse(self.set_up(root)['online_files_differ'])
                 self.assertNotEqual(self.desktop.game(),root);self.assertIsNone(refused(self.desktop.game()))
 
+    def test_repair_leaves_the_renderer_files_to_the_renderer_setup(self):
+        # Before that setup a new copy has no d3d9.dll; the old copy has the approved one, and taking it ended every repair.
+        self.online_package();self.set_up(self.fixture.source);old=self.fixture.root/'old copy'
+        root=self.fixture.root/'new copy';shutil.copytree(self.desktop.game(),root);profile=[]
+        for name in ('Base/Bin/d3d9.dll','Base/Bin/dxvk.conf','Base/BBA/lost.bba'):
+            raw=name.encode();profile.append((name,hashlib.sha256(raw).hexdigest()));self.fixture.write(old,name,raw);(root/name).unlink(missing_ok=True)
+        catalog=SimpleNamespace(profiles=((),tuple(profile),()),renderer_adapter=lambda *_:False);tracked={}
+        with patch.object(self.desktop,'online_catalog',return_value=(catalog,2)),patch.object(self.desktop,'original_games',return_value=[old]), \
+                patch.object(self.desktop,'online_file_differences',return_value={'extra':[],'missing':[name for name,_ in profile],'changed':[]}):
+            self.desktop.approve_online_files(old,root,tracked,lambda path,digest:tracked.__setitem__(path.name,digest))
+        self.assertTrue((root/'Base/BBA/lost.bba').is_file())
+        self.assertFalse((root/'Base/Bin/d3d9.dll').exists() or (root/'Base/Bin/dxvk.conf').exists())
+        self.assertNotIn('d3d9.dll',tracked)
+
     def test_gold_copies_get_the_approved_files_and_matching_lists(self):
         import crossplay_content
         root=self.fixture.root/'gold';donor=self.fixture.root/'s7gold';sha=lambda raw:hashlib.sha256(raw).hexdigest()
