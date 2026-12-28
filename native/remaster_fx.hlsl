@@ -4,7 +4,7 @@
 // FX_LIGHTNING) on the player's PC behind the player's own shader source. Every program
 // first runs the program of the game. All strengths 0: the same result as the original.
 float4 g_FxSun   : register(c192);  // direction to the sun as seen: right, up, to the viewer; w: 1 = full level
-float4 g_FxDraw  : register(c193);  // size of one picture in the texture; z: 1 = added to the scene
+float4 g_FxDraw  : register(c193);  // size of one picture in the texture; z: 1 = added to the scene; w: 1 = added times its alpha
 float4 g_FxLight : register(c194);  // light of sun and sky; w: strength of the rain
 float4 g_FxPart  : register(c195);  // strength of smoke, fire, sky, lightning
 
@@ -129,6 +129,14 @@ float4 FxParticle(PSParticleIn i, float4 c, float soft)
     }
     c.rgb += (after - before) * i.m_FogTransmittance;
     c.a *= cover;
+    // Added light hides what lies behind it only as far as it is bright. The pictures of flames and their glow are black but
+    // opaque around the fire: that rectangle counted as covered and stayed without the light of the later passes.
+    [branch] if (g_FxDraw.w > .5f)
+    {
+        float3 light = saturate(c.rgb) * saturate(c.a);  // what the game adds; unchanged
+        c.a = FxMost(light);
+        c.rgb = light / max(c.a, 1e-4f);
+    }
     return c;
 }
 float4 FxParticlePlain(PSParticleIn i) : COLOR { return FxParticle(i, PSParticleMain(i), 1); }

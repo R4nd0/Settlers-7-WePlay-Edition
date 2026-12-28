@@ -201,6 +201,13 @@ Not before M or L shows a need: section 6 names what geometric normals lack.
   like smoke, and for `ScatteringShader`, which has no alpha of its own, the same draw is repeated once with a program that
   writes only the alpha (`CoverMist`; the one added draw). It also carries the alpha of the ground's target over into the next one. The host hands it over in the green channel of the sun mask, the worker packs both into the alpha of
   its colour texture: `lit + 2 * round(cover * 63)`. Report: `cover_frames`, `cover_draws`, `cover_kept`, `cover_mists`, `cover_hr`.
+  Added light (flames, their glow) covers as far as it is bright (2026-12-28, `FxParticle`): its cards are black but opaque, and a dark
+  rectangle stood around every fire. The program moves the brightness into the alpha; colour times alpha, what the game adds, stays.
+- The mist pass with finite numbers (2026-12-28, `on12_fog_finite.h`, `FogDraw`): `ScatteringShader` raises two terms of the view and sun
+  direction to the power -1.5. In the weather `rainy` a part of the picture behind a straight line was pure black on D3D9On12 (Amber
+  Coast, up to 22.6 % of the picture), not on DXVK. The host draws this one pass with the game's program plus the amount of the base (D3D9's
+  rule for `pow`) and a limit of 1e6: 0 % in the same ten views. Which of the two steps cures it was not separated. The zero
+  products rule of `On12WaterCompat` only covers vertex programs. Report: `fog_finite_draws`, `fog_finite_hr`.
 
 ## 5. Protocol extension
 

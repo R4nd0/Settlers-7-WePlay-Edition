@@ -442,8 +442,12 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float dusk = (1 - day) * lerp(.35f, 1, lift) * saturate(reflectiveness * 1.4f) * saturate(depth / 20);
     float2 grain_ = tex2D(g_Detail, at.yx / 215 + rough * .06f + frac(time * float2(.037f, -.029f))).xy - .5f;
     float lean = saturate(dot(-(rough * .55f + grain_ * 1.5f), g_Sun.xy) * 1.35f), ripple_ = Fade(range / 28000);
-#if OCEAN || !MORE
+#if !MORE
     color = lerp(color, min(moon * 2.4f, .6f), dusk * lerp(.19f, .08f, 1 - Fade(range / 20000)) * (.55f + .9f * smoothstep(.25f, .7f, cloud)));
+#elif OCEAN
+    // The open sea at night is a dark blue one looks into; only toward the horizon it takes the sky, without the edges of clouds.
+    color *= lerp(1, float3(.55f, .62f, .8f), 1 - day);
+    color = lerp(color, min(moon * 2.4f, .6f) * float3(.22f, .42f, .95f), dusk * (.03f + .3f * (1 - facing) * (1 - facing)) * (.85f + .3f * cloud));
 #endif
 #if MORE
 #if OCEAN

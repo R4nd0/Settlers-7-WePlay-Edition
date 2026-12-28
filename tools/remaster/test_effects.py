@@ -28,6 +28,12 @@ class EffectsTests(unittest.TestCase):
         self.assertLess(max(effects.CONSTANTS), 196)           # c196 and up: other parts of the remaster
         self.assertNotIn('register(s', OWN)                    # no sampler of its own
 
+    def test_added_light_covers_only_as_far_as_it_is_bright(self):
+        # Flames are drawn on black, opaque cards; their alpha once darkened a rectangle around every fire.
+        body = OWN[OWN.index('float4 FxParticle('):OWN.index('float4 FxParticlePlain')]
+        self.assertRegex(body, r'if \(g_FxDraw\.w > \.5f\)\s*{\s*float3 light = saturate\(c\.rgb\) \* saturate\(c\.a\);')
+        self.assertIn('blend == D3DBLEND_ONE && source == D3DBLEND_SRCALPHA ? 1.f : 0.f', CLASS)
+
     def test_the_groups_match_the_class(self):
         self.assertIn(f'Particle = {effects.PARTICLE}, Fullscreen = {effects.FULLSCREEN};', CLASS)
         self.assertEqual({group for _, _, group, _ in effects.PARTS.values()}, {effects.PARTICLE, effects.FULLSCREEN})

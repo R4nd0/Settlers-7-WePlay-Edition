@@ -15,7 +15,7 @@ SOURCES = ('on12_frame_context.h', 'on12_frame_context.cpp', 'on12_spatial_pass.
            'on12_spatial_pass.cpp', 'on12_spatial_pass.hlsl', 'on12_spatial_hook.cpp',
            'on12_spatial_hook.def', 'on12_spatial_gpu.cpp', 'water_on12_identity.h',
            'on12_output_window.h', 'on12_output_window.cpp', 'on12_output_window_fixture.cpp',
-           'on12_scene_targets.h', 'on12_scene_targets.cpp', 'on12_scene_boundary.h', 'on12_scene_abi_fixture.cpp',
+           'on12_scene_targets.h', 'on12_scene_targets.cpp', 'on12_scene_boundary.h', 'on12_fog_finite.h', 'on12_scene_abi_fixture.cpp',
            'on12_temporal_inputs.h', 'on12_temporal_inputs_fixture.cpp','on12_depth_capture.h',
            'on12_native_scope.h','on12_native_scope_fixture.cpp','on12_native_temporal.h','on12_native_temporal.cpp',
            'on12_scene_projection.h','on12_temporal.h','on12_temporal.cpp',

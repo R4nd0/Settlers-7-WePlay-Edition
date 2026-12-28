@@ -1,9 +1,10 @@
 // Part of on12_spatial_hook.cpp: how much smoke, fog, fire and falling water hide (tap 4.4
 // of docs/REMASTER-FRAME-CONTRACT.md).
-// Owns: the share the mist of the map hides, and the way of the cover through the alpha of the scene target into the green channel of
+// Owns: the finite numbers of the mist pass (on12_fog_finite.h); the share the mist of the map hides, and the way of the cover through the alpha of the scene target into the green channel of
 // the sun mask. The picture itself is not changed: only the alpha channel is written.
 // Needs the water and effect features (what they draw), the sun mask and ScreenPass.
 #pragma once
+#include "on12_fog_finite.h"
 #include "on12_spatial_hook_effects.h"
 #include "on12_spatial_hook_remaster.h"
 #include "on12_spatial_hook_sun_mask.h"
@@ -16,7 +17,8 @@ namespace {
 std::uint64_t cover_frame=0,cover_frames=0,cover_draws=0,cover_kept=0,cover_mists=0;IDirect3DSurface9* cover_target=nullptr;HRESULT cover_hr=S_FALSE;
 ComPtr<IDirect3DPixelShader9> cover_shader,cover_mist_shader;ComPtr<IDirect3DTexture9> cover_texture;ComPtr<IDirect3DSurface9> cover_surface;volatile long long cover_ticks=0;
 bool CoverDrawing()noexcept{return cover_frame==presents+1;}
-void ReleaseCover()noexcept{cover_frame=0;cover_target=nullptr;cover_shader.Reset();cover_mist_shader.Reset();cover_surface.Reset();cover_texture.Reset();}
+void ReleaseFog()noexcept;
+void ReleaseCover()noexcept{ReleaseFog();cover_frame=0;cover_target=nullptr;cover_shader.Reset();cover_mist_shader.Reset();cover_surface.Reset();cover_texture.Reset();}
 HRESULT CoverShader(){
     if(cover_shader)return S_OK;static const char source[]="sampler2D Scene:register(s0);float4 P:register(c0);float4 main(float2 uv:TEXCOORD0):COLOR0{return P.x>0?1:P.y*(1-tex2D(Scene,uv).a);}";
     ComPtr<ID3DBlob> code,messages;auto hr=D3DCompile(source,sizeof(source)-1,"on12-cover",nullptr,nullptr,"main","ps_3_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&messages);
@@ -68,10 +70,30 @@ template<class Again> void CoverMist(IDirect3DDevice9* d,Again&& again)noexcept{
     // What comes now is drawn into this target; what the ground target had so far is part of the alpha above.
     if(SUCCEEDED(cover_hr)){cover_frame=presents+1;cover_target=target;++cover_mists;}
 }
+// The mist pass itself, with the program that stays finite. For this one draw; the game's program is bound again after it.
+ComPtr<IDirect3DPixelShader9> fog_finite;IDirect3DPixelShader9* fog_finite_source=nullptr;std::uint64_t fog_finite_draws=0;HRESULT fog_finite_hr=S_FALSE;
+struct FogDraw{
+    explicit FogDraw(IDirect3DDevice9* d)noexcept{
+        if(!boundary->GroundFog()||!SceneOwn(d))return;
+        Guard guard;Scope scope;auto* raw=context->NativeDevice();
+        if(FAILED(raw->GetPixelShader(&game_))||!game_)return;
+        if(fog_finite_source!=game_.Get()){fog_finite_source=game_.Get();fog_finite.Reset();
+            try{UINT bytes=0;std::vector<std::uint32_t> source,program;fog_finite_hr=game_->GetFunction(nullptr,&bytes);source.resize(bytes/4);
+                if(SUCCEEDED(fog_finite_hr))fog_finite_hr=game_->GetFunction(source.data(),&bytes);
+                if(SUCCEEDED(fog_finite_hr))fog_finite_hr=On12Graphics::FogFinite::Generate(source,program)?raw->CreatePixelShader(reinterpret_cast<const DWORD*>(program.data()),&fog_finite):E_UNEXPECTED;
+            }catch(...){fog_finite_hr=E_OUTOFMEMORY;}}
+        if(fog_finite&&SUCCEEDED(raw->SetPixelShader(fog_finite.Get()))){raw_=raw;++fog_finite_draws;}
+    }
+    ~FogDraw(){if(raw_){Guard guard;Scope scope;raw_->SetPixelShader(game_.Get());}}
+    FogDraw(const FogDraw&)=delete;FogDraw& operator=(const FogDraw&)=delete;
+private:
+    IDirect3DDevice9* raw_=nullptr;ComPtr<IDirect3DPixelShader9> game_;
+};
+void ReleaseFog()noexcept{fog_finite.Reset();fog_finite_source=nullptr;}
 struct CoverFeature:On12Graphics::HookFeature {
     static void Release(IDirect3DDevice9*)noexcept{ReleaseCover();}
     static void Stop(IDirect3DDevice9*)noexcept{ReleaseCover();}
-    static void Report(std::ostringstream& text){text<<",\"cover_frames\":"<<cover_frames<<",\"cover_draws\":"<<cover_draws<<",\"cover_kept\":"<<cover_kept<<",\"cover_mists\":"<<cover_mists<<",\"cover_hr\":"<<static_cast<long>(cover_hr)<<",\"cover_ticks\":"<<cover_ticks;}
+    static void Report(std::ostringstream& text){text<<",\"fog_finite_draws\":"<<fog_finite_draws<<",\"fog_finite_hr\":"<<static_cast<long>(fog_finite_hr);text<<",\"cover_frames\":"<<cover_frames<<",\"cover_draws\":"<<cover_draws<<",\"cover_kept\":"<<cover_kept<<",\"cover_mists\":"<<cover_mists<<",\"cover_hr\":"<<static_cast<long>(cover_hr)<<",\"cover_ticks\":"<<cover_ticks;}
     // From the first such draw to the composite the alpha of the scene is the share of the scene that still
     // shows. Smoke, fog, clouds, fire and falls multiply it by 1 - alpha; every other draw leaves it alone.
     struct Draw {

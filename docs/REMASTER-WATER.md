@@ -81,11 +81,12 @@ Small ponds and lakes show more of their own body colour and calmer, larger ripp
 - **Moonlight (additions, river and border).** `Moonlit()` works with the game's own river normals (s0, a little
   blurred for longer glints), its direction of the light (c5), its view vector and its picture of the sky (s5). So the pale
   lane and the glints lie where the original has them; its foam is silver. Beside them the water is dark blue: the bed
-  shows through less and the water body loses its light. It replaces the own path of moonlight. The ocean keeps
-  its sheen and glints, the levels without additions stay as they were. By day the branch is not entered.
+  shows through less and the water body loses its light. It replaces the own path of moonlight. The ocean keeps its
+  glints. Its sheen (2026-12-28) is dark blue and grows only toward the horizon: the pale one with the edges of clouds made the sea
+  grey-brown and hid the islands (Amber Coast, `weather.night`: 34,46,75; now 9,22,54; the original 8,16,36). The levels without additions stay as they were. By day the branch is not entered.
 - **Falls under a blue sun, moon or sky** (also in the shade of a clear day, campaign map 6) stay white: they take its strength and only a little of its colour. At night they keep the blue.
 - Seen in the game on campaign map 4 (night), 6, 7 and 8 (rainy, and 8's own weather). `weather.set(weather.rainy, 1)` on the
-  night map also turns it into day; `weather.night` turns a day map into night (map 7 looked at), `weather.nightRainy` exists and was not looked at. Ocean, lava and
+  night map also turns it into day; `weather.night` turns a day map into night (map 7 looked at), `weather.nightRainy` and the ocean were looked at on Amber Coast (2026-12-28). Lava and
   basins at night follow the same rule but were not looked at there.
 
 ### The additions: ocean, falling water, shores, basins, lava

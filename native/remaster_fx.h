@@ -117,12 +117,12 @@ class Effects {
         viewed = particle;
         return prepared = SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], Constants));
     }
-    // Size of one picture in the texture (the game's vertex constants c40, c41) and whether the draw is added to the scene.
+    // Size of one picture in the texture (the game's vertex constants c40, c41), whether the draw is added to the scene and whether times its alpha.
     bool Describe(IDirect3DDevice9* device) {
-        float frame[2][4]{}; DWORD blend = 0;
-        if (FAILED(device->GetVertexShaderConstantF(40, frame[0], 2)) || FAILED(device->GetRenderState(D3DRS_DESTBLEND, &blend))) return false;
+        float frame[2][4]{}; DWORD blend = 0, source = 0;
+        if (FAILED(device->GetVertexShaderConstantF(40, frame[0], 2)) || FAILED(device->GetRenderState(D3DRS_DESTBLEND, &blend)) || FAILED(device->GetRenderState(D3DRS_SRCBLEND, &source))) return false;
         const bool parts = frame[1][0] > 0 && frame[0][0] > .01f && frame[0][0] <= 1 && frame[0][1] > .01f && frame[0][1] <= 1;
-        const float wanted[4] = {parts ? frame[0][0] : 1, parts ? frame[0][1] : 1, blend == D3DBLEND_ONE ? 1.f : 0.f, 0};
+        const float wanted[4] = {parts ? frame[0][0] : 1, parts ? frame[0][1] : 1, blend == D3DBLEND_ONE ? 1.f : 0.f, blend == D3DBLEND_ONE && source == D3DBLEND_SRCALPHA ? 1.f : 0.f};
         if (!std::memcmp(wanted, drawn, 16)) return true;
         std::memcpy(drawn, wanted, 16);
         return SUCCEEDED(device->SetPixelShaderConstantF(DrawConstant, wanted, 1));
