@@ -96,7 +96,10 @@ Small ponds and lakes show more of their own body colour and calmer, larger ripp
   shone. Spray now hands light round to its far side (`sun * .5 + .5`), the night factor is 1.75 instead of .82, and at dusk (`evening`, as
   in the river) a little of the red stays. Seen on Whitewater Falls, Wolffelden and Grassland Mesa at dusk and night; also rain and clear weather.
 - **All 27 skirmish maps beside DXVK (2026-12-28):** 23 of them from four views round the start castle, own weather, rain, dusk and night.
-  Pictures at the start of a match, camera at rest. Campaign maps were not part of it.
+  Pictures at the start of a match, camera at rest. The 19 campaign, scenario and
+  Rise of the Rebellion maps followed the same day with the same views. Only finding there: the shaded slopes of the volcano maps were nearly
+  black. `Finish` in `native/remaster_look.hlsl` now lifts surroundings below .10 by up to 2.4 times; black stays black. Mean brightness
+  (of 255) of The Final Frontier 24.7 to 30.4 (own weather), of Wolffelden 87.8 to 88.1. Flicker was not measured again for this step.
 - **Falls under a blue sun, moon or sky** (also in the shade of a clear day, campaign map 6) stay white: they take its strength and only a little of its colour. At night they keep the blue.
 - Seen in the game on campaign map 4 (night), 6, 7 and 8 (rainy, and 8's own weather). `weather.set(weather.rainy, 1)` on the
   night map also turns it into day; `weather.night` turns a day map into night (map 7 looked at), `weather.nightRainy` and the ocean were looked at on Amber Coast (2026-12-28). Lava and

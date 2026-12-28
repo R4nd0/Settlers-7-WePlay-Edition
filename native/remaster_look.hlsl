@@ -291,6 +291,9 @@ void Base(int2 p,int spread){
         // The light of the sky that fills it is blue: without it a meadow in the shade went brown.
         const float deep=smoothstep(.02,.07,y)*(1-smoothstep(.20,.36,y));
         c=c*(1+.2*deep)+float3(.004,.010,.030)*deep*smoothstep(.03,.12,dot(c,Luminance));
+        // The slopes of the volcano maps lie below that: drawn in full, but at 2 to 10 of 255 nobody sees it. Only a factor, so
+        // that the unexplored land stays black.
+        c*=1+1.4*(1-smoothstep(.015,.10,y));
         c=lerp(plain,c,clear);
     }
     float noise=(Noise(id.xy,0)+Noise(id.xy,71.3)-1)*g_finish.w/255;  // triangular, against banding of the 8-bit source
