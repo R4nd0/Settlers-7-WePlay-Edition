@@ -819,6 +819,22 @@ George is map dependent (6.7k on the first four maps, 10.6k here). Both series t
 | Lord George II | 13 | 8,504 | 7,630 | 3 |
 | Lady Ute | 15 | 7,565 | 7,694 | 1 |
 
+### Known limits of the shipped packs (December 2026, found in the native code)
+
+Details in [AI-NATIVE-REFERENCE.md](AI-NATIVE-REFERENCE.md), sections 4 and 5. Nothing
+was changed in the packs yet; both corrections change the balance and need lab matches.
+
+- **Goals named like shared goals do not replace them, both run.** Affected in every AI:
+  `Forester`, `GoodGrain`, `GoodPlainFood`, `GoodWater`, `Population`, `TrainGenerals`;
+  also `GoodCoin` (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II), `GoodWool`
+  (Lady Ute, Lord George II), `GoodCloth` and `GoodGarment` (Lady Ute), `GoodBeer`,
+  `GoodIron` and `GoodWeapon` (Highpriest Fab). Limits in our copies, such as the forester
+  limit, the gate of the well or the smaller housing buffer, do not hold back the shared goal.
+- **Two food boosts.** Every AI has an own food boost goal beside the shared `FoodBoost`.
+  Match 332 shows both active at once, the combination that failed in the smelter test above.
+- **Goal policies without effect.** `_goal_policies` for `ResearchTech`, `TrainGenerals`,
+  `GarrisonClerics` and `SendExpeditions` are ignored, because these goals use `DefaultONE`.
+
 ### Final state of the five AIs
 
 Shipped as XML only (no Lua policies); lab switches stay off: `WEPLAY_EARLY_GOLDSMITH`,

@@ -6,9 +6,10 @@ for people who change the AI XML, the Lua side or the native adapter.
 **Evidence.** Everything here was read from the unencrypted History/Gold
 executable (SHA-256 `76ae5c8a…bf5ab`, image base `0x400000`) with
 `tools/ai-modding/native_map.py` and `native_pseudo.py`. Addresses are Gold
-addresses. Statements marked *(open)* were not settled by reading. **Nothing in this file has been
-confirmed in a running match yet**; test a finding in the lab before a release
-depends on it. Names of
+addresses. Statements marked *(open)* were not settled by reading. Statements marked **(seen in game)**
+were compared with the goal lists that lab matches 311 and 332 recorded through
+`AI.GetGoals`. **Everything else has not been confirmed in a running match**;
+test it in the lab before a release depends on it. Names of
 functions are ours unless they come from RTTI or from a string in the program.
 No code of the game is reproduced here.
 
@@ -118,10 +119,17 @@ nothing. Then, for `Config\AI\<folder>`:
    types that are still missing. A strategy therefore replaces a shared
    analyzer by listing the same type with its own `Config`.
 3. Every `*.xml` of `Shared\Goals`, then every `*.xml` of `<folder>\Goals`
-   (`GoalMgr_Load` `0xb4a9d0`). **There is no replacement by file name.** A file
-   that has the same name in both folders gives two goals that both run. To
-   change a shared goal, change the shared file or make the shared goal
-   unreachable for this AI; do not put a second copy into the strategy folder.
+   (`GoalMgr_Load` `0xb4a9d0`). **There is no replacement by file name (seen in
+   game: match 311 lists `GoodCoin.xml` and `GoodGrain.xml` twice).** Both goals
+   run, and the one that wants more wins in practice.
+
+**Replacing a shared goal for one strategy:** give the own copy a new file name and
+set the name of the shared goal to 0 in the strategy's `Preferences.xml`, for
+example `<Variable><Name>GoodCoin</Name><Value>0.0f</Value></Variable>`. A goal's
+significance is multiplied by the preference with its name (the original
+`Shared/Preferences.xml` says so in a comment), so it stays below `MinValidity`.
+With equal names the preference would switch off both. *(The recipe follows from the
+code; not yet tested.)*
 
 `CPlayerAI` is 0x204 bytes. Fields that matter to an adapter:
 
@@ -145,6 +153,19 @@ nothing. Then, for `Config\AI\<folder>`:
 | `Normal` | 1 | 10 | 5 |
 | `Low` | 2 | 50 | 10 |
 | `DefaultONE` | 3 | 80 | 10 |
+
+The four groups and the limit of two active `High` goals were **seen in game**.
+
+**A goal whose `DecisionVariable` is `DefaultONE` always goes to group 3; its
+`Policy` is ignored** (`0xb5245e`; seen in game: match 332 lists them there although
+their files say `Low`). In the original files these are `BuildFortifications`,
+`FoodBoost`, `GarrisonClerics`, `ReConnectBuildings`, `ResearchTech`,
+`SendExpeditions`, `TrainGenerals`, `UpgradeStreets` and `UseReward`. The goals of
+the generals share the group and its 10 places. To move such a goal, give it an own
+decision variable with a rule.
+
+All 28 `Good…` goals are `High`. An AI therefore works on **two goods at a time**, and
+a goal that runs long, such as a building waiting for material, blocks one of the two.
 
 "Round" is the interval in the constructor (`0xb4a320`). One update examines
 `goals / interval` goals, at least one, and updates come every 4th turn. With 61
@@ -416,21 +437,21 @@ storehouse and castle and 0.8 for the area. XML cannot change them.
 ## 11. Victory point goals
 
 `CAnalyzeVPStatus` (`0xb71dd0`) creates a goal with policy `Low` for every active
-victory point that the player or team does not hold. The factory `0xb501a0` picks
+victory point that the player or team does not hold (group seen in game). The factory `0xb501a0` picks
 the plan by the type of the victory point:
 
 | Type | Plan | `MinValidity` |
 |---|---|---|
-| 1 | takes the sector, resource or slot | 0.25 |
+| 1 upgrade level | `CPlanUpgradeConsumer` for the building group | 0.25 |
 | 3 | fulfils the quest, one plan per camp that offers it | 0.75 |
 | 4 | statistic, see below | 0.25; technologies 0 |
-| other | none | |
+| other (town sectors, technology, castle) | none, reached only as a side effect | |
 
 | Statistic | What the AI does |
 |---|---|
 | Population | `StorehouseUpgradeNeed` +1.0 |
 | Realm | `MilitaryExpansionNeed` +1.0 |
-| Army | trains one fixed unit type |
+| Army | nothing: the validity of the plan is always 0 |
 | Culture | `CultureNeed` +1.0, only while the gap is small |
 | Stock | sets the good's `Need` to 0.5 until the gap is about 10% |
 | Technologies | research, only when at most 2 are missing |
@@ -560,7 +581,8 @@ offsets over.** The Steam executable is encrypted on disk and is not mapped.
 
 | Goal | Place |
 |---|---|
-| AI reacts faster | fewer `Normal` goals, or `Policy` `High` for the few important ones (section 5) |
+| AI reacts faster | fewer `Normal` goals, or `Policy` `High` for the few important ones; no effect on `DefaultONE` goals (section 5) |
+| Replace a shared goal | new file name plus preference 0 for the shared one (section 4) |
 | More or earlier attacks | `SuperiorityPref` lower, `Aggressive`, `MilitaryExpansionNeed` |
 | Generals go for victory points | `VPRatio` of `SectorConquerValue` |
 | AI hoards or lacks a good | `<Good>PrefStock`, `<Good>PrefValue`; look at the strict cost rule first |
