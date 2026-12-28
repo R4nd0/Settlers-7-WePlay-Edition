@@ -146,6 +146,19 @@ float3 Drops(float2 at, float cell, float beat)
     return float3(o / max(r, 1e-3f), 1) * wave;
 }
 
+// 1 where the sheets of a fall hang near this place.
+float Sheets(float2 at, float height)
+{
+    float near_ = 0;
+    [unroll] for (int n = 0; n < 8; ++n)
+    {
+        float4 line_ = g_Feet[n * 2], place = g_Feet[n * 2 + 1];
+        float2 ab = line_.zw - line_.xy, p = at - line_.xy, o = p - ab * saturate(dot(p, ab) / max(dot(ab, ab), 1));
+        near_ = max(near_, place.z * saturate((height - place.x + 200) / 100) * saturate((place.y + 300 - height) / 100) * saturate(2 - length(o) / 350));
+    }
+    return near_;
+}
+
 // Falling water lands here: x foam, y mist, zw slope of the rings that run away from it.
 float4 Foot(float2 at, float plane_, float time, out float2 way)
 {
@@ -543,7 +556,18 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     // Where the bank is steep or far the wet strip is narrower than a pixel: there the water sets in over the first pixels.
     // Only beside a bank: a crest under water has the same jump in depth and showed as a thin line of ground.
 #if !OCEAN
-    color = lerp(color, ground, cliff * .8f);     // the wall behind a fall is thin, as in the original
+    [branch] if (cliff > .01f)
+    {
+        // Behind the sheets of a fall the wall is thin, as in the original. Where none hangs before it the river itself falls:
+        // threads drawn out along the height, laid out by both sides of the map so that no direction of the wall smears.
+        float bare = 1 - Sheets(at, world.z), level = max(log2(range / 1400), 0);
+        float2 side = face.yx * face.yx; side /= max(side.x + side.y, 1e-3f);
+        float wideT = dot(side, float2(tex2Dlod(g_Detail, float4(at.x / 610, world.z / 15000 + time * .055f, 0, level)).z, tex2Dlod(g_Detail, float4(at.y / 610 + .4f, world.z / 15000 + time * .055f, 0, level)).z));
+        float fineT = dot(side, float2(tex2Dlod(g_Detail, float4(at.x / 170, world.z / 9000 + time * .10f, 0, level)).z, tex2Dlod(g_Detail, float4(at.y / 170 + .4f, world.z / 9000 + time * .10f, 0, level)).z));
+        float thread = smoothstep(.22f, .78f, wideT * .45f + fineT * .55f);
+        color = lerp(color, ground, cliff * .8f * (1 - bare));
+        color = lerp(color, lit * lerp(float3(.36f, .44f, .50f), 1.04f, thread), cliff * bare * .96f * g_Look.y);  // the foam of the flat river stays out of it
+    }
 #endif
     color = lerp(ground, color, smoothstep(0, 1, depth / (step_ * 5 * saturate(close * 4) + 1)));
 #else
