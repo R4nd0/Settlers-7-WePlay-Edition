@@ -9,7 +9,7 @@ Download and first steps: [start page](../README.md).
 |---|---|---|
 | use the launcher, set it up, get help / Launcher bedienen, einrichten, Hilfe | [Launcher guide](LAUNCHER-GUIDE.md) | Deutsch |
 | play on the home network / im Heimnetz spielen | [LAN players](LAN-PLAYERS.md) · [LAN-Spieler](LAN-SPIELER.md) | English · Deutsch |
-| play over the Internet / über das Internet spielen | [WePlay Online in the start page](../README.md) · [latest release notes](RC4.21-RELEASE-NOTES.md) | both |
+| play over the Internet / über das Internet spielen | [WePlay Online in the start page](../README.md) · [latest release notes](RC4.22-RELEASE-NOTES.md) | both |
 | save and continue a multiplayer match / Mehrspielerpartie fortsetzen | [Saved games](network/SAVED-GAMES.md#for-players) | English |
 | choose the picture settings / Grafik einstellen | [Picture quality](VISUAL-QUALITY.md) | English |
 | choose the game's language / Spielsprache wählen | [Game language](GAME-LANGUAGE.md) | English |

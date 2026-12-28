@@ -1,8 +1,8 @@
 # Settlers 7: WePlay Edition
 
-**[Windows x64 — rc4.21 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.21/Setup.exe)** · **[Linux x64 — rc4.11](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz)**
+**[Windows x64 — rc4.22 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.22/Setup.exe)** · **[Linux x64 — rc4.11](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz)**
 
-[Windows release notes](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.21) · [Windows SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.21/SHA256SUMS) · [Linux SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/SHA256SUMS) · [Discord](https://discord.gg/j2eQgVzssc)
+[Windows release notes](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.22) · [Windows SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.22/SHA256SUMS) · [Linux SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/SHA256SUMS) · [Discord](https://discord.gg/j2eQgVzssc)
 
 The Windows launcher defaults to **Stable**. Switch to **Development** under **Updates → Release channel**. [Release channels and branches](docs/RELEASE-CHANNELS.md)
 
@@ -56,7 +56,7 @@ New surfaces for ground, rock, water, plants and buildings, richer light and sha
 
 ## Deutsch
 
-Mit **[Setup.exe für rc4.21 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.21/Setup.exe)** installierst oder aktualisierst du WePlay für **Gold Edition 1.12.1396, Ubisoft History Edition und Steam History Edition**. WePlay verwendet deine Originaldateien, um eine getrennte Spielkopie mit eigenem Profil anzulegen.
+Mit **[Setup.exe für rc4.22 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.22/Setup.exe)** installierst oder aktualisierst du WePlay für **Gold Edition 1.12.1396, Ubisoft History Edition und Steam History Edition**. WePlay verwendet deine Originaldateien, um eine getrennte Spielkopie mit eigenem Profil anzulegen.
 
 Unter **Updates → Release-Kanal** kannst du zwischen **Stable** und **Development** wechseln.
 
