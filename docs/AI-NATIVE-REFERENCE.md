@@ -1,0 +1,580 @@
+# Native AI reference (`EAI` / `CAI`)
+
+How the computer players of The Settlers 7 work inside the executable, written
+for people who change the AI XML, the Lua side or the native adapter.
+
+**Evidence.** Everything here was read from the unencrypted History/Gold
+executable (SHA-256 `76ae5c8a…bf5ab`, image base `0x400000`) with
+`tools/ai-modding/native_map.py` and `native_pseudo.py`. Addresses are Gold
+addresses. Statements marked *(open)* were not settled by reading. **Nothing in this file has been
+confirmed in a running match yet**; test a finding in the lab before a release
+depends on it. Names of
+functions are ours unless they come from RTTI or from a string in the program.
+No code of the game is reproduced here.
+
+## 1. The layers
+
+```
+analyzers (functors)      read the game state, write variables
+        v
+variable server           one per player: "<Good>Stock", "MilitaryValue", ...
+preference server         one per player: Preferences.xml, "<Good>PrefStock", ...
+        v
+fuzzy module per goal     variables -> decision variable (0..1)
+        v
+goals in 4 policy groups  significance = decision x preference x penalty
+        v
+plans of a goal           validity check, first valid one runs, next one on failure
+        v
+tasks                     the actual orders (build, upgrade, train, research)
+```
+
+Separate from that chain: the general state machine, the cleric and trader
+priority managers and five influence maps.
+
+## 2. Time slicing
+
+| What | When |
+|---|---|
+| `CMain::Update` `0xae7be0` | every logic turn |
+| `CPlayerAI::Update` `0xae9ca0` | every 4th turn per player: players 1/2, 3/4, 5/6, 7/8 take turns |
+| Analyzers and active goals | every turn on Normal and Hard, every 6th turn on Easy |
+| New goals (`0xb4b030`) | inside `CPlayerAI::Update`; Easy six times rarer |
+| Cleric and trader priorities | when more than 25 turns passed since the last run |
+| Hard only | reward `AICheatReward` every 1,800 turns |
+
+Analyzers run in the order of a sorted map, and one that reports "not finished"
+ends the pass; the next turn continues there. Values of one pass can therefore
+be a few turns apart, and an expensive analyzer delays all later ones.
+
+## 3. Fuzzy layer
+
+* A variable is a base value plus the sum of its modifiers
+  (`GetVariableValue` `0xaef540`). Modifiers are small objects that expire
+  (`VarServer_UpdateModifiers`). An analyzer overwrites the base value, a
+  modifier survives that.
+* Input values are clamped to the smallest and largest bound of the variable's
+  sets before the memberships are calculated.
+* Set types in the XML (`FLV/SetList/Set/Type`): `0` singleton (rectangle:
+  1 between the bounds), `1` triangle, `2` left shoulder, `3` right shoulder.
+  The saddle class exists but cannot be reached from XML.
+* Terms: `CFuzzySetProxy` (`Name` = `Variable::Set`), `CFuzzyOperatorAND`
+  (minimum), `CFuzzyOperatorOR` (maximum), `CFuzzyHedgeVery`,
+  `CFuzzyHedgeFairly`.
+* Defuzzification (`0xb894e0`) is a centroid with 15 samples over the range of
+  the output variable. No rule fired means 0.
+
+### Goals with `<Good>` instead of rules
+
+A goal file that names a `Good` gets its fuzzy module from code
+(`0xb50420`). It decides `<Good>Need` from two inputs.
+
+| Input | Sets (min, peak, max) |
+|---|---|
+| `<Good>StockByRequestRatio` | ExtremLow ≤0.1..0.2; VeryLow 0.01..0.2-0.5..0.75; Low 0.5, 0.75, 1; Normal 0.75, 1, 1.25; High 1, 1.25 and more; NA 5 and more |
+| `<Good>ProdByConsRatio` | NA about -1; Low up to 1, ending 1.25; Normal 1..1.25 and more, up to 1.5; High 1.5 and more |
+| `<Good>Need` (output) | Low 0..0.4; Normal 0.1, 0.4, 0.7; High 0.4, 0.7, 0.8; VeryHigh 0.7, 0.8, 0.9; ExtremHigh 0.8, 0.9, 1 |
+
+Resulting `Need`:
+
+| Stock/requests | production/consumption NA | Low | Normal | High |
+|---|---|---|---|---|
+| ExtremLow | ExtremHigh | ExtremHigh | ExtremHigh | ExtremHigh |
+| VeryLow | VeryHigh | ExtremHigh | High | Normal |
+| Low | High | VeryHigh | Normal | Normal |
+| Normal | Normal | Normal | Normal | Low |
+| High | Low | Normal | Low | Low |
+| NA | Low | Low | Low | Low |
+
+### Variables per good, unit or building group
+
+`0xb3d7e0` creates these names for every item: `ProdRate`, `ConsRate`,
+`ProdByConsRatio`, `Need`, `Production`, `Stock`, `Requests`,
+`StockByRequestRatio`, `PlannedProduction`, `Value`, `PrefValue`, `PrefStock`.
+`0xb3d260` does the same for resources: `ResourceNeed`, `ResourceValue`,
+`ResourcePrefValue`. `PrefValue`, `PrefStock` and `ResourcePrefValue` live in
+the preference server and can be set in `Preferences.xml`.
+
+Helpers that nearly every plan uses:
+
+| Function | Meaning |
+|---|---|
+| `0xb40a80` free stock | `PrefStock` = 0: `Stock - Requests > 0`; otherwise `Stock - Requests >= PrefStock` |
+| `0xb40bf0` production covers | statistics: production at least 1 and `production - consumption x factor >= 0` |
+| `0xb405d0` can obtain | a producer exists, or for one recipe every ingredient has a producer or stock |
+| `0xb40cc0` raise need | adds a modifier to `<Good>Need` (missing ingredients recursively with 0.75 of the amount) |
+| `0xb40f30` raise stock target | raises `<Good>PrefStock` permanently to at least 5, recursively for missing ingredients |
+| `0xb41190` find training building | cheapest recipe over the ingredients' `Value`, own building with enough level |
+
+
+## 4. Loading an AI
+
+`0xae80d0` (`CMain`: add AI) receives player, folder, difficulty (0 Easy,
+1 Normal, 2 Hard) and `AllowHumanAttack`. The folder name `Empty` creates
+nothing. Then, for `Config\AI\<folder>`:
+
+1. `Shared\Preferences.xml`, then `<folder>\Preferences.xml` (later values win).
+2. `<folder>\Functors.xml`, then from `Shared\Functors.xml` only the analyzer
+   types that are still missing. A strategy therefore replaces a shared
+   analyzer by listing the same type with its own `Config`.
+3. Every `*.xml` of `Shared\Goals`, then every `*.xml` of `<folder>\Goals`
+   (`GoalMgr_Load` `0xb4a9d0`). **There is no replacement by file name.** A file
+   that has the same name in both folders gives two goals that both run. To
+   change a shared goal, change the shared file or make the shared goal
+   unreachable for this AI; do not put a second copy into the strategy folder.
+
+`CPlayerAI` is 0x204 bytes. Fields that matter to an adapter:
+
+| Offset | Content |
+|---|---|
+| +00 / +04 / +05 | difficulty / `AllowHumanAttack` / player |
+| +08 / +0c | turn of the last `Update` / of the last goal update |
+| +24 / +28 | id of the variable server / preference server |
+| +2c / +7c | cleric / trader priority manager |
+| +cc | five influence maps, 0x38 bytes each |
+| +1e8 / +1ec | analyzer manager / goal manager |
+| +1f0 | sector table (section 9) |
+
+## 5. Goals
+
+### Policy groups
+
+| `Policy` | Group | Round over all goals | Active at the same time |
+|---|---|---|---|
+| `High` | 0 | every update | 2 |
+| `Normal` | 1 | 10 | 5 |
+| `Low` | 2 | 50 | 10 |
+| `DefaultONE` | 3 | 80 | 10 |
+
+"Round" is the interval in the constructor (`0xb4a320`). One update examines
+`goals / interval` goals, at least one, and updates come every 4th turn. With 61
+`Normal` goals that is 6 per update, so a goal is examined about every 40 turns.
+The number of `Normal` goals therefore changes how quickly every one of them
+reacts. A group whose slots are all taken is not evaluated at all; new `High`
+goals wait until one of the two running ones ends.
+
+### Life of a goal
+
+1. `CGoal_Update` (`0xb5c340`) runs the fuzzy module. Significance = decision
+   variable x preference with the name of the goal x penalty factor. Below
+   `MinValidity` the goal is invalid.
+2. A valid inactive goal asks every plan for its validity and keeps those above
+   0, sorted; the plan's own penalty is subtracted.
+3. The group starts its most significant goals until the slots are full.
+4. An active goal runs its plan. If a plan fails, the next valid one follows.
+   Without a next plan the goal has failed.
+5. If an active goal becomes invalid, it is aborted only if the plan permits it
+   (vtable entry 7).
+
+| Event | Penalty (falls linearly to nothing) |
+|---|---|
+| Goal succeeded | 100 turns |
+| Goal failed or aborted | 300 turns |
+| Plan failed | 50 turns, 50 more for each further failure, at most 150; success clears it |
+
+### Goal object (0x68 bytes)
+
++04 flags (1 valid, 2 active, 4 disabled), +08 significance, +0c last update,
++10 player, +14 plan vector, +24 selected plan, +28 valid plans, +38/+3c penalty
+start/duration, +40 `MinValidity`, +44 decision variable, +48 preference,
++4c debug name, +5c goal id, +64 fuzzy module.
+
+## 6. Plans
+
+### Interface
+
+| Entry | Meaning |
+|---|---|
+| 0 / 1 / 2 | destructor / class id / type query |
+| 3 / 4 | save and load / version of the saved form |
+| 5 | start; result 2 = cannot start |
+| 6 | reset at the end |
+| 7 | may be aborted when the goal becomes invalid |
+| 8 | debug text |
+| 9 | release what is held, on abort |
+| 10 | validity, 0 = not possible |
+| 11 | read the `Plan` element of the XML |
+| 12 | execute: 0 running, 1 done, 2 failed |
+| 13, 14 | extra entries: placement search, building the state machine |
+
+`CPlan` base: +08 task list, +10 current task, +14 player, +18 validity,
++1c/+20 penalty, +24 status text, +34 successes, +38 failures, +3c last update.
+The status text is what the plan last reported ("Blueprint not available"); it
+is the quickest way to see in a live process why a goal does not run.
+
+Plans with an own state machine call their action functions with 0 on entering a
+state, 1 on every update and 2 on leaving.
+
+### Two cost rules
+
+Plans check costs in one of two ways, and this decides how early an AI acts:
+
+* **Strict:** every cost good needs free stock above `PrefStock`, or a
+  production of at least 1.2 times the consumption. Used by
+  `CPlanUpgradeConsumer`, `CPlanBuildFortifications`, `CPlanFullfillQuest`. On
+  failure the plan raises the `Need` of the missing good.
+* **Loose:** the good can be obtained at all. Used by
+  `CPlanUpgradeBaseBuilding` and most others. The order is given, and the
+  building site waits for the goods.
+
+### Plan catalogue
+
+| Plan | Valid when | Does |
+|---|---|---|
+| `CPlanUpgradeConsumer` | own building of the `Group`, not at the maximum, not being upgraded, blueprint present, strict costs | upgrade; on start `PrefStock` of the next level's goods rises to 5 |
+| `CPlanUpgradeBaseBuilding` | fewer than two upgrades of this plan running, loose costs, blueprint | upgrade |
+| `CPlanBuildFortifications` | own sector with the highest threat, at least the sector limit; strict costs, blueprint | upgrade of the sector's fortification |
+| `CPlanTrainGeneral` | fewer generals than allowed; a training building; `MilitaryValue < SuperiorityPref x EnemyMilitaryValue`; at least one general has a full army | trains the next general of the `Generals` list |
+| `CPlanTrainUnit` | the general exists; its army is weaker than `EnemyMilitaryValue x SuperiorityPref`, or `<General>SiegeWeaponNeed` is above 0 | distributes the next recruits by the `SettlerList` weights; types without goods get none |
+| `CPlanFoodBoost` | always | every `CheckIntervall` turns lowers the food setting of the least valuable workshops when food is short, raises the best ones when there is a surplus. Never ends and works on all workshops: only one goal may use it |
+| `CPlanFullfillQuest` | goods or settlers of the quest present, strict | reserves, delivers |
+| `CPlanUseDeliveryQuest` | trade post; the best trade is rated above 1.5 | trade until the rating falls below 1.5 |
+| `CPlanUseConsumer` | a consumer building whose recipe gives the wanted good; recipe cost at most output x `Value` | switches the production of that building on |
+| `CPlanGarrisonCleric` | a cleric type that can be trained; own fortification sector | orders the clerics with priority 4, sends them |
+| `CPlanResearchTechnology` | technology analyzer found one | state machine below |
+
+A missing blueprint raises `CultureNeed` by a modifier (+1.0, for
+fortifications +0.75). Missing blueprints are therefore the reason why an AI
+builds prestige objects.
+
+**Rating of a trade** (`0xb1ddd0`): sum of `Value` received divided by the sum of
+`Value` given. A good's `Value` follows its scarcity, so the same trade changes
+its rating during the match.
+
+**`CPlanResearchTechnology`:**
+`Evaluate all available Technologies` -> `Order needed clerics` ->
+`Send clerics and wait` -> finished. It returns to the evaluation when another
+player outbids it, when a new level of the church makes better clerics
+available, and after 1,800 turns of waiting for clerics. The rating combines the
+clerics' cost with the distance to a victory point, weighted by the preference
+in `VPRatio`; a technology that completes a victory point at once is taken
+immediately. Technologies within two steps of a victory point get cleric
+priority 1, all others 2.
+
+**Placement plans** (building, workshop, prestige object, doodad) evaluate all
+sites over several updates, then place, connect to the road network and, for
+buildings, wait until construction is finished. `CPlanPlaceWorkshop` looks for a
+free slot at an existing base building first. If the slot is not good enough it
+places a new base building, connects it and compares: if the old slot is still
+better, the new building is demolished again. A building that cannot be connected
+is demolished as well.
+
+## 7. Clerics and traders
+
+Both priority managers (`+2c`, `+7c` of `CPlayerAI`, same class) hold a list of
+requests with up to three unit types each. Requests are ordered by priority
+number (smaller first), then by cost. Every run (`0xb37be0`):
+
+1. If the first request lacks units, they are trained for it; clerics already in
+   training that nobody needs are cancelled.
+2. Otherwise, up to the settler limit, the manager trains the type whose share is
+   furthest below its share of `PrefStock`.
+
+A plan with a request that is not first gets its units only if enough remain for
+the first one. Garrison duty (priority 4) therefore waits for research.
+
+## 8. The general
+
+Every general has his own goal (`DefaultONE`), created by the analyzer
+`CAnalyzeGenerals`. Its `Config` in `Functors.xml` controls the behaviour:
+
+* `AttackMode` is a bit mask of permitted targets: 1 neutral sectors, 2 human
+  players, 4 computer players. `AllowHumanAttack = 0` removes bit 2. *(The
+  assignment follows the player type codes 4, 1 and other; to be confirmed in a
+  match.)*
+* `Aggressive` lets him attack without a need for expansion.
+
+| State | Leaves to |
+|---|---|
+| Idle | "check security" after 250 turns, if he has soldiers |
+| Find sector that needs to be defended | moving, counter attack, or looking for a target |
+| Attack is the best defense | moving to attack a neighbouring sector, or idle |
+| Acquire target | moving to attack, or idle |
+| Moving to attack | the attack is checked again on the way; retreat if it is no longer possible |
+| Fighting | retreat, or idle after the fight |
+| Retreat | idle |
+
+**Target choice** (`0xb238a0`). A sector is possible when its conquer value is
+above 0, the mask permits its owner, it is reachable, and
+`defence / own army <= 1`. Without `Aggressive`, `MilitaryExpansionNeed` must be
+above 0.2. Rating = conquer value x general's share x hint of an allied player
+(at least 1) x 0.1 if the sector does not border an own sector. A sector to which
+another own or allied general is already moving is skipped. The best rated target whose missing
+superiority (`defence x SuperiorityPref / army - 1`) is not above
+`MilitaryExpansionNeed` is taken; one target is examined per update. An army whose
+soldiers all have full health attacks regardless of `MilitaryExpansionNeed`.
+
+`SuperiorityPref` thus has two effects: a high value makes the AI train more
+soldiers and wait longer before it attacks.
+
+**Defence** (`0xb23bc0`): only sectors in which the threat is above 0 and the
+army has at least 33% of the attacker's strength. A sector that is under attack
+counts 1.25 times.
+
+**Retreat** (`0xb268c0`) compares the share of soldiers lost on both sides. He
+leaves when his remaining share is lower than the enemy's by the margin 0.25. He
+never leaves his capital sector.
+
+If a siege weapon is needed to reach a sector, the general's variable
+`<General>SiegeWeaponNeed` is raised, which makes `CPlanTrainUnit` build cannons.
+
+## 9. Sector table and military analyzers
+
+`CPlayerAI+1f0` holds one 0x60-byte record per sector (constructor `0xb3fa80`).
+It is not saved; the analyzers fill it again after loading.
+
+| Offset | Content | Written by |
+|---|---|---|
+| +00 / +04 | fortification or centre handle / sector id | table setup |
+| +28 | value of the resources in the sector | `CAnalyzeSectorResources` |
+| +2c | own buildings in the sector minus one, not below 0 | |
+| +34 | hint of an allied player, at most 50, fades | `CSectorHintAI` |
+| +38 | building sites | `CAnalyzeBuildingSites` |
+| +48 | foreign military strength present | `CAnalyzeSectorMilitary` |
+| +4c | threat: enemy strength in range, reduced by distance | `CAnalyzeSectorThreat` |
+| +50 | defence, halved with each neighbour step | `CAnalyzeSectorDefense` |
+| +54 | sector counts for a victory point | `CAnalyzeSectorVP` |
+| +58 | conquer value | `CAnalyzeSectorConquerValue` |
+
+**Conquer value** (`0xb5aa00`). Only sectors that a general can reach get a value,
+all others 0. With `a` = value of the variable named in `VPRatio`:
+
+```
+value  =  a / d(VP sector)                       d = steps; the VP sector itself: a
+        + (1 - a) x resources / best resources
+        + (1 - a) / d(trade post sector)         only if TradePostNeed > 0
+```
+
+* If no sector has a resource value, `(1 - a) / d(own capital)` replaces the
+  second and third term.
+* The trade post term disappears as soon as a sector with a trade post borders an
+  own sector.
+
+A high `VPRatio` therefore sends the generals towards victory point sectors, a
+low one towards resources.
+
+**`EnemyMilitaryValue`** (`0xb792b0`) is the largest total that one foreign army
+adds up to in a sector. **It includes allied and neutral generals.** Only the
+threat (+4c) leaves them out. In team matches a strong ally therefore raises the
+AI's own demand for soldiers (`SuperiorityPref x EnemyMilitaryValue`).
+
+## 10. Analyzer catalogue
+
+Class name = `CAnalyze` + the type in `Functors.xml`.
+
+| Analyzer | `Config` | Result |
+|---|---|---|
+| StockRequest | | `Stock`, `Requests`, `StockByRequestRatio` = (stock - `PrefStock`) / requests, at most 9999 |
+| ProdConsRate | | `ProdRate`, `ConsRate`, `ProdByConsRatio` |
+| GoodValue | | `Value` = `PrefValue` (0 counts as 1) x `Need`; `Tool` +999 while the stock is 0 |
+| ResourceValue | | `ResourceNeed` = `Need` of the good, 0.25 when the good is already produced and a field of the resource record is above 0 *(field open)*; `ResourceValue` = `ResourcePrefValue` x (1 + `Need` x f), f = 1 or 0.25 in that case |
+| AlwaysProduction | | switches permanent production on when `Need` > 0.2 or stock < `PrefStock` + `Need` |
+| StartGame | `BoostList/Good`, `InhibitRestValue` | works through the list: the first good whose production is below its number gets a switch modifier on its `Need`; the next follows when it is reached. `InhibitRestValue` *(from its name: holds back the other goods)* |
+| Constructors | `Group` | `ConstructorCount`, `ConstructorRatio` |
+| ForesterNeed | `Good`, `WorkshopGroup`, `MinTrees` | `ForesterCount`, `ForesterNeed` |
+| GathererResources | `Variable`, `GathererInfos/WorkshopGroup` | number of gatherers without resources |
+| Population | `Variable` | `PopulationDiff`, free places |
+| StorehouseEfficiency | `Variable`, `MinEfficiency` | `StorehouseUpgradeNeed`: highest product of goods handled and efficiency value; storehouses below 0.5 are ignored |
+| Workshops | `LowestMineRatio`, `HighestMineRatio` | fill level of the mines, for miner and geologist mode |
+| MilitaryLvl | `Variable`, `Producer`, `SettlerList/Info` | building level of the enemies minus own level |
+| ExpansionNeed | `VariableName`, `ResourceList`, `TradePostNeed` | number of listed resources that are missing, +1 for a wanted trade post |
+| SectorThreat / SectorDefense | `CheckIntervall`, `MaxThreatDist`, `Level` / none | +4c / +50, `MilitaryDefendNeed` |
+| SectorConquerValue | `VPRatio`, `TradePostNeed` | +58 |
+| SectorResources | `ResourceList` | +28 |
+| Technologies | `Variable`, `ChurchCount` | candidates for `CPlanResearchTechnology` |
+| TradeBoard | `Variable`, `VPVariable`, `TradePostNeed` | candidates for `CPlanSendExpedition` |
+| StatisticVP | | `<VP>NeedCount`, `<VP>DefendCount` |
+| VPStatus | | creates and removes the victory point goals (section 11) |
+| Generals | `AttackMode`, `Aggressive` | creates one goal per general |
+| LogisticPanel | `ConstructionPref`, `WarfarePref`, `SciencePref`, `TradePref` | orders the transport priorities, every 10th run; warfare rises with `MilitaryExpansionNeed` |
+| Buildings, Resources, StreetGraph | `MapConfig` | influence maps |
+
+### Influence maps and building sites
+
+`CPlayerAI+cc` holds five sets: 0 resources, 1 building groups, 2 areas, 3 culture
+slots, 4 maps that belong to one placement helper *(assignment read from the
+users of each set)*.
+
+A placement helper rates a site with a list of criteria (`0xb657c0`). Each one
+takes the map value at the site, normally divided by the maximum of the map, and
+multiplies it by a weight:
+
+| Type | Effect of a value above the threshold |
+|---|---|
+| 0 | added; **at or below the threshold the site is rejected** |
+| 1 | added |
+| 2 | subtracted |
+| 3 | rating is multiplied by 1 + value |
+| 4 | site is rejected |
+| 5 | raw value added, total limited to 1 |
+
+The criteria are fixed in the program. Examples: consumer buildings 0.75 for
+their area and a factor 0.25 for a storehouse nearby; constructors 1.0 for a
+storehouse and never near another constructor; ornamental objects 0.1 each for
+storehouse and castle and 0.8 for the area. XML cannot change them.
+
+## 11. Victory point goals
+
+`CAnalyzeVPStatus` (`0xb71dd0`) creates a goal with policy `Low` for every active
+victory point that the player or team does not hold. The factory `0xb501a0` picks
+the plan by the type of the victory point:
+
+| Type | Plan | `MinValidity` |
+|---|---|---|
+| 1 | takes the sector, resource or slot | 0.25 |
+| 3 | fulfils the quest, one plan per camp that offers it | 0.75 |
+| 4 | statistic, see below | 0.25; technologies 0 |
+| other | none | |
+
+| Statistic | What the AI does |
+|---|---|
+| Population | `StorehouseUpgradeNeed` +1.0 |
+| Realm | `MilitaryExpansionNeed` +1.0 |
+| Army | trains one fixed unit type |
+| Culture | `CultureNeed` +1.0, only while the gap is small |
+| Stock | sets the good's `Need` to 0.5 until the gap is about 10% |
+| Technologies | research, only when at most 2 are missing |
+
+**Hook without code:** the factory looks for
+`Config\AI\<folder>\VPGoals\<name of the victory point>.xml` (root `VPGoal`, with
+`Config` → `MinValidity` and `PlanConfig`). The stock strategies ship no such
+folder. In the code read so far the file reaches only the statistic plans.
+
+**Rewards** (`CPlanUseReward`): open rewards first, the one with the highest value;
+then the prestige unlock whose preference `<Name>BPPrefValue` is highest.
+
+## 12. Events and Lua
+
+| Event | Class | Effect (`0xae7dc0`) |
+|---|---|---|
+| `0x4a9928d9` | `CSwitchPlayerToAI`, cheat | player becomes an AI: folder, difficulty, `AllowHumanAttack` |
+| `0x96b5acc9` | `CRemoveAIPlayer`, cheat | removes the AI |
+| `0xebaab7a9` | `CRemoveAllAIPlayer`, cheat | removes all |
+| `0xb7f9d649` | `CPauseAI`, cheat | pause on or off |
+| `0x1af081d9` | `CSectorHintAI` | allied AIs value the sector 10 higher |
+
+The dispatcher (`0x8c55a0`) drops every cheat event while the developer flag `evm`
+(`0x10e5b79`) is 0, and then accepts other events only from active human players.
+Gold sets the flag at startup, Ubisoft starts with 0, and the crossplay adapter
+clears it in Gold before a shared match.
+
+| Lua | Path | In a shared match |
+|---|---|---|
+| `Debug`: `ActivateAIForPlayer`, `RemoveAIPlayer`, `RemoveAllAIPlayers`, `PauseAI`, `ResumeAI` | cheat events | dropped |
+| `SendTeamMarker` | `CSectorHintAI` | works |
+| `AI`: `PauseAI`, `ResumeAI`, `SetAIDelay`, `SetSectorScriptValueMultiplier`, `DeactivateAllGeneralsForPlayer` | **writes directly, only in this copy** | desync unless every copy runs it on the same turn |
+| `AI`: `GetConquerValue`, `GetResourceValue`, `GetMilitaryValue`, `GetMilitaryThread`, `GetMilitaryDefense`, `GetTradeSlotValue`, `GetBuildingSites`, `GetLogLines` | read | suitable for an inspector |
+
+If the Lua table `AITesting` exists on turn 1, the game calls
+`AITesting.FirstTurnAITest` and then `UpdateAITest` every turn.
+
+## 13. Multiplayer
+
+**Model.** Every copy calculates every AI. No AI command goes over the network, so
+all copies need the same AI files, the same analyzer and goal order and the same
+random numbers.
+
+**Creation.** At the start (`0x8b1d60`) each player of type "AI" gets strategy
+folder, difficulty and `AllowHumanAttack` from the player record. The AI
+controller is created anew for every match and for every load, so its
+round-robin counter starts at 1 in all copies. Only players 1 to 8 are updated.
+
+**Randomness.** The AI uses the synchronised generator (`gLogic+10`) and nothing
+else: random building type inside a category, random reward, position of
+foresters. A search through everything the AI code calls, five levels deep, found
+no clock and no local random function. The position of a forester consumes random
+numbers *during the evaluation*; a mod that evaluates such a goal in only one copy
+therefore already causes a desync.
+
+**The checksum hardly sees the AI.** Its AI part (`0xae8580`) reads the first field
+of each goal manager. No function was found that changes this field after the
+constructor sets it to 0. AI divergence shows only later, through the count and
+seed of the random generator and the numbers of buildings, units and so on. When
+looking for a desync, compare AI variables and goals directly; the turn in which
+the checksum breaks is later than the cause.
+
+**A player leaves.** The original game replaces a leaver by an AI by itself:
+
+1. The player leaves the active list at the end of a turn (`0x9dfa40`).
+2. The turn update (`0x8c7b70`) finds a capital whose owner is human, inactive and
+   has not lost.
+3. It creates `MilitaryTradeCleric`, difficulty Normal, `AllowHumanAttack` on, and
+   hands it straight to the AI controller, past the cheat filter.
+
+Both steps depend only on synchronised state, so all copies should do this on the same
+turn. The Ubisoft build contains the same
+conditions and the same values (`0x7bfb60`). Someone who has already lost is not
+replaced. *(Open: whether a disconnect in WePlay Online reaches this path.)*
+A mod could choose another strategy here; the name must then be the same in every
+edition, and the folder must exist in every copy.
+
+**Saving and loading.** Saved: difficulty, variables, preferences, analyzers,
+goals, plans, tasks, cleric and trader requests, influence maps. Not saved: sector
+table including ally hints, turn of the last update, round-robin counter, pause
+flags. Loading is safe when **all** copies load the same file. A copy that loads
+while the others keep running has a different update rhythm and will diverge.
+
+### Rules for AI mods in multiplayer
+
+1. Same files in every copy, byte for byte. Two files with the same name in
+   `Shared\Goals` and in the strategy folder are two goals.
+2. XML changes add no new source of divergence, as long as rule 1 holds.
+3. Native plans and analyzers read simulation state only: no clock, camera,
+   selection, local player, pointer values or order of a hash table.
+4. Random numbers only from the synchronised generator, and only in code that runs
+   in all copies.
+5. Every new state must be saved and loaded (vtable entry 3), or be recalculated
+   in the same way by all copies after loading.
+6. Changes at run time go through a synchronised event, never through the direct
+   `AI.*` writers.
+7. Floating point: Gold uses x87 instructions, Ubisoft SSE. Avoid decisions that
+   depend on the last digits, for example comparing two almost equal ratings.
+   *(Risk derived from the code; no such desync has been observed.)*
+
+## 14. Other editions
+
+`native_match.py` maps Gold functions to another edition by class tables, strings
+and call order. For the Ubisoft History build (SHA-256 `4ef51632…df64f`) it finds
+about 830 of the 8,200 functions in the AI range (many are tiny helpers) and 44 of
+the 72 that were named during this work.
+The pairs are candidates for reading.
+
+| Function | Gold | Ubisoft |
+|---|---|---|
+| `CMain::Update` | `0xae7be0` | `0x9a7510` |
+| player loop | `0xae84b0` | `0x9a7ea0` |
+| `CPlayerAI::Update` | `0xae9ca0` | `0x9a8b90` |
+| AI events | `0xae7dc0` | `0x9a76f0` |
+| event dispatcher | `0x8c55a0` | `0x7bc1f0` |
+| save/load of the AI | `0xae77b0` | `0x9a7150` |
+| save/load of one player | `0xae9350` | `0x9a8170` |
+| analyzer update | `0xb45870` | `0x9ebd60` |
+| new goals / active goals | `0xb4b030` / `0xb4b110` | `0x9ee7d0` / `0x9ee840` |
+| state machine of the general | `0xb24140` | `0x9d1b20` |
+
+Objects differ in size: a player record has 0x5c4 bytes in Gold and 0x5a8 in
+Ubisoft, and `CMain` fields after +14 are 4 bytes lower. **Do not carry Gold
+offsets over.** The Steam executable is encrypted on disk and is not mapped.
+
+## 15. Where to change what
+
+| Goal | Place |
+|---|---|
+| AI reacts faster | fewer `Normal` goals, or `Policy` `High` for the few important ones (section 5) |
+| More or earlier attacks | `SuperiorityPref` lower, `Aggressive`, `MilitaryExpansionNeed` |
+| Generals go for victory points | `VPRatio` of `SectorConquerValue` |
+| AI hoards or lacks a good | `<Good>PrefStock`, `<Good>PrefValue`; look at the strict cost rule first |
+| Research order | preference in `VPRatio` of the research plan, clerics' `PrefStock` |
+| Other prestige unlocks | `<Name>BPPrefValue` |
+| Statistic victory points | `VPGoals\<name>.xml` (untested) |
+| Building sites, retreat, defence limits | program only |
+
+## 16. Not settled
+
+* Condition for the factor 0.25 in `ResourceValue`.
+* Player type codes behind the `AttackMode` mask.
+* How the AI log is switched on.
+* Whether WePlay's own transport triggers the replacement of a leaver.
+* Detailed formulas of BuildingSites, StreetGraph, CultureSlotBlocking,
+  AreasOfInterest and of the influence map propagation.
+* Steam addresses.

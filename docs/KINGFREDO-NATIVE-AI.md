@@ -38,7 +38,7 @@ mapping.
   entry 2, and entries 5 to 9 and 11 have base defaults that some plans replace.
   Base defaults, overrides and the lab tests give this layout. Entries marked
   *confirmed* were shown in lab matches or by their code; the others are
-  working interpretations:
+  corrected in December 2026 from the code that calls them (`CGoal`):
 
   | Entry | Base behaviour | Meaning |
   | --- | --- | --- |
@@ -47,16 +47,17 @@ mapping.
   | 2 | returns 0, two arguments | type query |
   | 3 | writes `PlayerID` through the visitor | save and load |
   | 4 | returns 1 | serialization version |
-  | 5 | returns 1 | state check |
-  | 6 | empty | event hook |
-  | 7 | returns 0 | busy or finished check |
-  | 8 | uses the plan's time value | scheduling |
+  | 5 | returns 1 | start of the plan; 2 = cannot start |
+  | 6 | empty | reset when the goal ends |
+  | 7 | returns 0 | may be aborted when the goal becomes invalid |
+  | 8 | builds a text | debug text |
   | 9 | empty | release hook; `CPlanUseConsumer` resets its building's offer here |
   | 10 | per class | validity as a float (*confirmed*) |
   | 11 | empty, one argument | load the XML configuration (*confirmed* in `CPlanUseConsumer`) |
   | 12 | per class, one argument | execution, returns a status code |
 
-  The plan object holds the player at `+0x14` and a time value at `+0x18`.
+  The plan object holds the player at `+0x14` and its validity at `+0x18`. The
+  [native reference](AI-NATIVE-REFERENCE.md) describes how goals use the entries.
   [The resumed-workshop correction](MULTIPLAYER-RESUME-WORKSHOP.md) already
   guards the workshop vtable, its constructor and the factory call in multiplayer.
 - **Save visitor.** Plans serialize their state through a visitor interface.
@@ -246,8 +247,7 @@ otherwise resumed multiplayer games diverge, as with the workshop rotations.
 ## Steps
 
 1. Identify the meaning of the plan vtable entries and the analyzer
-   interface in Gold. Done for the plan entries listed above; the analyzer
-   interface is still open.
+   interface in Gold. Done, see the [native reference](AI-NATIVE-REFERENCE.md).
 2. Register a plan that does nothing, use it from a lab goal, and confirm that
    the AI creates and evaluates it. Done in match 36. `AI.GetGoals` returns
    nothing outside the developer panel, so the plan reports through the lab

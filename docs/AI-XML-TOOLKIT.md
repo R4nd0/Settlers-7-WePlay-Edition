@@ -84,7 +84,9 @@ Analyzers without configuration: `CAnalyzeAlwaysProduction`,
 `CAnalyzeStreetConnections` and `CAnalyzeUpgradableStreets`. Some of them
 publish the fuzzy inputs that goals use, such as `NoviceProduction`,
 `MerchantProduction`, `StrongholdCount`, `StoneProduction`, `StoneRequests`
-and `StoneStock`. Which analyzer publishes which of these has not been traced.
+and `StoneStock`. The
+[native reference](AI-NATIVE-REFERENCE.md) lists what each analyzer calculates and
+from which formula.
 
 The executable contains three more analyzers that no original XML uses:
 `CAnalyzeCulture`, `CAnalyzeGoodOpportunities` and

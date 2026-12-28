@@ -85,6 +85,11 @@ For a gameplay comparison, close the game, install the edited archive as
 Rupert. Use the same map, difficulty, settings and game-turn checkpoints for a
 control run with the original archive. Restore the backup when finished.
 
+## How the AI works inside
+
+[AI-NATIVE-REFERENCE.md](AI-NATIVE-REFERENCE.md) describes goals, plans, generals,
+victory point goals and the rules for AI mods in multiplayer.
+
 ## Verification
 
 The checked Gold, Ubisoft History and Steam History archives contained the same
