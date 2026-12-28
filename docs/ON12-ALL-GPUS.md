@@ -199,7 +199,8 @@ there the creation of the shaders would fail and the next version is tried.
 | Software adapter (WARP), 2.3 | runs (about 160 ms a frame), so 2.3 needs nothing from AMD's driver |
 | Software adapter, 3.1 | Windows' own `d3d10warp.dll` crashes while executing it, also with all optional features hidden. The game never uses this adapter |
 | AMD graphics in the processor (no 4.1 offered) | fixture: runs 3.1.6 at 9-11 ms, 2.3.4 at 9 ms, 1280x720 input; frame generation 3.1.6 starts |
-| **NVIDIA, Intel, older AMD cards** | **not tested**; none is in the test PC |
+| **NVIDIA** | RTX 4070 notebook, see DLSS below |
+| **Other NVIDIA cards, Intel, older AMD cards** | **not tested** |
 
 Tools: `native/on12_fsr_replay_gpu.cpp` (built like the other fixtures) with
 `tools/graphics_lab/on12_fsr_replay.py`: `--hide`, `--refuse` (bit n = version n),
@@ -230,8 +231,7 @@ version also takes over within the same frame if DLSS ever fails.
 Measured on an RTX 4070 Laptop with `on12_dlss_generation_gpu.exe` (lab worker build): a moving test
 scene at 1920x1080 gives 47.5 dB against the true half frame, its real neighbours 22 dB. With the
 motion scale at 0 it is 39.8 dB, so the pixel motion is used. 240 of 240 generated frames reached the
-swap chain, and a forced failure halfway switched to AMD. **Not yet tested in the game**, including
-latency: without Reflex it is as high as with AMD's frame generation or higher.
+swap chain, and a forced failure halfway switched to AMD. Latency was not measured: without Reflex it is as high as with AMD's frame generation or higher.
 
 A payload has DLSS only when both steps ask for it: `on12_product_worker_build.ps1
 -DlssBuild <build>` and `on12_package.py --dlss`. The owner decided on
@@ -239,11 +239,16 @@ A payload has DLSS only when both steps ask for it: `on12_product_worker_build.p
 
 Tested on an RTX 4070 Laptop (driver 617.71) with the release worker and synthetic frames:
 auto (DLSS), FSR 3.1.6 and FSR 2.3.4; on the AMD graphics of the same PC auto
-takes FSR 3.1.6. Not tested: the picture and the cost in the game.
+takes FSR 3.1.6.
+
+In the game on the same notebook (commit 503b06f7): loaded maps with DLSS, no errors. Those runs had no generated remaster
+parts (`on12_remaster_incomplete`, the copy had been moved). No run is on record of DLSS together with the full remaster, of RTX 20/30/50 or of
+long sessions.
 
 In the game with a DLSS payload on an RX 9070 XT (2026-12-28, hidden desktop): the worker asks DLSS first and takes
 `4.1.2 (DLSS not offered)`. Two starts of four ran and ended cleanly; one hung before its first picture, while no worker was
-connected yet, one gave the lab no answer while loading. Cause unknown, and not seen with the payload without DLSS in one start.
+connected yet, one gave the lab no answer while loading. Cause unknown. With the
+merged state of 2026-12-28 (payload a7be5fa8) nine starts of nine ran and ended cleanly, all with `4.1.2 (DLSS not offered)`.
 
 Not included, and why:
 

@@ -131,7 +131,7 @@ das Spiel intern mindestens 640 × 360 Pixel braucht.
 ### FSR-Version
 
 **Auto** nimmt die beste Version, die deine Karte kann: 4.1, sonst 3.1, sonst 2.3. FSR 4.1 gibt es nur, wo AMDs Treiber es anbietet.
-Ab rc4.22 nimmt **Auto** auf NVIDIA-RTX-Karten zuerst NVIDIA DLSS. Geht das nicht, folgt FSR. DLSS ist auf einer RTX-Karte noch **nicht getestet**.
+Ab rc4.22 nimmt **Auto** auf NVIDIA-RTX-Karten zuerst NVIDIA DLSS. Geht das nicht, folgt FSR. DLSS ist im Spiel auf einem Notebook mit RTX 4070 getestet, auf anderen RTX-Karten nicht.
 Wähle nur dann eine Version von Hand, wenn du mit „Auto“ Bildfehler siehst. Klappt deine Wahl nicht, nimmt WePlay eine andere und schreibt das in den Verlauf.
 
 ### Frame Generation
@@ -170,7 +170,8 @@ Auch sie kosten Leistung.
 | Remaster „Voll“ in 1920 × 1080, FSR „Qualität“ | hielt 60 Bilder pro Sekunde; die Grafikkarte brauchte etwa 1 ms mehr pro Bild | gemessen mit einem früheren Stand |
 | 2560 × 1440 | – | nur einzelne Messungen |
 | 4K | – | **nicht getestet** |
-| NVIDIA, Intel, ältere AMD-Karten | – | **nicht getestet** |
+| NVIDIA | RTX 4070 (Notebook) | DLSS im Spiel getestet, ohne die neuen Oberflächen des Remasters |
+| andere NVIDIA-Karten, Intel, ältere AMD-Karten | – | **nicht getestet** |
 | langsamer Prozessor | – | **nicht getestet** |
 
 ## Editionen
@@ -398,7 +399,7 @@ game needs at least 640 × 360 pixels internally.
 #### FSR version
 
 **Auto** takes the best version your card can run: 4.1, else 3.1, else 2.3. FSR 4.1 exists only where AMD's driver offers it.
-From rc4.22 on, **Auto** on NVIDIA RTX cards takes NVIDIA DLSS first and falls back to FSR. DLSS is **not tested** on an RTX card yet.
+From rc4.22 on, **Auto** on NVIDIA RTX cards takes NVIDIA DLSS first and falls back to FSR. DLSS is tested in the game on a notebook with an RTX 4070, not on other RTX cards.
 Choose a version by hand only if you see picture errors with "Auto". If your choice does not work, WePlay takes another one and notes it in the history.
 
 #### Frame generation
@@ -437,7 +438,8 @@ They cost performance too.
 | Remaster "Full" at 1920 × 1080, FSR "Quality" | held 60 frames per second; the graphics card needed about 1 ms more per frame | measured with an earlier build |
 | 2560 × 1440 | – | single measurements only |
 | 4K | – | **not tested** |
-| NVIDIA, Intel, older AMD cards | – | **not tested** |
+| NVIDIA | RTX 4070 (notebook) | DLSS tested in the game, without the new surfaces of the remaster |
+| other NVIDIA cards, Intel, older AMD cards | – | **not tested** |
 | slow processor | – | **not tested** |
 
 ### Editions

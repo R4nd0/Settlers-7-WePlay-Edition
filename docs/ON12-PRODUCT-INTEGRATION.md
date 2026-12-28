@@ -52,7 +52,7 @@ review was done.
 **NVIDIA DLSS (2026-12-28).** The owner decided to ship NVIDIA's two DLLs. The license allows it inside an application with functions of its
 own, in object form, on NVIDIA cards. It asks for the attribution in the launcher (text under the D3D12 Remaster options, CREDITS.md) and for
 a notice to NVIDIA before a commercial release; this project is free. Its text also asks for NVIDIA's marks on splash screens and in credits,
-and for NVIDIA's approval of a logo: only the names are used, no logo. No legal review was done and no RTX card was available for a test.
+and for NVIDIA's approval of a logo: only the names are used, no logo. No legal review was done and DLSS was tested in the game on one RTX 4070 notebook (ON12-ALL-GPUS.md).
 
 **Changed since (2026-12-26).** The owner renamed the mode and dropped the word "experimental", which the approval above names. Unchanged: the player has
 to choose the mode, the probe and the fallback run before every start, Windows is not touched, and the launcher text still names the WePlay build of D3D9On12.
