@@ -288,7 +288,9 @@ void Base(int2 p,int spread){
         // the game's own. The depths stay deep.
         const float back=1+g_grade.x*2.5*smoothstep(.14,.42,y)*room;c=back*c/(1+(back-1)*c);
         // Large deep shade: occlusion and shade made it darker than the game's own and its drawing was lost. Black stays black.
-        c*=1+.2*smoothstep(.02,.07,y)*(1-smoothstep(.15,.30,y));
+        // The light of the sky that fills it is blue: without it a meadow in the shade went brown.
+        const float deep=smoothstep(.02,.07,y)*(1-smoothstep(.20,.36,y));
+        c=c*(1+.2*deep)+float3(.004,.010,.030)*deep*smoothstep(.03,.12,dot(c,Luminance));
         c=lerp(plain,c,clear);
     }
     float noise=(Noise(id.xy,0)+Noise(id.xy,71.3)-1)*g_finish.w/255;  // triangular, against banding of the 8-bit source

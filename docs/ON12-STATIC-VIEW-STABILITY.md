@@ -163,7 +163,7 @@ down again by more than 8 of 255 in a slow move (trees, town), one start each:
 A part of the detail of DXVK is stair steps.
 
 **Full strength at rest since 2026-12-28** (`FsrSharpness`): the flicker of sharpening exists only while the camera moves, so
-a view that moves less than .05 pixels a frame glides to 1 in .4 s and back to .8 in .1 s. Same scenes, later foliage:
+a view that moves less than .05 pixels a frame glides to 1 in .4 s and back to .8 in .1 s (since the evening .65: .7 s and .2 s). Same scenes, later foliage:
 
 | | detail at rest | during a real drive | after it (trees, town) |
 |---|---|---|---|
@@ -174,11 +174,19 @@ a view that moves less than .05 pixels a frame glides to 1 in .4 s and back to .
 At rest no pixel alternates in any of the three (paused game). In motion the needles stay softer than the stair steps of DXVK
 and alternate as before (10.2 % to 9.0 %). A capture in steps is no measure of motion here: the view rests between the pictures.
 With the sharpening fixed at the value of motion, trees and town: .8 detail 26.9, 28.4, alternating 10.4, 3.4 %; .65 detail 24.4, 25.7,
-alternating 9.0, 2.8 %; DXVK 29.3, 32.1 and 9.0, 4.8 %. Less than .8 trades detail for calm one for one: not taken.
+alternating 9.0, 2.8 %; DXVK 29.3, 32.1 and 9.0, 4.8 %.
 What DXVK has more of there are pixel stairs. The same pictures at half size, where stairs average out and drawing stays: trees 37.0
 (DXVK 31.1), town 36.8 (30.7), near road 29.2 (17.9), far road 26.0 (23.9).
 What alternates more in the forest view is rock (9.1 %, DXVK 6.5) and grass (11.0, 7.6), where DXVK has less drawing. Five places
-with nothing but trees: 16.3, 15.8, 12.2, 25.2, 19.5 % against 16.4, 14.6, 12.9, 23.0, 19.4 %.
+with nothing but trees, taken at full strength like all numbers of this paragraph: 16.3, 15.8, 12.2, 25.2, 19.5 % against 16.4, 14.6, 12.9, 23.0, 19.4 %.
+
+**.65 in motion** (`FsrTuning::sharpness`). At half size .65 still shows more than DXVK and alternates about as much at full size, so
+the loss is on the stairs only. Strength fixed at .65, with the lighter shade below, trees and town: alternating 9.3, 2.8 % (DXVK 9.0,
+4.8); detail at half size 35.9, 35.5 (31.2, 30.7); at full size 25.1, 26.1 (29.3, 32.1). Not measured during a real drive.
+
+**Large deep shade** (`remaster_look.hlsl`, `Finish`): occlusion and shade made it darker and browner than the game's own. It gets up
+to 20 % more light and a little blue of the sky, by the smooth brightness of the surroundings. Shaded meadow on Grassland Mesa:
+DXVK 67, 65, 35; before 55, 53, 19; now 67, 65, 30.
 
 ## Mean over whole jitter cycles (2026-12-25)
 
