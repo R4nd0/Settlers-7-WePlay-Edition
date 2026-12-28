@@ -254,6 +254,29 @@ Plans check costs in one of two ways, and this decides how early an AI acts:
 | `CPlanGarrisonCleric` | a cleric type that can be trained; own fortification sector | orders the clerics with priority 4, sends them |
 | `CPlanResearchTechnology` | technology analyzer found one | state machine below |
 
+Smaller plans:
+
+| Plan | Valid when / does |
+|---|---|
+| `CPlanConnectBuildings` | connects own buildings that have no road |
+| `CPlanKockDownGatherer` (spelled like this) | demolishes gatherers without resources |
+| `CPlanModifyVariable`, `CPlanRaise` | put a modifier on a variable; `ModifyVariable` ends after 50 turns |
+| `CPlanRaisePremiseNeeds` | raises the `Need` of the goods that `NeededGood` is made of |
+| `CPlanRepairFortifications` | repairs the damaged own sector with the highest value |
+| `CPlanSendExpedition` | sends the expedition that the analyzer `TradeBoard` chose |
+| `CPlanSwitchToGeologist`, `CPlanToggleMinerMode` | switch mines between miner and geologist |
+| `CPlanToggleAlwaysProduction` | permanent production on or off, fixed validity 0.75 |
+| `CPlanUpgradeConstructor` | upgrade; raises `CultureNeed` while the blueprint is missing |
+| `CPlanUpgradeStorehouse` | upgrade, strict costs with factor 1.2 |
+| `CPlanUpgradeStreet` | upgrades the street that `UpgradableStreets` proposes |
+
+**Troop lists.** The `CPlanTrainUnit` goal of a general comes from
+`<strategy>\UnitTrainingPlans\<General>.xml` (`0xb5e720`), for example
+`GeneralA.xml`. When the strategy has no such file, the one in
+`Shared\UnitTrainingPlans` is used. Unlike goals (section 4), a file here
+therefore **does replace** the shared one. Only the two `NonWarfare` strategies of
+the original use this.
+
 A missing blueprint raises `CultureNeed` by a modifier (+1.0, for
 fortifications +0.75). Missing blueprints are therefore the reason why an AI
 builds prestige objects.
@@ -300,9 +323,11 @@ Every general has his own goal (`DefaultONE`), created by the analyzer
 `CAnalyzeGenerals`. Its `Config` in `Functors.xml` controls the behaviour:
 
 * `AttackMode` is a bit mask of permitted targets: 1 neutral sectors, 2 human
-  players, 4 computer players. `AllowHumanAttack = 0` removes bit 2. *(The
-  assignment follows the player type codes 4, 1 and other; to be confirmed in a
-  match.)*
+  players, 4 computer players. `AllowHumanAttack = 0` removes bit 2. The check
+  (`0xb238a0`) reads the owner's type in the player record (+64): 4 -> bit 1,
+  1 -> bit 2, everything else -> bit 4. Type 1 is human (the leaver check uses it),
+  2 is AI (set when a player becomes an AI, `0xae7ee0`), 4 is the owner of the
+  neutral, defended sectors.
 * `Aggressive` lets him attack without a need for expansion.
 
 | State | Leaves to |
@@ -388,7 +413,7 @@ Class name = `CAnalyze` + the type in `Functors.xml`.
 | StockRequest | | `Stock`, `Requests`, `StockByRequestRatio` = (stock - `PrefStock`) / requests, at most 9999 |
 | ProdConsRate | | `ProdRate`, `ConsRate`, `ProdByConsRatio` |
 | GoodValue | | `Value` = `PrefValue` (0 counts as 1) x `Need`; `Tool` +999 while the stock is 0 |
-| ResourceValue | | `ResourceNeed` = `Need` of the good, 0.25 when the good is already produced and a field of the resource record is above 0 *(field open)*; `ResourceValue` = `ResourcePrefValue` x (1 + `Need` x f), f = 1 or 0.25 in that case |
+| ResourceValue | | `ResourceNeed` = `Need` of the good, but 0.25 when the good is already produced **and** the influence map of the resource has a source, that is a deposit left in an own sector; `ResourceValue` = `ResourcePrefValue` x (1 + `Need` x f), f = 1 or 0.25 in that case |
 | AlwaysProduction | | switches permanent production on when `Need` > 0.2 or stock < `PrefStock` + `Need` |
 | StartGame | `BoostList/Good`, `InhibitRestValue` | works through the list: the first good whose production is below its number gets a switch modifier on its `Need`; the next follows when it is reached. `InhibitRestValue` *(from its name: holds back the other goods)* |
 | Constructors | `Group` | `ConstructorCount`, `ConstructorRatio` |
@@ -415,6 +440,25 @@ Class name = `CAnalyze` + the type in `Functors.xml`.
 `CPlayerAI+cc` holds five sets: 0 resources, 1 building groups, 2 areas, 3 culture
 slots, 4 maps that belong to one placement helper *(assignment read from the
 users of each set)*.
+
+A map is a grid of cells with `CellSize` x `CellSize` fields. The `MapConfig` in
+`Functors.xml` controls how a source spreads (`0xb60bc0`, `0xb60860`):
+
+* value at a cell = source value x `PropagationValue`^d, d = |dx| + |dy| in cells;
+* powers down to `MinPropagationValue` are used, everything beyond is 0;
+* the area is a square; its half width is half the number of used powers.
+  With the original values that is 11 cells (88 fields) for resources
+  (0.9 / 0.11) and 4 cells (32 fields) for buildings (0.75 / 0.13);
+* `Additive` true adds the sources, false keeps the highest one.
+
+| Map or list | Content |
+|---|---|
+| Resources (`0xb6b270`) | every deposit, field or tree **in own sectors**, source value = amount left |
+| Buildings | own buildings of a group |
+| StreetGraph (`0xb6d760`) | 1.0 in a box of half a cell around every point of the roads, no spreading; built again when the road network changes |
+| CultureSlotBlocking (`0xb74f50`) | 1.0 at every place where further prestige objects could still be attached to the own ones, several steps ahead; keeps other buildings away |
+| AreasOfInterest (`0xb66c30`) | no map: finds the own building with the longest way to its storehouse. The distance is the variable `MaxStorehouseDistance`, which the goal `Storehouse.xml` uses; the building becomes the target of the new storehouse |
+| BuildingSites (`0xb6cfe0`) | no map: per own sector the list of possible places, every 4th field with a free size of at least 4, plus a point every 300 units along long roads. Built again when the building grid or the number of own sectors changes |
 
 A placement helper rates a site with a list of criteria (`0xb657c0`). Each one
 takes the map value at the site, normally divided by the maximum of the map, and
@@ -484,7 +528,26 @@ clears it in Gold before a shared match.
 | `Debug`: `ActivateAIForPlayer`, `RemoveAIPlayer`, `RemoveAllAIPlayers`, `PauseAI`, `ResumeAI` | cheat events | dropped |
 | `SendTeamMarker` | `CSectorHintAI` | works |
 | `AI`: `PauseAI`, `ResumeAI`, `SetAIDelay`, `SetSectorScriptValueMultiplier`, `DeactivateAllGeneralsForPlayer` | **writes directly, only in this copy** | desync unless every copy runs it on the same turn |
-| `AI`: `GetConquerValue`, `GetResourceValue`, `GetMilitaryValue`, `GetMilitaryThread`, `GetMilitaryDefense`, `GetTradeSlotValue`, `GetBuildingSites`, `GetLogLines` | read | suitable for an inspector |
+| `AI`: all `Get...` functions, `DrawMap...` | read or draw | see below |
+
+### Inspecting an AI from Lua
+
+The game contains its own inspection functions, in the global table `AI`
+(function table at `0x10ad618`). Arguments were read from the code. `GetGoals` and
+`GetBuildingSites` were used in lab matches, the others are untested.
+
+| Function | Result |
+|---|---|
+| `GetGoals(player, kind)` | list goal id -> name and significance in percent. Kinds 0 to 3 are the groups of section 5; **kind 4 crashes the game** |
+| `GetGoalDetails(player, goalId)` | text: name, significance and the debug text of every plan. The quickest answer to "why does this goal do nothing" |
+| `GetGoodInformation(goodId)` | which buildings produce and use a good |
+| `GetRequiredGoodsToProduceGroup(groupId)` | goods that a building group needs |
+| `GetConquerValue`, `GetResourceValue`, `GetMilitaryValue`, `GetMilitaryThread`, `GetMilitaryDefense` | sector table (section 9) |
+| `GetTradeSlotValue`, `GetTradeSlotStepsToVP` | rating of a trade post |
+| `GetBuildingSites(player)` | list of places `{x, y}` in the unit of the map x 100 |
+| `DrawMap(player, set, id)` | draws an influence map on the ground, positive and negative values each scaled to their maximum |
+| `DrawMapRefiner(player, group)`, `DrawMapGatherer(player, group, resource)` *(order of the arguments open)* | draws the final rating of a placement helper; it runs a real evaluation, so use it only in a local match |
+| `GetLog(channel)`, `GetLogLines`, `GetLogLineCount`, `DeactivateLog()` | the AI log: 4 channels with 100 lines each. `GetLog(2)` switches channel 2 on. The program only writes the profiler list there; the function that would log goals has no caller. That is why the lab saw a single `STOP` line |
 
 If the Lua table `AITesting` exists on turn 1, the game calls
 `AITesting.FirstTurnAITest` and then `UpdateAITest` every turn.
@@ -525,7 +588,24 @@ the checksum breaks is later than the cause.
 Both steps depend only on synchronised state, so all copies should do this on the same
 turn. The Ubisoft build contains the same
 conditions and the same values (`0x7bfb60`). Someone who has already lost is not
-replaced. *(Open: whether a disconnect in WePlay Online reaches this path.)*
+replaced.
+
+**Seen in game** between two Gold copies (lab pair 100,
+[record](verification/gold-peer-departure-20261111.json)): after the host went back to
+the menu, his player row in the guest's copy changed from type 1 (human) to 2 (AI) and
+the guest's match ran on. Which strategy the new AI used was not recorded, and a match
+with a third player who stays was not tested.
+
+**WePlay Online does not get that far together.** When one member of a crossplay room
+drops, the broker (`_drop` in `tools/installer/crossplay_broker.py`) retires the room and
+closes the connection of every other member as well; it sends no leave event. The
+adapter then stops delivering events (`Fail` in
+`native/crossplay_production_runtime.cpp`). The remaining players therefore cannot
+continue the shared match with an AI in the free seat. To allow that, the broker would
+have to keep the room and tell all remaining copies to remove the player at the same
+turn; from there the game does the rest itself. *(Read from the source; what each
+remaining copy does after the connection ends was not examined.)*
+
 A mod could choose another strategy here; the name must then be the same in every
 edition, and the folder must exist in every copy.
 
@@ -593,10 +673,7 @@ offsets over.** The Steam executable is encrypted on disk and is not mapped.
 
 ## 16. Not settled
 
-* Condition for the factor 0.25 in `ResourceValue`.
-* Player type codes behind the `AttackMode` mask.
-* How the AI log is switched on.
-* Whether WePlay's own transport triggers the replacement of a leaver.
-* Detailed formulas of BuildingSites, StreetGraph, CultureSlotBlocking,
-  AreasOfInterest and of the influence map propagation.
-* Steam addresses.
+* What a remaining copy does after a crossplay room has ended (section 13).
+* Steam addresses: the executable is encrypted on disk.
+* Everything not marked as seen in game still needs a match, first of all the
+  replacement recipe in section 4 and the inspection functions in section 12.

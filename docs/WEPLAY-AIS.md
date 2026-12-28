@@ -485,7 +485,8 @@ Grassland Mesa:
   every owned stone sector, also in conquered ones from turn 6,000. Missing space is not why only
   one stone sector has stonecutter huts at a time (the second gets them after the first is
   empty).
-- `AI.GetLog*` return nothing (the AI log is off; one `STOP` line).
+- `AI.GetLog*` return nothing useful (one `STOP` line; only profiler output is ever written, see
+  AI-NATIVE-REFERENCE.md section 12).
 - Tried and removed (36 AI runs each, matches 520-528): stone goal need up to stock 60-80 and a
   negative map of the own stonecutter huts in the placement helper (`Mode 1`, `Value -1`):
   stone in total 174 against 176, points 7200 against 7530, huts in two sectors at once 19 %
