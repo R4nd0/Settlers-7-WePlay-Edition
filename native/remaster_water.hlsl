@@ -205,6 +205,12 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float grey = saturate((1 - day) / .26f);
     day = smoothstep(.2f, .7f, day);
     grey = grey * grey * (3 - 2 * grey) * day;
+#if MORE && !OCEAN
+    // Dusk: as weak as a covered sky, but its light is red (red over blue .46, sunshine .17, rain and night below 0). The sky over the
+    // river is still blue. Not on the sea: without the grey it turned to a glaring blue.
+    float evening = smoothstep(.25f, .42f, (g_SunLight.r - g_SunLight.b) / max(g_SunLight.r, .01f));
+    grey *= 1 - evening;
+#endif
 
 #if MORE
 #if !OCEAN
@@ -389,6 +395,9 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     // At night the depth is dark and slightly blue, the bed does not shine through as by day.
     body = lerp(dot(body, float3(.3f, .59f, .11f)) * float3(.45f, .7f, 1.2f), body, day);
     through *= lerp(.45f, 1, day);
+#if !OCEAN
+    through *= 1 - .4f * evening;  // red light on the bed: the river looked like dry stones
+#endif
 #endif
     float3 color = lerp(body, bed, through);
 
@@ -427,6 +436,11 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     image = lerp(image, dot(image, float3(.3f, .59f, .11f)) * float3(.53f, .62f, .73f), grey * .93f);
     color = lerp(color, image, saturate(mirror) * saturate(depth / 12));
 
+#if MORE && !OCEAN
+    // The evening sky lies on the river at every angle, more where a wave leans away: a cool band between red banks.
+    color = lerp(color, g_Sky[4].rgb * float3(1.0f, 1.12f, 1.08f), evening * reflectiveness * (.38f + .5f * (1 - broadside)) * saturate(depth / 12));
+#endif
+
     // Sun glitter: broad sheen and small sparks, both only where the sun mirrors.
     float3 h = normalize(g_Sun.xyz - v);
     float sheen = pow(saturate(dot(normal, h)), 90) * .35f;
@@ -458,7 +472,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     {
         float3 around; float4 glow = Moonlit(at, flow, shore, v, dx, dy, around);
         float much = (1 - day) * reflectiveness * saturate(depth / 20);
-        color = lerp(color, around * float3(.92f, 1.02f, 1.2f), glow.w * much * 1.15f);
+        color = lerp(color, min(around, .36f) * float3(.92f, 1.02f, 1.2f), saturate(glow.w * much * 3));
         color += glow.rgb * much * saturate(1.5f - range / 20000);
     }
 #endif
