@@ -131,7 +131,7 @@ das Spiel intern mindestens 640 × 360 Pixel braucht.
 ### FSR-Version
 
 **Auto** nimmt die beste Version, die deine Karte kann: 4.1, sonst 3.1, sonst 2.3. FSR 4.1 gibt es nur, wo AMDs Treiber es anbietet.
-Auf NVIDIA-RTX-Karten nimmt **Auto** zuerst NVIDIA DLSS. Geht das nicht, folgt FSR. DLSS ist auf einer RTX-Karte noch **nicht getestet**.
+Ab rc4.22 nimmt **Auto** auf NVIDIA-RTX-Karten zuerst NVIDIA DLSS. Geht das nicht, folgt FSR. DLSS ist auf einer RTX-Karte noch **nicht getestet**.
 Wähle nur dann eine Version von Hand, wenn du mit „Auto“ Bildfehler siehst. Klappt deine Wahl nicht, nimmt WePlay eine andere und schreibt das in den Verlauf.
 
 ### Frame Generation
@@ -398,7 +398,7 @@ game needs at least 640 × 360 pixels internally.
 #### FSR version
 
 **Auto** takes the best version your card can run: 4.1, else 3.1, else 2.3. FSR 4.1 exists only where AMD's driver offers it.
-On NVIDIA RTX cards **Auto** takes NVIDIA DLSS first and falls back to FSR. DLSS is **not tested** on an RTX card yet.
+From rc4.22 on, **Auto** on NVIDIA RTX cards takes NVIDIA DLSS first and falls back to FSR. DLSS is **not tested** on an RTX card yet.
 Choose a version by hand only if you see picture errors with "Auto". If your choice does not work, WePlay takes another one and notes it in the history.
 
 #### Frame generation
