@@ -15,6 +15,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -31,6 +32,7 @@ from match_clock import MatchClock, POPULATION_GETTERS
 from execution_probe import job_flags
 from lab_container import read_pin
 from lab_channel import Channel
+import hidden_lab
 
 NO_PROGRESS_SECONDS = 105
 END_GRACE_SECONDS = 10
@@ -68,7 +70,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
         stalemate_turns=None, town_focus=None, teams=None, global_script=None, max_turns=None):
     roster = tuple(roster)
     kingfredo_slot = roster.index('Kingfredo') + 1 if 'Kingfredo' in roster else None
-    source = game.lab_path(source)
+    source = hidden_lab.game_copy(source)
     case = game.lab_path(case)
     adapter_directory = game.lab_path(adapter_directory)
     if source == case or case.is_relative_to(source) or source.is_relative_to(case):
@@ -93,8 +95,10 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                       if town_focus else None)
     variant = receipt.get('strategy')
     targets = files(source / 'Data/Base/BBA')
-    backup = case / 'archive-before'
-    backup.mkdir()
+    # Files are moved into the copy, so the backups have to lie on the copy's drive.
+    swap = case if case.drive.casefold() == source.drive.casefold() else source / 'LocalData' / f'bot-lab-{case.name}'
+    backup = swap / 'archive-before'
+    backup.mkdir(parents=True)
     backups = files(backup)
     monitor = owned = None
     progress = None
@@ -113,7 +117,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     channel = Channel(outputs)
     immutable = {str(p): game.digest(p) for p in (executable, original_adapter, adapter)}
     renderer = executable.with_name('d3d9.dll')
-    renderer_package = case / 'renderer-backup'
+    renderer_package = swap / 'renderer-backup'
     renderer_staged = False
     if native_renderer:
         immutable[str(renderer)] = game.graphics_profile.DXVK_SHA256
@@ -336,6 +340,8 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
             if any(game.digest(Path(path)) != pin for path, pin in immutable.items()):
                 raise RuntimeError('A guarded binary changed.')
             result['restored'] = True
+            if swap != case:
+                shutil.rmtree(swap, ignore_errors=True)
             (case / 'result.private.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
             record('cleanup-finished')
             print(json.dumps(result), flush=True)
@@ -345,7 +351,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('game_copy', type=Path, help='Gold test copy under work/')
+    parser.add_argument('game_copy', type=Path, help='Gold test copy under work/ or in a permitted lab folder')
     parser.add_argument('adapter_directory', type=Path,
                         help='GoldBotLab build directory under work/ with weplay_gold_bot_startup.dll')
     parser.add_argument('built_archives', type=Path, help='Kingfredo build of that copy (build_kingfredo.py)')
@@ -369,8 +375,16 @@ def main():
     parser.add_argument('--roster', default=','.join(DEFAULT_ROSTER),
                         help='Four AI display names in slot order, separated by commas')
     parser.add_argument('--global-script', help='Lua module under tools/ai-modding run each turn in the global state')
+    parser.add_argument('--hidden', action='store_true',
+                        help='Run on a desktop that is never shown; the copy must lie in a permitted lab folder')
     parser.add_argument('--teams', help='Team number per slot, e.g. 1,1,2,2 (default: one team each)')
     args = parser.parse_args()
+    if args.hidden:
+        hidden_lab.require_no_firewall_question(args.game_copy)
+        container, _ = read_pin(game.lab_path(args.adapter_directory))
+        log = game.lab_path(args.case_directory.with_name(args.case_directory.name + '.hidden.private.log'))
+        command = [Path(__file__).resolve(), *(item for item in sys.argv[1:] if item != '--hidden')]
+        raise SystemExit(hidden_lab.run_hidden(log, command, container))
     run(args.game_copy, args.adapter_directory, args.built_archives, args.case_directory,
         user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer,
         telemetry=not args.no_telemetry, policies=not args.no_lab_policies,

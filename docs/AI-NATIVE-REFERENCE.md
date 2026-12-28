@@ -23,7 +23,7 @@ preference server         one per player: Preferences.xml, "<Good>PrefStock", ..
         v
 fuzzy module per goal     variables -> decision variable (0..1)
         v
-goals in 4 policy groups  significance = decision x preference x penalty
+goals in 4 policy groups  significance = decision variable x penalty
         v
 plans of a goal           validity check, first valid one runs, next one on failure
         v
@@ -123,13 +123,32 @@ nothing. Then, for `Config\AI\<folder>`:
    game: match 311 lists `GoodCoin.xml` and `GoodGrain.xml` twice).** Both goals
    run, and the one that wants more wins in practice.
 
-**Replacing a shared goal for one strategy:** give the own copy a new file name and
-set the name of the shared goal to 0 in the strategy's `Preferences.xml`, for
-example `<Variable><Name>GoodCoin</Name><Value>0.0f</Value></Variable>`. A goal's
-significance is multiplied by the preference with its name (the original
-`Shared/Preferences.xml` says so in a comment), so it stays below `MinValidity`.
-With equal names the preference would switch off both. *(The recipe follows from the
-code; not yet tested.)*
+**Replacing a shared goal, the way that works (seen in game, match i2):**
+
+1. In `Shared\Goals\<Name>.xml` set `MinValidity` to a value no goal reaches (99). The
+   goal is still loaded, but none of its plans is examined any more.
+2. Give every strategy that has no own version the original file under another name,
+   `<folder>\Goals\Shared<Name>.xml`. The original AIs keep all their goals this way.
+3. The own version keeps its place and its name.
+
+`replace_shared_goals` in [build_kingfredo.py](../tools/ai-modding/build_kingfredo.py) does
+this for all 13 names that our packs share with `Shared\Goals` (lab switch
+`WEPLAY_REPLACE_SHARED_GOALS=1`, off by default). Plans that had worked by turn 28,500, for
+goals with one of these names:
+
+| | i1, shipped packs | i2, with the switch |
+|---|---|---|
+| Kingfredo: names of which both copies worked | 4 | 0 |
+| Queen Marry X | 5 | 0 |
+| Lady Ute | 5 | 0 |
+| Princess Zoe (original AI): goals that worked | 11 | 11, all under the new name |
+
+This shows that the method works, not that the AIs play better: every match starts with
+other random numbers (two matches with the same line-up, g1 and g3, went apart within
+the first 1,000 turns), so strength needs a series.
+
+**What does not work:** a preference of 0 with the name of the goal. Match g2: the shared
+`GoodCoin` kept its significance of 1.2. Section 5 explains why.
 
 `CPlayerAI` is 0x204 bytes. Fields that matter to an adapter:
 
@@ -177,7 +196,7 @@ goals wait until one of the two running ones ends.
 ### Life of a goal
 
 1. `CGoal_Update` (`0xb5c340`) runs the fuzzy module. Significance = decision
-   variable x preference with the name of the goal x penalty factor. Below
+   variable x penalty factor (goal weights are dead, see below). Below
    `MinValidity` the goal is invalid.
 2. A valid inactive goal asks every plan for its validity and keeps those above
    0, sorted; the plan's own penalty is subtracted.
@@ -193,11 +212,25 @@ goals wait until one of the two running ones ends.
 | Goal failed or aborted | 300 turns |
 | Plan failed | 50 turns, 50 more for each further failure, at most 150; success clears it |
 
+### Goal weights do nothing
+
+A comment in the original `Shared/Preferences.xml` says that a preference with the
+name of a goal multiplies its significance. The multiplication exists (`0xb5c6f0`),
+but it uses the preference reference at +48 of the goal, and no code in the goal
+range ever stores anything but 0 there. **Seen in game** (hidden match g1, turns 1,500
+to 28,500): the church goal had 0.85 with weight 5.0 and with no weight, the branch
+office upgrade 0.92 with 0.2, with 1.0 and with no weight, and the statistic victory
+points were equal for all four AIs although three of them set one to 3.0.
+
+What does steer a goal: its `RuleSet`, its `MinValidity`, its `Policy`, and the
+preferences that analyzers and plans read (`<Good>PrefStock`, `<Good>PrefValue`,
+`<Name>BPPrefValue`, branch weights and so on).
+
 ### Goal object (0x68 bytes)
 
 +04 flags (1 valid, 2 active, 4 disabled), +08 significance, +0c last update,
 +10 player, +14 plan vector, +24 selected plan, +28 valid plans, +38/+3c penalty
-start/duration, +40 `MinValidity`, +44 decision variable, +48 preference,
+start/duration, +40 `MinValidity`, +44 decision variable, +48 preference (always 0),
 +4c debug name, +5c goal id, +64 fuzzy module.
 
 ## 6. Plans
@@ -534,12 +567,13 @@ clears it in Gold before a shared match.
 
 The game contains its own inspection functions, in the global table `AI`
 (function table at `0x10ad618`). Arguments were read from the code. `GetGoals` and
-`GetBuildingSites` were used in lab matches, the others are untested.
+`GetBuildingSites` were used in lab matches, `GetGoalDetails`, `GetGoodInformation`
+and `GetRequiredGoodsToProduceGroup` too (2026-12-28); the others are untested.
 
 | Function | Result |
 |---|---|
 | `GetGoals(player, kind)` | list goal id -> name and significance in percent. Kinds 0 to 3 are the groups of section 5; **kind 4 crashes the game** |
-| `GetGoalDetails(player, goalId)` | text: name, significance and the debug text of every plan. The quickest answer to "why does this goal do nothing" |
+| `GetGoalDetails(player, goalId)` | text: name, significance and every plan as `(validity) - successes s, failures f`, status, last update. Green = the plan that is running. The quickest answer to "why does this goal do nothing"; **crashes for `Culture.xml`** (below) |
 | `GetGoodInformation(goodId)` | which buildings produce and use a good |
 | `GetRequiredGoodsToProduceGroup(groupId)` | goods that a building group needs |
 | `GetConquerValue`, `GetResourceValue`, `GetMilitaryValue`, `GetMilitaryThread`, `GetMilitaryDefense` | sector table (section 9) |
@@ -548,6 +582,25 @@ The game contains its own inspection functions, in the global table `AI`
 | `DrawMap(player, set, id)` | draws an influence map on the ground, positive and negative values each scaled to their maximum |
 | `DrawMapRefiner(player, group)`, `DrawMapGatherer(player, group, resource)` *(order of the arguments open)* | draws the final rating of a placement helper; it runs a real evaluation, so use it only in a local match |
 | `GetLog(channel)`, `GetLogLines`, `GetLogLineCount`, `DeactivateLog()` | the AI log: 4 channels with 100 lines each. `GetLog(2)` switches channel 2 on. The program only writes the profiler list there; the function that would log goals has no caller. That is why the lab saw a single `STOP` line |
+
+**Use it through [global_probe_goals.lua](../tools/ai-modding/global_probe_goals.lua)**
+(`run_bot_match.py --hidden --global-script global_probe_goals.lua`): one line per goal
+and AI, for example
+
+```
+GOAL 1500 1 0 ChurchLvl0.xml 0.85 | PlaceBuilding 0 0/0 Build Materials are not produced [Church]
+```
+
+Statuses seen: `Ok`, `Cannot be payed`, `Build Materials are not produced`, `Blueprint not
+available`, `Producer already in planning`, `Inefficient workshops present`, `Goods not
+available`, `Could not lock Placementhelper`, `to many already in progress`, `Upgrade Cost to
+high`, `Gain to cost ratio insufficient`, `No good trade found`, `Good Trade found: <trade>`,
+`No Merchants available`, `No valid consumer found`, `Consumer found`. `Unknown` means that
+the plan has not been examined yet or gives no reason.
+
+**Trap, seen in two matches:** the text of a placing plan names its building
+(`0xb09360`). `Culture.xml` has a plan with the group `InvalidID`; for it the game reads
+address 0 and crashes. The probe leaves out goals with `Culture` in the name.
 
 If the Lua table `AITesting` exists on turn 1, the game calls
 `AITesting.FirstTurnAITest` and then `UpdateAITest` every turn.
@@ -662,7 +715,8 @@ offsets over.** The Steam executable is encrypted on disk and is not mapped.
 | Goal | Place |
 |---|---|
 | AI reacts faster | fewer `Normal` goals, or `Policy` `High` for the few important ones; no effect on `DefaultONE` goals (section 5) |
-| Replace a shared goal | new file name plus preference 0 for the shared one (section 4) |
+| Replace a shared goal | `MinValidity` 99 in the shared file, original under a new name for the other strategies (section 4) |
+| Make a goal more or less important | its `RuleSet`, `MinValidity` or `Policy`; a preference with its name does nothing (section 5) |
 | More or earlier attacks | `SuperiorityPref` lower, `Aggressive`, `MilitaryExpansionNeed` |
 | Generals go for victory points | `VPRatio` of `SectorConquerValue` |
 | AI hoards or lacks a good | `<Good>PrefStock`, `<Good>PrefValue`; look at the strict cost rule first |
@@ -675,5 +729,5 @@ offsets over.** The Steam executable is encrypted on disk and is not mapped.
 
 * What a remaining copy does after a crossplay room has ended (section 13).
 * Steam addresses: the executable is encrypted on disk.
-* Everything not marked as seen in game still needs a match, first of all the
-  replacement recipe in section 4 and the inspection functions in section 12.
+* Whether the packs get stronger without the doubled goals (section 4): needs a series.
+* Everything not marked as seen in game still needs a match.

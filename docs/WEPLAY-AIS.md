@@ -79,6 +79,13 @@ revision of each AI; the build receipt is kept in the case directory.
   (map, seats, revisions, outcome) and, with `--results-dir`, the full
   analysis per match.
 
+**Hidden matches:** `run_bot_match.py --hidden` (also `run_tournament.py --hidden`) plays on
+a desktop of its own; no window appears and mouse and keyboard stay free. It needs DXVK,
+so leave out `--native-renderer`. Only one hidden match runs at a time: with two, both
+stopped computing turns (cause open), so a lock file refuses the second. The game copy must
+be below `work/` or one of the permitted lab folders, and it is refused if Windows would ask
+a firewall question for it.
+
 `run_bot_match.py` takes `--roster "A,B,C,D"` (display names in seat order),
 `--map`, `--max-minutes` and `--stalemate-turns` for single matches. A match
 only checks for running clients of its own game copy, so parallel copies do
@@ -823,7 +830,9 @@ George is map dependent (6.7k on the first four maps, 10.6k here). Both series t
 ### Known limits of the shipped packs (December 2026, found in the native code)
 
 Details in [AI-NATIVE-REFERENCE.md](AI-NATIVE-REFERENCE.md), sections 4 and 5. Nothing
-was changed in the packs yet; both corrections change the balance and need lab matches.
+was changed in the packs yet; every correction changes the balance and needs lab matches.
+For the first point a tested method exists: lab switch `WEPLAY_REPLACE_SHARED_GOALS=1` of
+`build_kingfredo.py`. It also changes files that the original AIs load.
 
 - **Goals named like shared goals do not replace them, both run.** Affected in every AI:
   `Forester`, `GoodGrain`, `GoodPlainFood`, `GoodWater`, `Population`, `TrainGenerals`;
@@ -831,6 +840,12 @@ was changed in the packs yet; both corrections change the balance and need lab m
   (Lady Ute, Lord George II), `GoodCloth` and `GoodGarment` (Lady Ute), `GoodBeer`,
   `GoodIron` and `GoodWeapon` (Highpriest Fab). Limits in our copies, such as the forester
   limit, the gate of the well or the smaller housing buffer, do not hold back the shared goal.
+- **Goal-name weights do nothing.** The game never connects a goal with the preference of
+  its name; the lab shows the same significance with and without a weight. Without effect
+  are therefore the entries for `ChurchLvl0`, `ChurchUpgrade`, `BranchOfficeLvl0`,
+  `BranchOfficeUpgrade`, `ResearchTech`, `Culture`, `TradePosts`, `MostTechnologies`, `Army`
+  and `MostKilledSoldiers`, in the packs and in `owner-settings.json`. Earlier results in
+  this document that name such a weight as the cause need another explanation.
 - **Two food boosts.** Every AI has an own food boost goal beside the shared `FoodBoost`.
   Match 332 shows both active at once, the combination that failed in the smelter test above.
 - **Goal policies without effect.** `_goal_policies` for `ResearchTech`, `TrainGenerals`,
