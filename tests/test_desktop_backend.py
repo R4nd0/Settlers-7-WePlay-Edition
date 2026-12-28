@@ -240,6 +240,7 @@ class DesktopTests(unittest.TestCase):
     def test_missing_retained_game_asset_stops_repair_without_replacing_active_copy(self):
         self.prepare();old=self.desktop.game();record=self.desktop.installed()
         (old/'Base/BBA/map.bba').unlink()
+        shutil.rmtree(self.fixture.source)  # with the original on this PC the repair would use that
         with self.assertRaises((ValueError,OSError)):
             backend.dispatch(self.desktop,{'format':backend.REQUEST,'action':'repair','data':{}})
         self.assertEqual(self.desktop.installed(),record)
@@ -248,6 +249,7 @@ class DesktopTests(unittest.TestCase):
     def test_corrupt_repair_input_is_rejected_before_replacing_active_copy(self):
         self.prepare();old=self.desktop.game();record=self.desktop.installed()
         (old/'RepairSource/Base/BBA/Interface.bba').write_bytes(b'foreign archive')
+        shutil.rmtree(self.fixture.source)  # with the original on this PC the repair would use that
         with self.assertRaises(ValueError):
             backend.dispatch(self.desktop,{'format':backend.REQUEST,'action':'repair','data':{}})
         self.assertEqual(self.desktop.installed(),record)
@@ -538,6 +540,128 @@ class DesktopTests(unittest.TestCase):
         encoded=json.dumps(value)
         self.assertNotIn('DO NOT EXPORT',encoded);self.assertNotIn(str(self.fixture.root),encoded)
         self.assertEqual(value['memory_summary']['samples'],12)
+
+    def online_package(self,edition=2):
+        """A crossplay package whose catalog approves the fixture game; returns the room's own check of a copy."""
+        import crossplay_content,crossplay_session,platform_standalone
+        exe='Base/Bin/Settlers7R.exe';adapter='Base/Bin/uplay_r1_loader.dll'
+        source=self.fixture.source;package=self.desktop.package
+        (source/'Base/BBA/text.bba').write_bytes(b'invented second asset')
+        manual=source/'Base/Bin/Manuals/DE/Manual.pdf';manual.parent.mkdir(parents=True);manual.write_bytes(b'invented manual')
+        sha=lambda raw:hashlib.sha256(raw).hexdigest()
+        patched={adapter:b'invented package','Base/BBA/Interface.bba':b'invented patched archive'}
+        files={path.relative_to(source).as_posix():path.read_bytes() for path in source.rglob('*') if path.is_file()}
+        history={name:sha(patched.get(name,raw)) for name,raw in files.items()}
+        profiles=[{name:sha(name.encode()) for name in crossplay_content.REQUIRED[1]},
+                  *(history if number==edition else {**history,exe:'b'*64} for number in (2,3))]
+        catalog=json.dumps({'format':crossplay_content.FORMAT,'native_protocol':1,'neo_features':19,'editions':[
+            {'edition':number,'files':[{'id':name,'sha256':digest} for name,digest in sorted(profile.items())]}
+            for number,profile in enumerate(profiles,1)]},ensure_ascii=True,sort_keys=True,separators=(',',':')).encode()
+        path=package/crossplay_content.PACKAGE_CATALOG;path.parent.mkdir(parents=True);path.write_bytes(catalog)
+        value=json.loads((package/'package.json').read_bytes())
+        value['files']=content.inventory(package,('Payload','Runtime','Tools'))
+        (package/'package.json').write_bytes(graphics.encoded(value))
+        metadata=install.package_metadata
+        pins={sha(crossplay_content.REQUIRED[1][0].encode()):1,history[exe]:edition,'b'*64:5-edition}
+        for guard in (patch.object(install,'package_metadata',side_effect=lambda root:{**metadata(root),'crossplay_mixed':True}),
+                      patch.dict(crossplay_session.EXECUTABLE_EDITIONS,pins,clear=True),
+                      patch.dict(crossplay_session.ADAPTER_PINS,{edition:(history[adapter],)}),
+                      patch.object(crossplay_content,'APPROVED_DIGESTS',frozenset((sha(catalog),))),
+                      patch.object(platform_standalone,'load',side_effect=lambda root:(None,Path(root)/exe,Path(root)/adapter)),
+                      patch.object(game_detection,'candidates',side_effect=lambda:list(self.originals))):
+            guard.start();self.addCleanup(guard.stop)
+        self.originals=[]
+        self.pristine=self.fixture.root/'pristine';shutil.copytree(source,self.pristine)
+        def refused(root):
+            try:crossplay_content.Catalog(catalog).verify(root,edition)
+            except ValueError as error:return str(error)
+        return refused
+
+    def spoil(self,root):
+        (root/'Base/Bin/dinput8.dll').write_bytes(b'invented mod loader')
+        (root/'Base/Backup').mkdir();(root/'Base/Backup/old.bba').write_bytes(b'invented leftover')
+        (root/'Base/BBA/map.bba').write_bytes(b'invented modded map')
+        (root/'Base/BBA/text.bba').unlink();shutil.rmtree(root/'Base/Bin/Manuals')
+
+    def set_up(self,source):
+        with patch.object(subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'[]')):
+            return self.desktop.install_game(source)
+
+    def test_a_setup_from_a_modified_game_is_ready_for_online_rooms(self):
+        # Player report 2026-12-27 (rc4.20): each reinstall and repair succeeded, each online room refused the copy.
+        for edition in (2,3):
+            with self.subTest(edition=edition):
+                if edition==3:self.doCleanups();self.setUp()
+                refused=self.online_package(edition);source=self.fixture.source
+                self.assertFalse(self.set_up(source)['online_files_differ']);self.assertIsNone(refused(self.desktop.game()))
+                self.spoil(source);before=content.inventory(source,('Base',))
+                # Added files never reach the copy. What only an intact original has is reported, not hidden.
+                for root in (self.fixture.root/'app/Instances').iterdir():shutil.rmtree(root)
+                (self.desktop.state/'installation.json').unlink()
+                self.assertTrue(self.set_up(source)['online_files_differ'])
+                expected={'extra':[],'missing':['Base/BBA/text.bba'],'changed':['Base/BBA/map.bba']}
+                self.assertEqual(self.desktop.online_file_differences(self.desktop.game()),expected)
+                self.assertTrue(self.desktop.verify()['online_files_differ'])
+                with no_system_probes():report=self.desktop.diagnostics()['online_files']
+                self.assertEqual(report,{kind:{'count':len(names),'names':names} for kind,names in expected.items()})
+                # With an intact original anywhere on the PC a repair puts the copy in order, and it stays so.
+                self.originals=[self.pristine]
+                for _ in range(2):
+                    self.assertFalse(self.set_up(self.desktop.game())['online_files_differ'])
+                    root=self.desktop.game();self.assertIsNone(refused(root));content.verify(root)
+                    self.assertFalse(self.desktop.verify()['online_files_differ'])
+                    self.originals=[]
+                self.assertEqual(content.inventory(source,('Base',)),before)
+
+    def test_a_copy_an_older_version_made_from_a_modified_game_is_put_in_order(self):
+        refused=self.online_package();source=self.fixture.source;self.spoil(source)
+        with patch.object(self.desktop,'approve_online_files'):self.set_up(source)
+        root=self.desktop.game()
+        self.desktop.verify_instance(root)                 # its own check is content, as in the report
+        self.assertEqual(refused(root),'crossplay_content_changed')
+        self.assertTrue((root/'Base/Bin/dinput8.dll').is_file())
+        self.originals=[self.pristine]
+        self.assertFalse(self.set_up(root)['online_files_differ']);self.assertIsNone(refused(self.desktop.game()))
+
+    def test_repair_of_a_damaged_copy_uses_the_original_on_this_pc(self):
+        refused=self.online_package();self.set_up(self.fixture.source)
+        for damage in ('missing','changed','inputs'):
+            with self.subTest(damage=damage):
+                root=self.desktop.game();save=root/'LocalData/keep.txt'
+                if damage=='missing':(root/'Base/BBA/map.bba').unlink()
+                elif damage=='changed':(root/'Base/BBA/map.bba').write_bytes(b'invented bit rot')
+                else:(root/install.REPAIR/'files.json').write_bytes(b'{}')
+                self.originals=[]
+                with patch.object(self.desktop,'original_games',return_value=[root]),self.assertRaises((ValueError,KeyError)):
+                    self.set_up(root)                      # nothing intact on this PC: as before, no half copy
+                self.assertEqual(self.desktop.game(),root)
+                self.originals=[self.pristine]
+                self.assertFalse(self.set_up(root)['online_files_differ'])
+                self.assertNotEqual(self.desktop.game(),root);self.assertIsNone(refused(self.desktop.game()))
+
+    def test_gold_copies_get_the_approved_files_and_matching_lists(self):
+        import crossplay_content
+        root=self.fixture.root/'gold';donor=self.fixture.root/'s7gold';sha=lambda raw:hashlib.sha256(raw).hexdigest()
+        good={'Data/Base/BBA/Maps.bba':b'maps','Data/Base/BBA/Sound.bba':b'sound'}
+        there={'Data/Base/BBA/Maps.bba':b'modded','Data/Base/_Dbg/Bin/Release/dinput8.dll':b'mod'}
+        for base,files in ((root,there),(donor/'Settlers 7',good)):
+            for name,raw in files.items():self.fixture.write(base,name,raw)
+        lists={name:sha(raw) for name,raw in there.items()}
+        self.desktop.write(root/'gold-development.json',{'source_files':lists})
+        self.desktop.write(root/'gold-install.json',{'files':{**lists,'Launcher/x.dll':'a'*64},'source_files_verified':2})
+        catalog=SimpleNamespace(profiles=(tuple((name,sha(raw)) for name,raw in good.items()),),renderer_adapter=lambda *_:False)
+        tracked={name.lower():digest for name,digest in lists.items()}
+        track=lambda path,digest:tracked.__setitem__(path.relative_to(root).as_posix().lower(),digest)
+        with patch.object(self.desktop,'online_catalog',return_value=(catalog,1)), \
+                patch.object(game_detection,'candidates',return_value=[donor]):
+            self.desktop.approve_online_files(self.fixture.root/'modded',root,tracked,track)
+            self.assertEqual(self.desktop.online_file_differences(root),{'extra':[],'missing':[],'changed':[]})
+        wanted={name:sha(raw) for name,raw in good.items()}
+        self.assertEqual({path.relative_to(root).as_posix():content.digest(path) for path in (root/'Data').rglob('*') if path.is_file()},wanted)
+        self.assertEqual(self.desktop.read(root/'gold-development.json')['source_files'],wanted)
+        value=self.desktop.read(root/'gold-install.json')
+        self.assertEqual(value,{'files':{**wanted,'Launcher/x.dll':'a'*64},'source_files_verified':2})
+        self.assertNotIn('data/base/_dbg/bin/release/dinput8.dll',tracked)
 
     def test_probe_json_rejects_non_names_and_invalid_cache_records(self):
         for changes in ({'devices':[None]},{'devices':[True]},{'devices':[],'failure':None},

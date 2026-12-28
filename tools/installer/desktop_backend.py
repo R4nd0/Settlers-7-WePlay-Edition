@@ -1405,6 +1405,10 @@ class Desktop:
         gold=self.is_gold(source) and manifest.get('gold_standalone',False)
         repairable=managed or (source/('gold-install.json' if gold else 'local-bundle.json')).is_file()
         supported=manifest.get('steam_history',False)
+        old_copy=source if repairable else None
+        if repairable:
+            origin=self.repair_origin(source,gold,supported)
+            if origin!=source:source,repairable,managed=origin,False,False
         if gold:
             import gold_support
             gold_support.inspect(self.package,source,managed=repairable)
@@ -1424,7 +1428,7 @@ class Desktop:
             owned=[Path(item['container'])/item['instance'] for item in references]
             if base in owned:base=base.parent
             if any(base.is_relative_to(path) for path in owned):raise ValueError('destination_invalid')
-        if base==source or base.is_relative_to(source) or (source.is_relative_to(base) and not managed):
+        if base==source or base.is_relative_to(source) or (source.is_relative_to(base) and old_copy is None):
             raise ValueError('destination_invalid')
         if base.is_relative_to(self.package) or self.package.is_relative_to(base):
             raise ValueError('destination_invalid')
@@ -1435,7 +1439,7 @@ class Desktop:
             validate_location(root,gold=gold)
         base.mkdir(parents=True,exist_ok=True)
         self.progress('source')
-        old=source if repairable else self.game() if previous else None
+        old=old_copy if old_copy is not None else self.game() if previous else None
         if old is None:
             retained=self.read(self.state/'retained-profile.json')
             if retained:
@@ -1466,6 +1470,7 @@ class Desktop:
                 else:
                     install.prepare(self.package,source,root,emit=lambda text:self.emit('log',text=text),progress=self.progress,
                         publish_starters=False,additional_bytes=self.preference_bytes(old),on_created=created,tracker=track,**options)
+                self.approve_online_files(source,root,tracked,track)
                 if old:
                     self.transfer_preferences(old,root)
                     if self.is_gold(old)==gold:
@@ -1487,6 +1492,7 @@ class Desktop:
                 self.progress('verify')
                 verified=self.verify_instance(root)
                 self.record_ownership(root,verified)
+                accepted=self.online_files_accepted(root)
             record={'format':INSTALL_FORMAT,'source':'' if managed else str(source),'container':str(base),'current':instance,
                     'previous':([{'container':previous['container'],'instance':previous['current']},*previous['previous']] if previous else []),
                     'package_id':self.package_id(),'renderer_policy':policy}
@@ -1516,7 +1522,8 @@ class Desktop:
         if history_writable:
             try:waiting=self.clean_old(automatic=True).get('permission',0)
             except (OSError,ValueError,subprocess.TimeoutExpired):self.emit('warning',code='cleanup_deferred')
-        return {**self.snapshot(),'network_setup_failures':network_failures,'cleanup_permission':waiting}
+        return {**self.snapshot(),'network_setup_failures':network_failures,'cleanup_permission':waiting,
+                'online_files_differ':not accepted}
 
     def record_ownership(self,root,manifest=None):
         self.write(root/'desktop-files.json',self.ownership_record(root,manifest))
@@ -1852,6 +1859,151 @@ class Desktop:
             import crossplay_content
             return crossplay_content.package_catalog(self.package,manifest or self.package_manifest()).digest.hex()
         except (OSError,ValueError):return None
+
+    def online_catalog(self,root):
+        """(catalog, edition) of a copy for WePlay Online, or None without crossplay in this package."""
+        metadata=install.package_metadata(self.package)
+        if metadata.get('crossplay_mixed',False) is not True:return None
+        import crossplay_content,crossplay_session,platform_standalone
+        _,executable,_=platform_standalone.load(root)
+        edition=crossplay_session.EXECUTABLE_EDITIONS.get(content.digest(executable))
+        if edition is None:return None
+        return crossplay_content.read(self.package/crossplay_content.PACKAGE_CATALOG),edition
+
+    def online_file_differences(self,root):
+        """Which game files keep this copy out of WePlay Online: {'extra','missing','changed'}, or None without crossplay.
+
+        Names in the spelling of the catalog; extra files in their own. The hashes are those of the copy's own list,
+        no game file is read."""
+        found=self.online_catalog(root)
+        if found is None:return None
+        import crossplay_content
+        catalog,edition=found
+        scope=crossplay_content.GAME_SCOPE[edition]
+        approved={name:digest for name,digest in catalog.profiles[edition-1] if name.startswith(scope+'/')}
+        known={name.casefold():name for name in approved}
+        listed=self.read(root/('gold-install.json' if edition==1 else 'compatibility.json'))['files']
+        listed={name.casefold():digest for name,digest in listed.items()}
+        present={path.relative_to(root).as_posix() for path in (root/scope).rglob('*') if path.is_file()}
+        there={name.casefold() for name in present}
+        running=crossplay_content.running_renderer(root)
+        needed={key:name for key,name in known.items() if not crossplay_content.unused_by_game(key)}
+        return {'extra':sorted(name for name in present if name.casefold() not in known and name.casefold() not in running),
+                'missing':sorted(name for key,name in needed.items() if key not in there and key not in running),
+                'changed':sorted(name for key,name in needed.items() if key in there and key in listed
+                    and listed[key]!=approved[name]
+                    and not catalog.renderer_adapter(edition,name,approved[name],listed[key]))}
+
+    def online_files_accepted(self,root):
+        """The check a room makes, asked before the player meets it. True also without crossplay in this package."""
+        found=self.online_catalog(root)
+        if found is None:return True
+        try:found[0].verify(root,found[1])
+        except ValueError:return False
+        return True
+
+    def original_games(self,source,gold):
+        """Folders that may hold an unchanged file of this edition, the chosen one first. Read only."""
+        previous=self.installed()
+        found=[source]
+        if previous:
+            try:found.append(self.game())
+            except (OSError,ValueError):pass
+            if previous['source']:found.append(Path(previous['source']))
+        try:found+=game_detection.candidates()
+        except OSError:pass
+        roots=[]
+        for folder in found:
+            for root in ((folder,folder/'Settlers 7') if gold else (folder,folder/'Data')):
+                if root not in roots and (root/('Data' if gold else 'Base')).is_dir():roots.append(root)
+        return roots
+
+    def repair_origin(self,source,gold,supported):
+        """The folder a repair of this copy reads: the copy itself, or its original when files of the copy are damaged.
+
+        A repair with the copy as its source stopped at the first damaged or missing game file, although the intact
+        original was on the same PC."""
+        exe='Data/Base/_Dbg/Bin/Release/Settlers7R.exe' if gold else 'Base/Bin/Settlers7R.exe'
+        try:
+            if gold:
+                import gold_support
+                gold_support.inspect(self.package,source,managed=True)
+                inputs,files=gold_support.module(self.package/gold_support.FOLDER).repair_inputs(source)
+            else:files,inputs=install.repair_source(source,steam_supported=supported,tools=self.package/'Tools')
+            proven=self.proven_files(source)
+            if all(name in inputs or proven.get(name.lower())==digest or content.digest(content.member(source,name))==digest
+                   for name,digest in files.items()):return source
+        except (OSError,ValueError,KeyError,TypeError,AttributeError):pass
+        # The same edition only: History's executable is never changed in a copy, Gold's original has one known hash.
+        wanted=None
+        for kept in () if gold else (source/exe,source/install.REPAIR/exe):
+            try:wanted=content.digest(kept)
+            except OSError:continue
+            if wanted in (install.EXPECTED_EXE,install.STEAM_EXE):break
+            wanted=None
+        for root in self.original_games(source,gold):
+            try:
+                if (root==source or any((root/name).exists() for name in ('gold-install.json','local-bundle.json'))
+                        or not gold and (wanted is None or content.digest(content.member(root,exe))!=wanted)):continue
+                if gold:
+                    gold_support.inspect(self.package,root)
+                else:install.source_base(root,steam_supported=supported)
+                return root
+            except (OSError,ValueError):continue
+        return source
+
+    def approve_online_files(self,source,root,tracked,track):
+        """Give a fresh copy exactly the files WePlay Online admits, in every edition.
+
+        A copy takes every file of the chosen folder, and a repair took them again from the copy itself: one added,
+        changed or missing file refused every room after every reinstall and repair (player report 2026-12-27).
+        Added files are left out of the copy; a changed or missing file is taken from any original on this PC that has
+        it unchanged. What no folder has stays as it is and is reported. The chosen folder is never written."""
+        differences=self.online_file_differences(root)
+        if not differences or not any(differences.values()):return
+        catalog,edition=self.online_catalog(root)
+        gold=edition==1
+        approved=dict(catalog.profiles[edition-1])
+        removed,replaced=set(),{}
+        for name in differences['extra']:
+            path=graphics._plain(root/name);path.unlink()
+            # A room refuses some folder names even when they are empty.
+            for folder in path.parents:
+                if folder==root or any(folder.iterdir()):break
+                folder.rmdir()
+            removed.add(name.casefold());tracked.pop(name.casefold(),None)
+        donors=self.original_games(source,gold) if differences['missing'] or differences['changed'] else ()
+        for name in (*differences['missing'],*differences['changed']):
+            target=graphics._plain(root/name)
+            for donor in donors:
+                incoming=target.with_name(target.name+'.weplay-new')
+                try:
+                    origin=content.member(donor,name)
+                    if not origin.is_file() or content.digest(origin)!=approved[name]:continue
+                    target.parent.mkdir(parents=True,exist_ok=True)
+                    try:
+                        shutil.copyfile(origin,incoming)
+                        if content.digest(incoming)!=approved[name]:continue
+                        os.replace(incoming,target)
+                    finally:incoming.unlink(missing_ok=True)
+                except (OSError,ValueError):continue
+                replaced[name]=approved[name];track(target,approved[name])
+                break
+        # The copy's own lists: its later checks and the next repair start from the approved files.
+        lists=((('gold-development.json','source_files'),('gold-install.json','files')) if gold else
+               (('compatibility.json','files'),(install.REPAIR+'/files.json','files')))
+        for file,key in lists:
+            value=self.read(root/file)
+            files={name:digest for name,digest in value[key].items() if name.casefold() not in removed}
+            spelled={name.casefold():name for name in files}
+            for name,digest in replaced.items():
+                files[spelled.get(name.casefold(),name if gold else name.lower())]=digest
+            value[key]=files
+            if 'content_id' in value:value['content_id']=content.fingerprint(files)
+            if 'source_files_verified' in value:value['source_files_verified']=originals
+            originals=len(files)
+            self.write(root/file,value);track(root/file,content.digest(root/file))
+        self.emit('log',text=f'WePlay Online: {len(removed)} left out, {len(replaced)} replaced')
 
     def directory_list(self):
         crossplay=self.lobby_catalog()
@@ -2421,7 +2573,8 @@ class Desktop:
 
     def verify(self):
         # Requested by the player: read every byte again.
-        self.progress('verify');self.verify_instance(self.game(),full=True);return {'verified':True}
+        self.progress('verify');root=self.game();self.verify_instance(root,full=True)
+        return {'verified':True,'online_files_differ':not self.online_files_accepted(root)}
 
     def configure_firewall(self):
         if self.is_gold():
@@ -2600,6 +2753,12 @@ class Desktop:
             profile=root/'LocalData/ProfileRoot'/('Profiles' if self.is_gold() else 'THE SETTLERS 7 - History Edition')
             return recent_game_issues(graphics._plain(profile))
         issues=section('game_issues',read_issues)
+        def read_online_files():
+            differences=self.online_file_differences(root) if root else None
+            # A few names are enough to find the cause; the counts say whether there are more.
+            return {kind:{'count':len(names),'names':[name[:160] for name in names[:20]]}
+                    for kind,names in differences.items()} if differences is not None else None
+        online_files=section('online_files',read_online_files)
         environment=section('environment',lambda:self.environment_report(root))
         raw=section('memory',lambda:self.read(root/'LocalData/desktop-memory-summary.json',limit=4096)
                     if root else None,{})
@@ -2646,7 +2805,7 @@ class Desktop:
                 'last_lan_start':last_lan,'lan_discovery_port':self.lan_discovery_port(),
                 'memory_summary':summary,
                 'last_game_load':game_load,
-                'recent_game_issues':issues,'environment':environment,
+                'recent_game_issues':issues,'environment':environment,'online_files':online_files,
                 'collection_status':collection,
                 'known_lan_desync_resolved':False}
         if (self.state/desktop_settings.NAME).exists() or (self.state/desktop_settings.DETACH).exists():

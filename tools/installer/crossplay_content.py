@@ -97,6 +97,12 @@ PRIVATE_COMPONENTS = frozenset(('localdata', 'profile', 'profiles', 'savegames',
                                'account', 'accounts', 'backup', 'backups', 'cache', 'caches', '.agent', '.git'))
 
 
+def unused_by_game(name):
+    """Files S7 never loads: the runtime setups of the store and the printed manuals. A room does not depend on them."""
+    name = name.casefold()
+    return name in compatibility.NETWORK_AUXILIARIES or name.startswith('base/bin/manuals/')
+
+
 def file_id(value):
     if (not isinstance(value, str) or not 1 <= len(value) <= 240 or value.startswith('/')
             or any(not 32 <= ord(c) <= 126 or c in '\\:*?"<>|' for c in value)):
@@ -275,6 +281,7 @@ class Catalog:
             root=plain_asset(root)
             expected={name.casefold() for name,_ in files
                       if name.casefold().startswith(GAME_SCOPE[edition].casefold()+'/')}
+            unused={name for name in expected if unused_by_game(name)}
             running=running_renderer(root)
             absent={name for name,pins in running.items() if ABSENT in pins}
 
@@ -282,10 +289,11 @@ class Catalog:
                 # The only files besides the catalog are the pinned renderer files of a running game; a running
                 # native game lacks only its d3d9.dll.
                 names=asset_names(root,edition)
-                return not (names-expected-set(running)) and not (expected-names-absent)
+                return not (names-expected-set(running)) and not (expected-names-absent-unused)
             if not scope_ok():raise ValueError('crossplay_content_changed')
             for name,digest in files:
                 if name.casefold() in absent and not (root/name).exists():continue
+                if name.casefold() in unused:continue
                 path=plain_asset(root/name);before=path.stat()
                 if not path.is_file():raise ValueError('crossplay_content_changed')
                 actual=compatibility.digest(path)

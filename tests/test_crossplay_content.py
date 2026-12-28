@@ -117,6 +117,19 @@ class CrossplayContentTests(unittest.TestCase):
                     digest.assert_not_called()
                 path.unlink()
 
+    def test_setups_and_manuals_the_game_never_loads_do_not_decide_about_a_room(self):
+        names=('Base/Bin/Manuals/DE/Manual.pdf','Base/support/vc_redist.x86.exe')
+        for name in names:
+            path=self.roots[2]/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b'shipped')
+            self.data['editions'][1]['files'].append({'id':name,'sha256':sha(b'shipped')})
+        self.data['editions'][1]['files'].sort(key=lambda row:row['id'])
+        catalog=self.catalog();self.approve(catalog)
+        for name in names:
+            path=self.roots[2]/name;path.write_bytes(b'newer');self.assertEqual(catalog.verify(self.roots[2],2),catalog.digest)
+            path.unlink();self.assertEqual(catalog.verify(self.roots[2],2),catalog.digest)
+        (self.roots[2]/'Base/Bin/Manuals/DE/unlisted.dll').write_bytes(b'unlisted')
+        with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(self.roots[2],2)
+
     def test_explicitly_listed_suffix_file_is_hashed_and_cannot_change(self):
         for edition in (1,2,3):
             name=content.GAME_SCOPE[edition]+'/static.log'
