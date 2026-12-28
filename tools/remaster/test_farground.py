@@ -27,7 +27,12 @@ class FarGroundTests(unittest.TestCase):
         for name in ('material', 'water', 'foliage'):
             other = (ROOT / f'native/remaster_{name}.hlsl').read_text('ascii')
             taken = set(re.findall(r'register\((\w+)\)', other))
-            self.assertFalse(({f'c{n}' for n in used if n not in (186, 187)} | {f's{farground.SAMPLER}'}) & taken)
+            # The near ground reads the height line that the base ground has set in the same frame; nothing else is shared.
+            shared = {'c199', 'c203'} if name == 'material' else set()
+            self.assertEqual(({f'c{n}' for n in used if n not in (186, 187)} | {f's{farground.SAMPLER}'}) & taken, shared)
+        host = (ROOT / 'native/remaster_material.h').read_text('utf-8')
+        self.assertIn('constexpr UINT FirstConstant = 216;', host)
+        self.assertEqual(re.findall(r'SetPixelShaderConstantF\((\w+)', host), ['FirstConstant'])
 
     def test_the_replacement_never_writes_alpha_or_discards(self):
         self.assertNotRegex(OWN, r'\b(clip|discard)\b')
