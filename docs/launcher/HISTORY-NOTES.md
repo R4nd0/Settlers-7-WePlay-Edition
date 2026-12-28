@@ -40,6 +40,7 @@ With two WePlay PCs on one network, the launcher attached itself to the local se
 | Public game disappears after five minutes | a successful renewal did not extend the host's local expiry | renewing the credential also extends the expiry |
 | Lobby still listed after its launcher was killed | nobody signs it off | up to 45 s; normal |
 | `crossplay_content_changed` only with On12 | On12 puts renderer files next to the running game | the content check allows exactly the pinned On12 files |
+| `crossplay_content_changed` after every reinstall and repair | the original game folder holds an added, changed or missing file. A new copy takes over whatever is there, and a repair with the WePlay copy as its source keeps it | every install and repair leaves added files out and takes damaged ones from an intact original; the real online check runs at the end, and `online_files` in the support package names what is left. Never report a setup as ready without that check |
 | Game exits right after **Start S7** | two new Python modules were missing in the package | a new module must be added to the list in `tools/installer/build_package.py`; start the game once from the built package |
 
 ## Starting the game

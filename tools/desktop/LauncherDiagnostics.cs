@@ -35,7 +35,7 @@ internal static class LauncherDiagnostics
     private static readonly string[] ReportFields=[
         "release","source_commit","release_metadata_network_revision","content_contract","directory_protocol_revision",
         "neo_wire_revision","game_bits","renderer","graphics_devices","probe_status","last_lan_start","lan_discovery_port","memory_summary",
-        "collection_status","known_lan_desync_resolved","recent_game_issues","environment"
+        "collection_status","known_lan_desync_resolved","recent_game_issues","environment","online_files"
     ];
     private static readonly Lazy<HashSet<string>> Codes=new(() => {
         using var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("S7Launcher.Strings.en.json");

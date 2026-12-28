@@ -941,6 +941,11 @@ internal sealed partial class MainForm : Form
         setupErrorCode=null;RefreshSetupDetails();
         var result=await RunUiBackend("install",new {source=item.Key,container=destination.Text,prepare_network=setupNetwork.Checked});
         LoadSnapshot(result);if(!testing)Shortcuts.Create();ShowMain();
+        if(OnlineFilesDiffer(result))
+        {
+            status.Text=Lang.T("onlineFilesTitle");
+            if(!testing)MessageBox.Show(this,Lang.T("online_files_differ"),Lang.T("onlineFilesTitle"),MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
         if(result.TryGetProperty("network_setup_failures",out var failures)&&failures.GetArrayLength()>0)
         {
             status.Text=Lang.T("networkSetupPartial");
@@ -1237,7 +1242,14 @@ internal sealed partial class MainForm : Form
             _=>"graphicsProbeComplete"});
         if(graphicsProbeFailure is "unsupported" or "probe_failed")Tell(status.Text);
     }
-    private async Task Verify(){await RunUiBackend("verify",new {});status.Text=Lang.T("verified");}
+    private static bool OnlineFilesDiffer(JsonElement result)=>
+        result.TryGetProperty("online_files_differ",out var differ)&&differ.ValueKind==JsonValueKind.True;
+    private async Task Verify()
+    {
+        bool differ=OnlineFilesDiffer(await RunUiBackend("verify",new {}));
+        status.Text=Lang.T(differ?"onlineFilesTitle":"verified");
+        if(differ&&!testing)MessageBox.Show(this,Lang.T("online_files_differ"),Lang.T("onlineFilesTitle"),MessageBoxButtons.OK,MessageBoxIcon.Warning);
+    }
     private bool cleaningUp;
     private async Task Cleanup()
     {
