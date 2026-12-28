@@ -241,6 +241,10 @@ Tested on an RTX 4070 Laptop (driver 617.71) with the release worker and synthet
 auto (DLSS), FSR 3.1.6 and FSR 2.3.4; on the AMD graphics of the same PC auto
 takes FSR 3.1.6. Not tested: the picture and the cost in the game.
 
+In the game with a DLSS payload on an RX 9070 XT (2026-12-28, hidden desktop): the worker asks DLSS first and takes
+`4.1.2 (DLSS not offered)`. Two starts of four ran and ended cleanly; one hung before its first picture, while no worker was
+connected yet, one gave the lab no answer while loading. Cause unknown, and not seen with the payload without DLSS in one start.
+
 Not included, and why:
 
 - **Ray Reconstruction** (introduced with DLSS 3.5) replaces the denoisers of a ray tracer. It

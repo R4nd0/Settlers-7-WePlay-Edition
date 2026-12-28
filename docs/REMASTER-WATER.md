@@ -259,7 +259,9 @@ Still open or not seen:
   made 80 % clear there too and a fall 100 m wide on Twin Peaks was hardly there. Now it is drawn as threads along the height.
   Seen from five places on that map; the fall with sheets on Glacier Vale looks as before. GPU time unchanged (4.45, 4.18, 4.85
   ms before, 4.46, 4.17, 4.86 after). Not looked at in motion, at night or in rain; only the first eight feet of a frame are known.
-- The game's hard-edged shadows on deep water are not drawn: waves and glitter take their place.
+- The game's hard-edged shadows on deep water are not drawn: waves and glitter take their place. Tried on 2026-12-28 with the
+  game's shadow mask lent to the water programs: over the deep sea of Twin Peaks the mask reads as shade everywhere, so the sea
+  lost its glitter, and on two rivers there was next to nothing to see. Taken back.
 - The river colour after the depth picture: scale checked on two maps, looked at in the game on campaign map 7 and save 69.
 - The horizon haze as it is now: seen in recorded frames of Amber Coast and in the fixture, not in the game.
 - White water in the shade (from recorded frames: a shaded fall 23 % darker, a sunlit one 5 %). Falls read the game's own

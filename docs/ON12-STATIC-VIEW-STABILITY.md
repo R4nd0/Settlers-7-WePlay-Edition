@@ -177,6 +177,8 @@ With the sharpening fixed at the value of motion, trees and town: .8 detail 26.9
 alternating 9.0, 2.8 %; DXVK 29.3, 32.1 and 9.0, 4.8 %. Less than .8 trades detail for calm one for one: not taken.
 What DXVK has more of there are pixel stairs. The same pictures at half size, where stairs average out and drawing stays: trees 37.0
 (DXVK 31.1), town 36.8 (30.7), near road 29.2 (17.9), far road 26.0 (23.9).
+What alternates more in the forest view is rock (9.1 %, DXVK 6.5) and grass (11.0, 7.6), where DXVK has less drawing. Five places
+with nothing but trees: 16.3, 15.8, 12.2, 25.2, 19.5 % against 16.4, 14.6, 12.9, 23.0, 19.4 %.
 
 ## Mean over whole jitter cycles (2026-12-25)
 
