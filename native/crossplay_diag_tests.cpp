@@ -114,5 +114,7 @@ int main(){
     if(CrossplayDiag::Teams(4294967295u,4294967295u,4294967295u,4294967295u,4294967295u,4294967295u)
         || !CrossplayDiag::TeamsLine(line,sizeof(line))
         || std::string(line)!="crossplay-teams-refused-k99-s99-c99-i99-t99-e99-m9999" || !Kept(line))return 35;
+    if(CrossplayDiag::GoldTurnRefused(9,3,1,1,4294967295u,8) || !CrossplayDiag::GoldTurnLine(line,sizeof(line))
+        || std::string(line)!="crossplay-gold-turn-refused-n9-r3-k1-c1-i99-d8" || !Kept(line))return 41;
     return 0;
 }

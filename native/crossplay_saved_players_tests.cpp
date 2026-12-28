@@ -50,6 +50,12 @@ int main(){
  bad=f.bytes;bad[f.peaceful[4]]=2;Check(!CrossplaySavedPlayers::Read(bad,result));
  bad=f.bytes;Put(bad,f.states[3],4);Check(!CrossplaySavedPlayers::Read(bad,result));
  bad=f.bytes;Put(bad,f.types[3],9);Check(!CrossplaySavedPlayers::Read(bad,result));
+ // Gold as host: somebody left the match, his row is an AI on his seat without a player number. No other row may lack it.
+ const size_t index=f.states[3]-72;auto left=f.bytes;Put(left,index,UINT32_MAX);
+ Check(CrossplaySavedPlayers::Read(left,result) && result.rows[3].index==UINT32_MAX && result.rows[3].kind==2);
+ Check(CrossplaySavedPlayers::Roster(result,4)=="1:H:1:4a6fc3a4|2:H:2:|3:C:1:4d61726965|4:C:0:");
+ Put(left,f.states[3],3);Check(!CrossplaySavedPlayers::Read(left,result));
+ left=f.bytes;Put(left,f.states[2]-72,UINT32_MAX);Check(!CrossplaySavedPlayers::Read(left,result));
  auto extended=f.bytes;extended.insert(extended.end(),128,0x5a);Check(CrossplaySavedPlayers::Read(extended,result) && result.bytes==f.bytes.size());
  for(auto seed:{0u,1u,0x3a1a96b8u,UINT32_MAX}){auto seeded=f.bytes;Put(seeded,20,seed);Check(CrossplaySavedPlayers::Read(seeded,result) && result.seed==seed);}
  printf("PASS %u saved-player prefix checks: regular serializer, 25 rows, special actors, long allies, all truncations and malformed fields. Authored metadata only; no game world permission.\n",checks);

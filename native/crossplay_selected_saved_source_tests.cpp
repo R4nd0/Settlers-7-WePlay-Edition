@@ -78,11 +78,27 @@ int main(){
     archived.rows[1]={11,1,3,1,1,0};archived.rows[2]={12,2,3,1,1,0};
     archived.rows[3]={29,3,1,2,0,0};archived.rows[4]={24,4,1,2,0,0};
     REQUIRE(CrossplaySavedAI::FromArchive(archived,mask,ai) && mask==24 && ai[2].profile==29 && ai[3].profile==24);
-    auto invalid_archive=archived;invalid_archive.rows[3].controller=3;
+    auto invalid_archive=archived;invalid_archive.rows[3].controller=2;
     REQUIRE(!CrossplaySavedAI::FromArchive(invalid_archive,mask,ai) && !mask && !ai[2].slot);
     invalid_archive=archived;invalid_archive.rows[2].index=1;REQUIRE(!CrossplaySavedAI::FromArchive(invalid_archive,mask,ai));
     invalid_archive=archived;invalid_archive.rows[5]={29,5,1,2,0,0};REQUIRE(!CrossplaySavedAI::FromArchive(invalid_archive,mask,ai));
     invalid_archive=archived;invalid_archive.bytes=0;REQUIRE(!CrossplaySavedAI::FromArchive(invalid_archive,mask,ai));
+    // Somebody left the match and an AI plays on for them: an AI row with the controller and the account of a person
+    // (read from a save of a real room, 2026-12-28).
+    auto taken=archived;taken.rows[3]={259595563,3,3,2,1,0};
+    REQUIRE(CrossplaySavedAI::FromArchive(taken,mask,ai) && mask==24 && ai[2].taken && ai[2].profile==259595563 && !ai[3].taken);
+    CrossplayChat::Put(player+0x18,259595563);CrossplayChat::Put(player+0x5c,3);CrossplayChat::Put(player+0x60,3);
+    CrossplayChat::Put(player+0x64,2);CrossplayChat::Put(player+0x6c,1);player[0x70]=0;
+    REQUIRE(CrossplaySavedAI::Playing(player,sizeof(player),ai[2]));
+    CrossplayChat::Put(player+0x60,1);REQUIRE(!CrossplaySavedAI::Playing(player,sizeof(player),ai[2]));
+    taken.rows[3]={29,UINT32_MAX,1,2,1,0};
+    REQUIRE(CrossplaySavedAI::FromArchive(taken,mask,ai) && mask==24 && ai[2].unnamed && !ai[2].taken && ai[2].slot==3);
+    CrossplayChat::Put(player+0x18,29);CrossplayChat::Put(player+0x5c,UINT32_MAX);
+    REQUIRE(CrossplaySavedAI::Playing(player,sizeof(player),ai[2]));
+    CrossplayChat::Put(player+0x5c,3);REQUIRE(!CrossplaySavedAI::Playing(player,sizeof(player),ai[2]));
+    taken.rows[3].controller=3;REQUIRE(!CrossplaySavedAI::FromArchive(taken,mask,ai));
+    taken.rows[3]={259595563,3,3,2,1,0};taken.rows[3].profile=UINT32_MAX;REQUIRE(!CrossplaySavedAI::FromArchive(taken,mask,ai));
+    taken=archived;taken.rows[3].profile=259595563;REQUIRE(!CrossplaySavedAI::FromArchive(taken,mask,ai));
     // Rooms: a seat closed by the original Start keeps its index (neutral kind);
     // a CPU may sit in any non-human seat of the room, never outside it.
     auto room=archived;room.rows[4]={24,4,1,4,0,0};

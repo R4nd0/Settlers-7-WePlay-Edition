@@ -152,7 +152,9 @@ class OpenRoomBroker(CrossplayRoomBroker):
     or a member asked for a repair) sends a new roster with the next serial number, and every game synchronizes its
     lobby from the start again. A seat nobody holds is an entry without an edition; a member that stays keeps its
     entry. Only the host ends the room: a guest that leaves, stalls or breaks the protocol loses its own seat.
-    `lock()` (the host's START) ends the joins, `started` (the host's game enters the world) the changes.
+    `lock()` (the host's START) ends the joins, `started` (the host's game enters the world) the changes. A guest that
+    leaves the running match only ends its own connection: the others get a frame (kind 7, its slot) after everything it
+    sent, their games agree on its last turn and give its seat to an AI.
     """
     REPAIRS, REPAIR_SECONDS = 6, 60  # room-wide restarts a single member may ask for in this time
 
@@ -185,13 +187,17 @@ class OpenRoomBroker(CrossplayRoomBroker):
     def _drop(self, connection):
         slot = connection.slot
         if (self.retired or not connection.authenticated or connection.sock not in self.connections
-                or self.members.get(slot) is not connection or slot == self.host_slot or self.started):
+                or self.members.get(slot) is not connection or slot == self.host_slot):
             CrossplayBroker._drop(self, connection)
             return
         # A guest: its seat is freed, the room stays.
         self.connections.pop(connection.sock)
         self.selector.unregister(connection.sock);connection.sock.close()
         self.members.pop(slot)
+        if self.started:
+            for member in tuple(self.members.values()):
+                self._deliver(member, 7, 0, bytes((slot,)))
+            return
         self._vacate(slot, 'left')
 
     def _vacate(self, slot, reason):
@@ -410,6 +416,7 @@ class OpenRoomBroker(CrossplayRoomBroker):
 
     @_owned
     def close(self):
+        self.retired = True  # everybody goes: nobody hears of the others any more
         super().close()
 
     def lockable(self):

@@ -55,6 +55,20 @@ inline bool TeamsLine(char* out,size_t size){
         two(teams.controller),two(teams.kind),two(teams.team),two(teams.same),teams.line>9999?9999u:teams.line);
     return written>0 && static_cast<size_t>(written)<size && written<96;
 }
+// Gold only: which check refused the turn of a running room, right before the process ends itself (a match that Gold
+// hosted ended without a reason when a guest left, 2026-12-28). code: the check; then the row it looked at and the rows
+// of members that left (bit = seat).
+struct GoldTurn {unsigned code=0,row=0,kind=0,controller=0,index=0,departed=0;};
+inline GoldTurn gold_turn{};
+inline bool GoldTurnRefused(unsigned code,unsigned row=0,unsigned kind=0,unsigned controller=0,unsigned index=0,unsigned departed=0){
+    gold_turn={code,row,kind,controller,index,departed};return false;
+}
+inline bool GoldTurnLine(char* out,size_t size){
+    const auto two=[](unsigned n){return n>99?99u:n;};
+    const int written=std::snprintf(out,size,"crossplay-gold-turn-refused-n%u-r%u-k%u-c%u-i%u-d%u",two(gold_turn.code),two(gold_turn.row),
+        two(gold_turn.kind),two(gold_turn.controller),two(gold_turn.index),gold_turn.departed&0x1ffu);
+    return written>0 && static_cast<size_t>(written)<size && written<96;
+}
 // How long the adapter's 20 ms timer took. The game draws only when no message waits, so a tick of 20 ms or more used to
 // stop its picture completely (lab run 12): the longest tick and how many were longer than SlowTick milliseconds.
 constexpr unsigned SlowTick=10;

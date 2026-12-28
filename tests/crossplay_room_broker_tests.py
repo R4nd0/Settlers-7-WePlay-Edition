@@ -361,7 +361,7 @@ class RoomBrokerTests(unittest.TestCase):
         self.pump(lambda: 2 not in self.broker.members)
         self.assertEqual((self.rosters(socks)[1][1], self.broker.retired), ((1,), False))
 
-    def test_a_guest_lost_between_start_and_world_reopens_the_room_and_later_ends_it(self):
+    def test_a_guest_lost_between_start_and_world_reopens_the_room_and_later_leaves_it(self):
         socks = self.open_room()
         self.assertEqual(self.broker.lock(), 3)
         socks.pop(3).close()
@@ -375,7 +375,40 @@ class RoomBrokerTests(unittest.TestCase):
         self.assertFalse(self.broker.free(2))
         socks[2].sendall(self.frame(2, 5, 2, bytes((1, self.broker.serial))))  # asked before it knew: ignored
         socks.pop(2).close()
+        self.pump(lambda: 2 not in self.broker.members)
+        self.assertEqual((self.broker.retired, self.broker.take_removed()), (False, ([], False)))
+
+    def running(self):
+        socks = self.open_room()
+        self.assertEqual(self.broker.lock(), 3)
+        socks[1].sendall(self.frame(1, 6, 2, bytes((1, self.broker.serial))))
+        self.pump(lambda: self.broker.started)
+        return socks
+
+    def test_a_guest_that_leaves_the_match_is_announced_after_its_last_event(self):
+        socks = self.running();serial = self.broker.serial
+        socks[3].sendall(self.frame(3, 3, 2, b'last turn'))
+        socks.pop(3).close()
+        for slot in (1, 2):
+            frames = [(header[2], header[5], body) for header, body in self.receive(socks[slot], slot, 2)]
+            self.assertEqual(frames, [(3, 3, b'last turn'), (7, 0, bytes((3,)))])
+        # The room goes on without a new roster; an event still addressed to the leaver goes nowhere.
+        socks[1].sendall(self.frame(1, 3, 3, b'late', 3)+self.frame(1, 3, 4, b'next', 2))
+        header, body = self.receive(socks[2], 2)[0]
+        self.assertEqual((header[2], header[5], body, self.broker.serial), (3, 1, b'next', serial))
+        self.assertEqual((sorted(self.broker.members), self.broker.retired, self.broker.rejections), ([1, 2], False, 0))
+        # Nobody takes the seat, and the last guest may go as well.
+        with self.assertRaises(ValueError):
+            self.broker.assign(3, self.launches[2])
+        socks.pop(2).close()
+        header, body = self.receive(socks[1], 1)[0]
+        self.assertEqual((header[2], body, self.broker.retired), (7, bytes((2,)), False))
+
+    def test_the_match_ends_with_its_host(self):
+        socks = self.running()
+        socks.pop(1).close()
         self.pump(lambda: self.broker.retired)
+        self.pump(lambda: not self.broker.connections)
 
     def test_seats_change_on_the_lobby_thread_while_the_session_thread_pumps(self):
         self.open_room((1, 2))

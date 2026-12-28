@@ -16,6 +16,7 @@
 #include "gold_profile.h"
 #include "gold_graphics.h"
 #include "ai_catalog_unlock.h"
+#include "crossplay_diag.h"
 #ifdef S7_PLATFORM_INDEPENDENT
 #include "ui_rotation_engine.h"
 #endif
@@ -349,6 +350,7 @@ __declspec(noinline) bool __fastcall LocalReady(void* outer, void*, unsigned int
             SetLastError(error);
             return false;
         }
+        CrossplayProduction::ReportGoldTurnRefused();
 #endif
         Stop();
     }

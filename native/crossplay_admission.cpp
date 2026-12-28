@@ -320,7 +320,8 @@ struct RoomLobbyAdmission::Impl {
     // Members as 1u<<(slot-1). `offered`: its Hello for this roster is here, anything it sent before that belongs to
     // an earlier roster and is dropped. `applied`: its receipt is here. `placed`: it has a map position (`slots`).
     // `resident`: the native lobby has it as `players` says. `expelled`: it broke the protocol, nothing it says counts.
-    unsigned offered=0,applied=0,placed=0,resident=0,expelled=0;
+    // `departed`: it left the running match.
+    unsigned offered=0,applied=0,placed=0,resident=0,expelled=0,departed=0;
     // The map positions of every seat the room may grow to; an open room's host chooses a free one (seats).
     RoomSlots bound_slots{};
     RoomSeatChooser seats;
@@ -358,7 +359,15 @@ struct RoomLobbyAdmission::Impl {
     }
     bool Matches(const LobbySnapshot& snapshot) const {
         return snapshot.instance==instance
-            && CrossplayGroupRoster::MatchesNative(roster,room.members[local-1].id,bindings,snapshot);
+            && CrossplayGroupRoster::MatchesNative(roster,room.members[local-1].id,bindings,snapshot,DepartedRows());
+    }
+    // The roster has its own order (the host first, no empty seats).
+    unsigned DepartedRows() const {
+        unsigned rows=0;
+        for(size_t row=0;departed && row<roster.members.size();++row)
+            for(unsigned slot=1;slot<=room.member_count;++slot)
+                if((departed&Bit(slot)) && roster.members[row].peer==room.members[slot-1].id)rows|=1u<<row;
+        return rows;
     }
     bool IsHost() const {return local==room.host_slot;}
     void Forget();
@@ -729,7 +738,7 @@ bool RoomLobbyAdmission::Resolve(unsigned char source_slot,bool started,RoomRout
     route={};
     const auto& s=*impl;
     if(!s.Owned() || s.state!=AdmissionState::RosterBound || !s.Connected()
-        || !s.room.Has(source_slot))return false;
+        || !s.room.Has(source_slot) || (s.departed&s.Bit(source_slot)))return false;
     LobbySnapshot snapshot;
     if(!(started?s.native.CaptureStartedSession(snapshot):s.native.CaptureLobby(snapshot))
         || !s.Matches(snapshot))return false;
@@ -740,6 +749,32 @@ bool RoomLobbyAdmission::Resolve(unsigned char source_slot,bool started,RoomRout
         {sender.edition,s.room.members[s.local-1].id,sender.id,sender.native_identity,
          sender.in_local_namespace,{}}};
     return true;
+}
+
+bool RoomLobbyAdmission::Depart(unsigned char source_slot) {
+    auto& s=*impl;
+    if(!s.Owned() || s.state!=AdmissionState::RosterBound || !s.Connected() || !s.room.Has(source_slot)
+        || source_slot==s.local || source_slot==s.room.host_slot || (s.departed&s.Bit(source_slot)))return false;
+    LobbySnapshot snapshot;
+    if(!s.native.CaptureStartedSession(snapshot) || !s.Matches(snapshot))return false;
+    const auto connection=s.players[source_slot-1].connection;
+    const auto row=std::find_if(snapshot.members.begin(),snapshot.members.end(),
+        [&](const auto& member){return member.player.connection==connection;});
+    if(row==snapshot.members.end() || !s.native.Construct(Change::Removed,row->player) || !s.native.EnqueueLocal()
+        || !s.native.Reset())return false;
+    s.departed|=s.Bit(source_slot);
+    return true;
+}
+bool RoomLobbyAdmission::Departed(unsigned char source_slot) const {
+    const auto& s=*impl;
+    return s.Owned() && source_slot && source_slot<=s.room.MaximumMembers && (s.departed&s.Bit(source_slot));
+}
+bool RoomLobbyAdmission::DepartedPosition(uint32_t player_slot) const {
+    const auto& s=*impl;
+    if(!s.Owned())return false;
+    for(unsigned slot=1;slot<=s.room.member_count;++slot)
+        if((s.departed&s.Bit(slot)) && s.players[slot-1].slot==player_slot)return true;
+    return false;
 }
 
 unsigned char RoomLobbyAdmission::MapSlot(unsigned char source_slot) const {

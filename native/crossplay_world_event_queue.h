@@ -2,6 +2,7 @@
 #include "crossplay_load_progress.h"
 #include "crossplay_turn_batch.h"
 #include "crossplay_desync_turn.h"
+#include "crossplay_leave_turn.h"
 #include "crossplay_build_command.h"
 #include "crossplay_road_command.h"
 #include "crossplay_priority_command.h"
@@ -14,13 +15,16 @@
 // across native command classes: a later EOT must never overtake a build/road.
 // Native ownership/readiness remains the dispatcher's independent obligation.
 namespace CrossplayWorldEvents {
-enum class Kind : unsigned {Unknown,Progress,Turn,Desync,Build,Road,Priority,Logic};
+// Departed is no frame of a game: the channel says without bytes that this member left (RoomEvent).
+enum class Kind : unsigned {Unknown,Progress,Turn,Desync,Build,Road,Priority,Logic,Leave,Departed};
+inline constexpr unsigned Kinds=static_cast<unsigned>(Kind::Departed)+1;
 inline Kind Identify(const std::vector<unsigned char>& frame){
+    if(frame.empty())return Kind::Departed;
     if(frame.size()<8)return Kind::Unknown;
     const unsigned char* magic[]={CrossplayLoadProgress::Magic,CrossplayTurnBatch::Magic,
         CrossplayDesyncTurn::Magic,CrossplayBuildCommand::Magic,CrossplayRoadCommand::Magic,CrossplayPriorityCommand::Magic,
-        CrossplayLogicCommand::Magic};
-    for(unsigned i=0;i<7;++i)if(!memcmp(frame.data(),magic[i],8))return static_cast<Kind>(i+1);
+        CrossplayLogicCommand::Magic,CrossplayLeaveTurn::Magic};
+    for(unsigned i=0;i<8;++i)if(!memcmp(frame.data(),magic[i],8))return static_cast<Kind>(i+1);
     return Kind::Unknown;
 }
 inline bool Bounded(Kind kind,size_t size){
@@ -33,6 +37,7 @@ inline bool Bounded(Kind kind,size_t size){
     case Kind::Road:return size==CrossplayRoadCommand::FrameSize;
     case Kind::Priority:return size==CrossplayPriorityCommand::FrameSize;
     case Kind::Logic:return CrossplayLogicCommand::Bounded(size);
+    case Kind::Leave:return size==CrossplayLeaveTurn::FrameSize;
     default:return false;
     }
 }
@@ -41,10 +46,10 @@ class Inbox {
     std::deque<Entry> queue_;
     // Stream zero is the legacy pair. Group counters stay separate per
     // authenticated sender, while all frames share one ordered queue.
-    std::array<std::array<uint32_t,8>,Crossplay::RoomSnapshot::MaximumMembers+1> received_{};
+    std::array<std::array<uint32_t,Kinds>,Crossplay::RoomSnapshot::MaximumMembers+1> received_{};
     bool PushFrame(unsigned char source_slot,const std::vector<unsigned char>& frame) {
         const auto kind=Identify(frame);
-        if(queue_.size()>=Maximum || !Bounded(kind,frame.size())
+        if(queue_.size()>=Maximum || !(kind==Kind::Departed?source_slot!=0:Bounded(kind,frame.size()))
             || (!queue_.empty() && (queue_.front().source_slot==0)!=(source_slot==0)))return false;
         queue_.push_back({kind,source_slot,frame});return true;
     }
@@ -62,6 +67,7 @@ class Inbox {
         case Kind::Road:decoded=CrossplayRoadCommand::Decode(peer,previous,entry.frame,source,local_source,player,wire);break;
         case Kind::Priority:decoded=CrossplayPriorityCommand::Decode(peer,previous,entry.frame,source,local_source,player,wire);break;
         case Kind::Logic:decoded=CrossplayLogicCommand::Decode(peer,previous,entry.frame,source,local_source,player,wire);break;
+        case Kind::Leave:decoded=CrossplayLeaveTurn::Decode(peer,previous,entry.frame,source,local_source,wire);break;
         default:return false;
         }
         if(!decoded || !dispatch(entry.kind,wire))return false;
@@ -80,6 +86,7 @@ public:
     static constexpr size_t Maximum=256;
     bool Empty()const{return queue_.empty();}
     size_t Size()const{return queue_.size();}
+    Kind Front()const{return queue_.empty()?Kind::Unknown:queue_.front().kind;}
     uint32_t Received(Kind kind,unsigned char source_slot=0)const{
         const auto i=static_cast<unsigned>(kind);
         return source_slot<received_.size() && i<received_[source_slot].size()?received_[source_slot][i]:0;
@@ -99,6 +106,15 @@ public:
         return DeliverRoomBound([&](unsigned char slot,CrossplayNative::RoomRoute& route){
             return admission.Resolve(slot,true,route);
         },dispatch);
+    }
+    // The next entry says that its member left. It has no route any more once `leave` took it out.
+    template<class Leave>
+    bool DeliverDeparture(Leave leave){
+        if(Front()!=Kind::Departed)return false;
+        const auto source_slot=queue_.front().source_slot;
+        auto& counter=received_[source_slot][static_cast<unsigned>(Kind::Departed)];
+        if(counter || !leave(source_slot))return false;
+        ++counter;queue_.pop_front();return true;
     }
 #ifdef S7_TEST_WORLD_QUEUE
     template<class Resolve,class Dispatch>

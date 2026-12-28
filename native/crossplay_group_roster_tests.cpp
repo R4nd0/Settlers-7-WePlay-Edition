@@ -52,6 +52,18 @@ int main(){
             std::reverse(snapshot.members.begin(),snapshot.members.end());Check(MatchesNative(roster,roster.members[local].peer,bindings,snapshot));
             auto other=snapshot;other.members.pop_back();Check(!MatchesNative(roster,roster.members[local].peer,bindings,other));
             other=snapshot;other.members.push_back(other.members.back());Check(!MatchesNative(roster,roster.members[local].peer,bindings,other));
+            // A member that left the running match: with or without its row, but nobody else's place.
+            for(unsigned leaver=0;leaver<3;++leaver){
+                if(leaver==local)continue;
+                const auto& self=roster.members[local].peer;
+                Check(MatchesNative(roster,self,bindings,snapshot,1u<<leaver));
+                other=snapshot;const auto row=std::find_if(other.members.begin(),other.members.end(),[&](const auto& m){return m.player.slot==leaver+1;});
+                row->status=6;Check(MatchesNative(roster,self,bindings,other,1u<<leaver) && !MatchesNative(roster,self,bindings,other));
+                other.members.erase(row);Check(MatchesNative(roster,self,bindings,other,1u<<leaver) && !MatchesNative(roster,self,bindings,other));
+                Check(!MatchesNative(roster,self,bindings,other,1u<<(3-leaver-local)));
+                other.members.push_back(other.members.front());++other.members.back().player.connection;
+                Check(!MatchesNative(roster,self,bindings,other,1u<<leaver));
+            }
             for(unsigned field=0;field<8;++field){other=snapshot;auto& p=other.members[0].player;
                 if(field==0)other.members[0].status=1;if(field==1)++p.connection;if(field==2)++p.principal;if(field==3)++p.station;
                 if(field==4)++p.slot;if(field==5)p.name+="x";if(field==6)p.host=!p.host;if(field==7)p.local=!p.local;

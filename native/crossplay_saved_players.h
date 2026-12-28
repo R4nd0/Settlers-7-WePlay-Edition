@@ -43,11 +43,12 @@ struct Reader {
     Row Player(unsigned index){
         Row row;Check(Number()==8);Take(4);row.profile=Number();row.name=String();Symbol();Boolean();
         Take(7*4);Boolean();const auto slot=Byte();row.index=Number();
-        Check((slot==index && row.index==index) || (slot==255 && row.index==UINT32_MAX));
+        const bool named=(slot==index && row.index==index) || (slot==255 && row.index==UINT32_MAX);
         Take(4);PairNode();
         const auto trades=Collection(4096);for(uint32_t i=0;i<trades;++i){Node();PairNode();Take(4);}End();
         PairNode();Take(4);PairNode();Take(8);row.controller=Number();row.kind=Number();
-        Check(row.controller<=3 && row.kind<=8);Scalars(4);Bits(512);Bits(256);Scalars(4);Scalars(4);
+        // Without a player number on his seat: the host's row of somebody who left the match (Gold), an AI plays on there.
+        Check(row.controller<=3 && row.kind<=8 && (named || (slot==index && row.index==UINT32_MAX && row.kind==2 && row.controller==1)));Scalars(4);Bits(512);Bits(256);Scalars(4);Scalars(4);
         Take(6*4);Boolean();Boolean();
         const auto flags=Collection(25);for(uint32_t i=0;i<flags;++i)Boolean();End();Boolean();
         const auto allies=Collection(4096);for(uint32_t i=0;i<allies;++i)Check(Byte()<25);End();row.team=Byte();Check(row.team<25);Take(4);
@@ -68,14 +69,14 @@ inline bool Read(const std::vector<unsigned char>& input,Snapshot& output){
     r.End();if(!r.okay)return false;result.bytes=r.at;output=result;return true;
 }
 // The seats of the save for the lobby page: "<seat>:<H|C|N>:<team>:<name as hex>" for each seat, joined with '|'.
-// H: a person played it, C: a computer player, N: nobody.
+// H: a person played it, C: a computer player (also for somebody who left: controller 3 or no index), N: nobody.
 inline std::string Roster(const Snapshot& players,unsigned capacity){
     std::string out;
     if(!players.bytes || capacity>8)return out;
     for(unsigned slot=1;slot<=capacity;++slot){
         const auto& row=players.rows[slot];
         const bool own=row.index==slot;
-        const char kind=own && row.kind==1 && row.controller==3?'H':own && row.kind==2 && row.controller==1?'C':'N';
+        const char kind=own && row.kind==1 && row.controller==3?'H':row.kind==2 && ((own && (row.controller==1 || row.controller==3)) || (row.controller==1 && row.index==UINT32_MAX))?'C':'N';
         if(slot>1)out+='|';
         out+=std::to_string(slot)+':'+kind+':'+std::to_string(row.team<=8?row.team:0)+':';
         if(kind!='N')for(size_t i=0;i<row.name.size() && i<64;++i){

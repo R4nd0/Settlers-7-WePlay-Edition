@@ -54,16 +54,19 @@ bool NetworkPlayingRows(uintptr_t setup,bool mixed,GoldNetworkRowsView& result){
     result={setup,reference,rows,mode};return true;
 }
 bool NetworkLocalReadyAllowed() {
+    unsigned int departed = 0;  // seats of a room whose member left the match (bit = seat)
+    const auto refused = [&](unsigned int code, unsigned int row = 0, unsigned int kind = 0, unsigned int controller = 0,
+        unsigned int index = 0) { return CrossplayDiag::GoldTurnRefused(code, row, kind, controller, index, departed); };
 #ifdef S7_GOLD_NATIVE_SESSION_PROVIDER
     if (!local_multiplayer_enabled || GetCurrentThreadId() != owner_thread.load()
-        || !AccountLocalSceneAllowed()) return false;
+        || !AccountLocalSceneAllowed()) return refused(1);
     const auto session = LocalNetworkSession();
     if (!session || !AccountIsService(session)
         || *reinterpret_cast<unsigned int*>(session + 0x10) != 2
-        || *reinterpret_cast<unsigned int*>(session + 0x30) != 2) return false;
+        || *reinterpret_cast<unsigned int*>(session + 0x30) != 2) return refused(2);
     for (unsigned int offset : {0x3cu, 0x40u}) {
         const auto handle = *reinterpret_cast<unsigned int*>(session + offset);
-        if (!handle || handle == 0xffffffffu) return false;
+        if (!handle || handle == 0xffffffffu) return refused(3);
     }
     const auto local = *reinterpret_cast<unsigned int*>(session + 0xc);
     const uintptr_t setup = *reinterpret_cast<uintptr_t*>(image + 0xcf834c);
@@ -73,19 +76,20 @@ bool NetworkLocalReadyAllowed() {
 #ifdef S7_PLATFORM_INDEPENDENT
     const auto* launch=CrossplayProduction::CurrentLaunch();
     if(launch && launch->mixed){
-        if(!CrossplayProduction::GoldWorldOwnsStartedSession(session))return false;
+        if(!CrossplayProduction::GoldWorldOwnsStartedSession(session))return refused(4);
         mixed=true;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         if(launch->IsRoom()){
             expected_humans=CrossplayProduction::GoldWorldHumanSeats(session);
+            departed=CrossplayProduction::GoldWorldDepartedSeats(session);
             room=true;
         }
 #endif
     }
 #endif
-    if(!local || local>8 || !(expected_humans & (1u << local)))return false;
+    if(!local || local>8 || !(expected_humans & (1u << local)))return refused(5);
     GoldNetworkRowsView view;
-    if(!NetworkPlayingRows(setup,mixed,view))return false;
+    if(!NetworkPlayingRows(setup,mixed,view))return refused(6);
     const uintptr_t rows=view.rows;
     unsigned int humans = 0, computers = 0, indices = 0, own = 0, own_row = 0, peer_row = 0;
     unsigned int admitted_ai=0;
@@ -98,21 +102,30 @@ bool NetworkLocalReadyAllowed() {
             admitted_ai|=1u<<row;continue;
         }
 #endif
-        if (kind == 2 && !local_peer_leave_enabled) return false;
-        if (*reinterpret_cast<unsigned int*>(player + 0x60) != 3) return false;
+        const auto controller = *reinterpret_cast<unsigned int*>(player + 0x60);
         const auto index = *reinterpret_cast<unsigned int*>(player + 0x5c);
+        // The row of a member that left. The game takes the player number and the controller from it at once (0x9dff50),
+        // and turns it into an AI later, in every copy at the same turn. Everybody else in a room stays a human.
+        if (room && (departed & (1u << row))) {
+            if (row == local || !(expected_humans & (1u << row)) || (indices & (1u << row))
+                || !((controller == 3 && index == row) || (controller == 1 && index == 0xffffffffu))) return refused(7, row, kind, controller, index);
+            indices |= 1u << row;
+            continue;
+        }
+        if (kind == 2 && !local_peer_leave_enabled) return refused(8, row, kind, controller, index);
+        if (controller != 3) return refused(9, row, kind, controller, index);
         if (!index || index>8 || !(expected_humans & (1u << index))
-            || (room && (row!=index || kind!=1)) || (indices & (1u << index))) return false;
+            || (room && (row!=index || kind!=1)) || (indices & (1u << index))) return refused(10, row, kind, controller, index);
         indices |= 1u << index;
         if (kind == 1) ++humans; else ++computers;
         if (index == local) {
-            if (kind != 1) return false;
+            if (kind != 1) return refused(11, row, kind, controller, index);
             ++own; own_row = row;
         } else peer_row = row;
     }
-    if (indices != expected_humans || own != 1 || (!room && humans + computers != 2)) return false;
+    if (indices != expected_humans || own != 1 || (!room && humans + computers != 2)) return refused(12);
 #ifdef S7_PLATFORM_INDEPENDENT
-    if(mixed && admitted_ai!=CrossplayProduction::GoldWorldExpectedAIPlayers(session))return false;
+    if(mixed && admitted_ai!=CrossplayProduction::GoldWorldExpectedAIPlayers(session))return refused(13);
 #endif
 #ifdef S7_PLATFORM_INDEPENDENT
     if(mixed){
@@ -120,10 +133,10 @@ bool NetworkLocalReadyAllowed() {
         if(*reinterpret_cast<const uintptr_t*>(image+0xcf834c)!=setup
             || !CrossplayProduction::GoldWorldOwnsStartedSession(session)
             || !NetworkPlayingRows(setup,true,after) || after.setup!=view.setup || after.reference!=view.reference
-            || after.rows!=view.rows || after.mode!=view.mode)return false;
+            || after.rows!=view.rows || after.mode!=view.mode)return refused(14);
     }
 #endif
-    if (room) return !computers;
+    if (room) return !computers || refused(15);
     if (!local_peer_leave_enabled) return humans == 2;
     const uintptr_t world = *reinterpret_cast<uintptr_t*>(image + 0xcf83f0);
     if (!ValidRange(reinterpret_cast<void*>(world), 0x30)

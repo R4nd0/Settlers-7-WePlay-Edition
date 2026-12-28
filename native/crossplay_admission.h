@@ -67,6 +67,12 @@ public:
     bool Blame(unsigned char source_slot);
     bool Repair();
     bool Expelled(unsigned char source_slot) const;
+    // This guest left the running match: queues the original "removed" event once. The original session then drops its
+    // row, agrees with the other games on the last turn and gives the seat to an AI. No route leads to it any more.
+    bool Depart(unsigned char source_slot);
+    bool Departed(unsigned char source_slot) const;
+    // The member that left had this map position.
+    bool DepartedPosition(uint32_t player_slot) const;
     // Map position the host gave this member, or 0 before the host's Hello.
     unsigned char MapSlot(unsigned char source_slot) const;
     AdmissionState GetState() const;

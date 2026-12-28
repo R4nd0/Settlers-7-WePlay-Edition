@@ -207,12 +207,50 @@ One ordered inbox per member. A turn end must never overtake a command. Sequence
 | `S7LPROG\1` loading progress | `0xe1d414c9` | `7\|10<<16` | 17 |
 | `S7TBAT\0\1` turn batch | `0x02729889` | `7\|9<<16`, inner `7\|8<<16` | 21 + 29 x n, n up to 64 |
 | `S7DTUR\0\1` desync turn | `0xe972b5a9` | `7\|12<<16` | 17 |
+| `S7LTUR\0\1` last turn known of a leaver | `0x073a06f9` | `7\|16<<16` | 21 |
 | `S7BUIL\0\1` building | inner `0x63a02a69` | `7\|11<<16` | 47 |
 | `S7ROAD\0\1` street | inner `0x0bf3c089` | `7\|11<<16` | 47 |
 | `S7PRIO\0\1` priority | inner `0x18904619` | `7\|11<<16` | 35 |
 | `S7LOGC\0\1` every other command | `0xdda00d09` | `7\|11<<16` | 23 to 16,384 |
 
 For `S7LOGC` the receiver decodes the command, writes it again and demands the same bytes. The comment "rooms of one edition only" in the priority and command codecs is out of date: storehouse orders between Gold and History worked in a mixed lab run.
+
+### A guest leaves the running match
+
+The original game takes a leaver out of the match and gives his seat to an AI, in every copy at the end of the same turn. A room does the same:
+
+1. The broker (`OpenRoomBroker._drop`) closes only the leaver's connection and sends the others frame kind 7 with his slot, after his last event. The room stays open, also when only the host remains. When the host leaves, the room ends as before.
+2. The channel puts the departure into the ordered inbox and refuses anything later from that slot.
+3. The adapter lets his last turns be taken in (250 ms without a change), then hands the original "participant removed" event to the started session (`RoomLobbyAdmission::Depart`).
+4. The game answers with `CLastKnownTurnInfoOnPlayerLeaveEvent`: the last turn this copy has from him. `native/crossplay_leave_turn_codec.h` carries it to the others. Only the sender's connection id changes on the way; the leaver is named by his place on the map, and a member may only name somebody who has left.
+5. When all remaining copies have named the same turn, each takes him out at that turn. The turn update then sees a capital whose human owner is inactive and creates the AI.
+
+All copies must have received the same turns of the leaver. The broker sends his frames to all members in one order, so this holds unless a member's own connection breaks as well. If two copies name different turns, the game asks for the missing ones with events that have no codec: the match then stops, it does not diverge.
+
+Before he goes, a game also names the last turns it knows of itself and of everybody else. The adapter takes these messages and ignores them: only a turn about somebody who has left counts.
+
+**The leaver's player row** (offsets in the row of `0x5c4` bytes) differs by host, seen in saves of real rooms:
+
+| Host | Kind `+0x64` | Controller `+0x60` | Player number `+0x5c` | Profile `+0x18` |
+| --- | --- | --- | --- | --- |
+| Steam | 2 (AI) | 3 (person) | his seat | the account of the one who left |
+| Gold | 2 (AI) | 1 (AI) | -1 | an AI profile (29 in the save examined) |
+
+Gold does this in `0x9dff50` as soon as he is gone, so for a few turns the row is a person (kind 1) without a number. Gold's check before every turn (`NetworkLocalReadyAllowed`) therefore accepts both forms, but only on the seat of somebody who has left. It used to end the process. When it refuses now, `native-status.txt` gets a line `crossplay-gold-turn-refused-n…` with the number of the check and the row.
+
+**Saving afterwards** works. The save lists the seat as an AI, a guest cannot take it, and every copy accepts both forms (`crossplay_saved_ai.h`, `crossplay_saved_players.h`).
+
+**Played** on 2026-12-28 and 29, three editions and one AI on one PC over loopback, Twin Peaks:
+
+| Host | Who leaves | Result for the rest |
+| --- | --- | --- |
+| Steam | Gold, seat 3 | AI on the seat after 2 s, 1,802 turns, equal checksums |
+| Gold | Ubisoft, seat 3 | AI after 2 to 3 s, equal checksums; save at turn 915, new room, load, on to turn 1,648 |
+| Steam | Gold, seat 3 | the same with save and load, turn 919 to 1,672 |
+| Ubisoft | Steam, then Gold | AI on both seats, the host alone plays on to turn 3,437 |
+
+Not played: somebody leaves while the match is still loading, two leave at the same moment, a connection that breaks instead of a menu exit, two PCs.
+
 
 ## History as host, Gold as guest
 

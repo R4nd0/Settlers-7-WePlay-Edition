@@ -6,12 +6,16 @@
 // Original saved preparation rows, bound by the caller to its retained source.
 // Fresh chooser/catalog permissions are deliberately not reused for a load.
 namespace CrossplaySavedAI {
-struct Row {uint32_t slot=0,profile=0,difficulty=0,peaceful=0;};
+// A person sat here and left the running match, and the game itself put an AI on the seat. The row then depends on the
+// host whose file it is (both read from saves of real rooms, 2026-12-28):
+// taken (Steam): the controller of a person (3) and the account of the one who left in place of an AI profile;
+// unnamed (Gold): the controller of an AI (1), but no player number.
+struct Row {uint32_t slot=0,profile=0,difficulty=0,peaceful=0;bool taken=false,unnamed=false;};
 inline bool Same(const Row& a,const Row& b){
-    return a.slot==b.slot && a.profile==b.profile && a.difficulty==b.difficulty && a.peaceful==b.peaceful;
+    return a.slot==b.slot && a.profile==b.profile && a.difficulty==b.difficulty && a.peaceful==b.peaceful && a.taken==b.taken && a.unnamed==b.unnamed;
 }
 using Rows=std::array<Row,CrossplaySessionConfig::Slots>;  // indexed by seat-1
-inline bool Valid(const Row& row){return row.slot>=1 && row.slot<=CrossplaySessionConfig::Slots && row.profile>=1 && row.profile<=255 && row.difficulty<=2 && row.peaceful<=1;}
+inline bool Valid(const Row& row){return row.slot>=1 && row.slot<=CrossplaySessionConfig::Slots && row.profile>=1 && !(row.taken && row.unnamed) && (row.taken?row.profile!=UINT32_MAX:row.profile<=255) && row.difficulty<=2 && row.peaceful<=1;}
 // AI authority comes from the retained file's actual saved players. A newly
 // created lobby has closed slots and unrelated default preparation profiles.
 // seats: the room's seat bits (bit n = seat n). A CPU may sit in any seat that
@@ -26,8 +30,8 @@ inline bool FromArchive(const CrossplaySavedPlayers::Snapshot& source,unsigned& 
         const bool seat=slot<32 && (seats&(1u<<slot));
         if(human_mask&(1u<<slot)){if(value.kind!=1 || value.controller!=3 || value.index!=slot)return false;continue;}
         if(value.kind==2){
-            Row row{slot,value.profile,value.difficulty,value.peaceful};
-            if(!seat || !Valid(row) || value.controller!=1 || value.index!=slot)return false;
+            Row row{slot,value.profile,value.difficulty,value.peaceful,value.controller==3,value.controller==1 && value.index==UINT32_MAX};
+            if(!seat || !Valid(row) || (value.controller!=1 && !row.taken) || (value.index!=slot && !row.unnamed))return false;
             result[slot-1]=row;observed|=1u<<slot;
         }else if(seat && value.kind==4 && value.controller==1 && value.index==slot){
             continue;
@@ -55,7 +59,7 @@ inline bool Describe(const std::vector<unsigned char>& wire,CrossplaySessionConf
 }
 inline bool Playing(const unsigned char* player,size_t size,const Row& row){
     return player && size==0x5c4 && Valid(row) && CrossplayChat::Word(player+0x18)==row.profile
-        && CrossplayChat::Word(player+0x5c)==row.slot && CrossplayChat::Word(player+0x60)==1
+        && CrossplayChat::Word(player+0x5c)==(row.unnamed?UINT32_MAX:row.slot) && CrossplayChat::Word(player+0x60)==(row.taken?3u:1u)
         && CrossplayChat::Word(player+0x64)==2 && CrossplayChat::Word(player+0x6c)==row.difficulty && player[0x70]==row.peaceful;
 }
 }

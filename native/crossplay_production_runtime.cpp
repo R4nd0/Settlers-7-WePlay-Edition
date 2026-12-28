@@ -44,6 +44,7 @@
 #include "crossplay_fresh_start_barrier.h"
 #include "crossplay_turn_batch_codec.h"
 #include "crossplay_desync_turn_codec.h"
+#include "crossplay_leave_turn_codec.h"
 #include "crossplay_gold_building_math.h"
 #include "crossplay_gold_workshop_angles.h"
 #include "crossplay_gold_resource_math.h"
@@ -1040,7 +1041,8 @@ std::string RoomWorldState(){
     if(room && current->phase==Phase::RosterBound && current->room_world_queued){
         if(!current->RoomStarted())return "queued";
         for(unsigned char slot=1;slot<=room->member_count;++slot)
-            if(room->Has(slot) && slot!=room->local_slot && !current->room_world_events.Received(CrossplayWorldEvents::Kind::Turn,slot))return "started";
+            if(room->Has(slot) && slot!=room->local_slot && !current->room_world_events.Received(CrossplayWorldEvents::Kind::Turn,slot)
+                && !current->room_world_events.Received(CrossplayWorldEvents::Kind::Departed,slot))return "started";
         return "turn-events";
     }
 #endif
@@ -1236,6 +1238,10 @@ bool StartUsesSavedWorld(bool& saved){
     }
     return true;
 }
+void ReportGoldTurnRefused(){
+    char line[96]{};
+    if(CrossplayDiag::GoldTurnLine(line,sizeof(line)))ReportFailureLine(line);
+}
 bool GoldWorldOwnsStartedSession(uintptr_t session){
     ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
@@ -1259,6 +1265,13 @@ unsigned GoldWorldHumanSeats(uintptr_t session){
     unsigned seats=0;
     const auto& routes=current->room_local_routes;
     for(unsigned i=0;i<routes.capacity;++i)if(routes.stations[i]!=UINT32_MAX)seats|=1u<<(i+1);
+    return seats;
+}
+unsigned GoldWorldDepartedSeats(uintptr_t session){
+    const auto humans=GoldWorldHumanSeats(session);
+    unsigned seats=0;
+    for(unsigned row=1;row<=CrossplaySessionConfig::Slots;++row)
+        if((humans&(1u<<row)) && current->room_admission.DepartedPosition(row))seats|=1u<<row;
     return seats;
 }
 #endif

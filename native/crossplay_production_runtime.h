@@ -88,8 +88,11 @@ bool StartUsesSavedWorld(bool& saved);
 // exact original world tears down; event and NEO authority do not. This does
 // not compute or acknowledge native Ready.
 bool GoldWorldOwnsStartedSession(uintptr_t session);
+void ReportGoldTurnRefused(); // CrossplayDiag::gold_turn as a line of native-status.txt
 #ifdef S7_CROSSPLAY_ROOM_WORLD
 unsigned GoldWorldHumanSeats(uintptr_t session);
+// Seats of members that left the running match; the game gives each to an AI (docs/gold/MIXED-ROOMS.md).
+unsigned GoldWorldDepartedSeats(uintptr_t session);
 bool GoldRoomSessionEnded(uintptr_t session);
 #endif
 // Exact AI rows admitted by the original chooser and common complete root.

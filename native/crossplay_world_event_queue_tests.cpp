@@ -151,5 +151,35 @@ int main(){
         Check(!room.TestDeliverRoom(resolve,dispatch));
         Check(room.Size()==1 && room.Received(Kind::Turn,1)==1);
     }
+    {
+        // A member left: its departure waits behind its last turn, and has no route and no native bytes.
+        Inbox room;const std::vector<unsigned char> none;
+        Check(Identify(none)==Kind::Departed && !room.Push(none) && !room.PushRoom({0,none}));
+        sender.local_id[0]=3;Check(room.PushRoom({3,Frame(Kind::Turn,1,3)}));sender.local_id[0]=1;
+        Check(room.PushRoom({3,none}) && room.Front()==Kind::Turn);
+        Check(!room.DeliverDeparture([](unsigned char){return true;}));
+        auto resolve=[&](unsigned char slot,CrossplayNative::RoomRoute& route){
+            route.player_slot=slot;route.peer=receiver;route.peer.remote_id[0]=slot;route.source_cid=42;route.receiver_cid=80u+slot;return true;};
+        Check(room.TestDeliverRoom(resolve,[](unsigned char,Kind,const auto&){return true;}) && room.Front()==Kind::Departed);
+        Check(!room.TestDeliverRoom(resolve,[](unsigned char,Kind,const auto&){Check(false);return true;}));
+        Check(!room.DeliverDeparture([](unsigned char){return false;}) && room.Size()==1 && !room.Received(Kind::Departed,3));
+        Check(room.DeliverDeparture([](unsigned char slot){return slot==3;}) && room.Empty() && room.Received(Kind::Departed,3)==1);
+        Check(room.PushRoom({3,none}) && !room.DeliverDeparture([](unsigned char){Check(false);return true;}));
+    }
+    {
+        // The original event "last known turn of the player that left".
+        std::vector<unsigned char> wire(CrossplayLeaveTurn::WireSize),frame,out;
+        CrossplayChat::Put(wire.data(),CrossplayLeaveTurn::Class);CrossplayChat::Put(wire.data()+4,CrossplayLeaveTurn::Type);
+        CrossplayChat::Put(wire.data()+8,42);wire[12]=1;CrossplayChat::Put(wire.data()+13,3);CrossplayChat::Put(wire.data()+17,1234);
+        Check(CrossplayLeaveTurn::Encode(sender,1,wire,42,frame) && Identify(frame)==Kind::Leave && Bounded(Kind::Leave,frame.size()));
+        Check(CrossplayLeaveTurn::Leaver(wire)==3 && CrossplayLeaveTurn::Decode(receiver,0,frame,42,81,out));
+        auto expected=wire;CrossplayChat::Put(expected.data()+8,81);Check(out==expected);
+        Check(!CrossplayLeaveTurn::Decode(receiver,1,frame,42,81,out) && !CrossplayLeaveTurn::Decode(receiver,0,frame,43,81,out));
+        for(size_t i=0;i<CrossplayLeaveTurn::Header;++i){auto bad=frame;bad[i]^=1;Check(!CrossplayLeaveTurn::Decode(receiver,0,bad,42,81,out));}
+        auto cut=frame;cut.pop_back();Check(!Bounded(Kind::Leave,cut.size()) && !CrossplayLeaveTurn::Decode(receiver,0,cut,42,81,out));
+        for(uint32_t position:{0u,25u,UINT32_MAX}){auto bad=wire;CrossplayChat::Put(bad.data()+13,position);Check(!CrossplayLeaveTurn::Encode(sender,1,bad,42,frame));}
+        for(size_t at:{0u,4u,8u}){auto bad=wire;bad[at]^=1;Check(!CrossplayLeaveTurn::Encode(sender,1,bad,42,frame));}
+        Check(!CrossplayLeaveTurn::Encode(sender,0,wire,42,frame) && !CrossplayLeaveTurn::Encode(sender,CrossplayLeaveTurn::MaxSequence+1,wire,42,frame));
+    }
     printf("PASS %u ordered world-event checks: commands (incl. generic player commands)/EOT order, exact opaque scalars, both players, rejected native delivery, replay/identity/schema and bounded backlog. Synthetic only.\n",checks);return 0;
 }

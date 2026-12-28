@@ -190,7 +190,54 @@ int Grow(std::array<Channel,RoomSnapshot::MaximumMembers>& channels,std::array<R
                 && !admissions[i].MapSlot(static_cast<unsigned char>(present+1)),"no route beyond the roster");
         }
     }
-    puts("PASS WPX2 room admission grows with every member through modeled game callbacks.");
+    // The match runs and the guests leave one after another: the room of the others goes on.
+    Check(channels[host-1].ControlRoom(RoomControl::Started),"the host's game enters the world");
+    for(size_t i=0;i<count;++i)models[i].started=true;
+    std::array<bool,RoomSnapshot::MaximumMembers> gone{};
+    for(size_t leaver=count;leaver-- >0;) {
+        if(leaver+1==host)continue;
+        const auto slot=static_cast<unsigned char>(leaver+1);
+        Check(channels[leaver].BroadcastRoom({slot}),"the leaver's last event");
+        channels[leaver].Flush();
+        // The host has written its Started before this guest goes.
+        for(unsigned i=0;i<20;++i){Check(channels[host-1].Poll(),"the host's channel");Sleep(1);}
+        channels[leaver].Close();gone[leaver]=true;
+        for(size_t i=0;i<count;++i) {
+            if(gone[i])continue;
+            std::vector<unsigned char> last;RoomEvent event;bool left=false;
+            while(GetTickCount64()<deadline && !left) {
+                Check(channels[i].Poll(),"the others stay connected");
+                while(!left && channels[i].ReceiveRoom(event)) {
+                    Check(event.source_slot==slot,"only the leaver says something");
+                    if(event.bytes.empty())left=true;else last=event.bytes;
+                }
+                Sleep(1);
+            }
+            Check(left && last==std::vector<unsigned char>{slot},"the departure comes after everything the leaver sent");
+            auto& admission=admissions[i];
+            RoomRoute route;
+            Check(admission.Resolve(slot,true,route) && !admission.Departed(slot) && !admission.DepartedPosition(route.player_slot),
+                "a member until the game takes it out");
+            const auto position=route.player_slot;
+            Check(!admission.Depart(static_cast<unsigned char>(i+1)) && !admission.Depart(static_cast<unsigned char>(host)),
+                "neither the own player nor the host departs");
+            Check(admission.Depart(slot) && !admission.Depart(slot) && models[i].queued.size()==1 && models[i].queued[0].status==6,
+                "one original removal");
+            Check(admission.Departed(slot) && admission.DepartedPosition(position) && !admission.Resolve(slot,true,route),
+                "no route to the leaver, also while its row is still there");
+            for(unsigned pass=0;pass<2;++pass) {
+                for(unsigned char j=1;j<=count;++j)
+                    if(!gone[j-1])Check(admission.Resolve(j,true,route) && route.player_slot==places[j-1],"the others keep their routes");
+                Consume(models[i]);
+            }
+            auto rows=models[i].lobby.members;
+            models[i].lobby.members.pop_back();
+            Check(models[i].lobby.members.empty() || !admission.Resolve(static_cast<unsigned char>(i+1),true,route),
+                "a missing row of somebody who stays is no match");
+            models[i].lobby.members=std::move(rows);
+        }
+    }
+    puts("PASS WPX2 room admission grows with every member and outlives every guest through modeled game callbacks.");
     return 0;
 }
 

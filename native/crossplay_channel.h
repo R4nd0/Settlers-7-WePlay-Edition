@@ -69,6 +69,8 @@ struct RoomSnapshot {
 // What a game may tell the open room's broker. Remove (host): this guest is out. Repair: everybody synchronizes the
 // lobby from the start again (the broker answers with a new roster). Started (host): the world begins.
 enum class RoomControl : unsigned char { Remove=4, Repair=5, Started=6 };
+// Without bytes: this member left the running match and the room goes on (broker frame 7). It comes after everything
+// the member said.
 struct RoomEvent {
     unsigned char source_slot = 0;
     std::vector<unsigned char> bytes;

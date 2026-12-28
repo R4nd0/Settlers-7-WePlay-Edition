@@ -1,9 +1,9 @@
     std::array<CrossplayFreshStart::Barrier,Crossplay::RoomSnapshot::MaximumMembers> room_start_barriers;
     std::array<CrossplayNeo::Agreement,Crossplay::RoomSnapshot::MaximumMembers> room_neo_agreements;
-    static constexpr auto RoomWorldKinds=static_cast<unsigned>(CrossplayWorldEvents::Kind::Logic)+1;
+    static constexpr auto RoomWorldKinds=CrossplayWorldEvents::Kinds;
     std::array<std::array<uint32_t,RoomWorldKinds>,Crossplay::RoomSnapshot::MaximumMembers> room_world_sent{};
     CrossplayWorldEvents::Inbox room_world_events;
-    ULONGLONG room_start_started=0,room_world_queued_at=0;
+    ULONGLONG room_start_started=0,room_world_queued_at=0,room_leaver_seen=0;
     bool room_world_arming=false,room_world_queued=false,room_world_running=false;
     // The 3D main menu runs its own world. Its replay clock keeps ticking after
     // the room start is queued, until the room's map replaces it: the NEO ledger
@@ -323,6 +323,7 @@
         if(table==LoadProgressDetail::Pin(edition).event_vt)kind=Kind::Progress;
         else if(table==TurnBatchDetail::Pin(edition).event_vt)kind=Kind::Turn;
         else if(table==DesyncTurnDetail::Pin(edition).event_vt)kind=Kind::Desync;
+        else if(table==LeaveTurnDetail::Pin(edition).event_vt)kind=Kind::Leave;
         const bool logic=table==PriorityCommandDetail::Pin(edition).event_vt;
         if(kind==Kind::Unknown && !logic)return;
         uintptr_t send=0;
@@ -339,7 +340,7 @@
             else return;
         }
         for(unsigned char slot=1;slot<=room->member_count;++slot){
-            if(!room->Has(slot) || slot==room->local_slot)continue;
+            if(!room->Has(slot) || slot==room->local_slot || room_admission.Departed(slot))continue;
             CrossplayNative::RoomRoute remote;
             if(!room_admission.Resolve(slot,true,remote) || remote.local){Fail();return;}
             if(mode==1 && target!=remote.receiver_cid)continue;
@@ -352,6 +353,8 @@
                 encoded=TurnBatchDetail::EncodeRoom(edition,room_admission,room->local_slot,slot,sequence+1,event,frame);
             if(kind==Kind::Desync && sequence<CrossplayDesyncTurn::MaxSequence)
                 encoded=DesyncTurnDetail::EncodeRoom(edition,own,remote,sequence+1,event,frame);
+            if(kind==Kind::Leave && sequence<CrossplayLeaveTurn::MaxSequence)
+                encoded=LeaveTurnDetail::EncodeRoom(edition,own,remote,sequence+1,event,frame);
             if(kind==Kind::Priority && sequence<UINT32_MAX)
                 encoded=PriorityCommandDetail::EncodeRoom(edition,own,remote,sequence+1,event,frame);
             if(kind==Kind::Logic && sequence<UINT32_MAX)
@@ -359,6 +362,15 @@
             if(!encoded || !channel.SendRoom(frame,slot)){Fail();return;}
             ++sequence;
         }
+    }
+
+    // The last turns of a leaver are in the original queue when its departure comes up here. The original asks at once
+    // which turn of it is the last one known, so it gets a few frames to take them in.
+    bool RoomLeaverSettled() {
+        if(!room_leaver_seen)room_leaver_seen=GetTickCount64();
+        if(GetTickCount64()-room_leaver_seen<250)return false;
+        room_leaver_seen=0;
+        return true;
     }
 
     bool PumpRoomWorld() {
@@ -378,16 +390,31 @@
         using CrossplayWorldEvents::Kind;
         using namespace CrossplayNativeCodec;
         for(unsigned budget=0;budget<16 && !room_world_events.Empty();++budget){
+            if(room_world_events.Front()==Kind::Departed){
+                if(!RoomLeaverSettled())break;
+                if(!room_world_events.DeliverDeparture([&](unsigned char source){return room_admission.Depart(source);}))
+                    return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
+                continue;
+            }
+            const auto front=static_cast<unsigned>(room_world_events.Front());bool reached=false;
             if(!room_world_events.DeliverRoom(room_admission,[&](unsigned char source,Kind kind,const auto& wire){
+                reached=true;
                 switch(kind){
                 case Kind::Progress:return LoadProgressDetail::EnqueueRoom(edition,room_admission,source,wire);
                 case Kind::Turn:return TurnBatchDetail::EnqueueRoom(edition,room_admission,source,wire);
                 case Kind::Desync:return DesyncTurnDetail::EnqueueRoom(edition,room_admission,source,wire);
                 case Kind::Priority:return PriorityCommandDetail::EnqueueRoom(edition,room_admission,source,wire);
                 case Kind::Logic:return LogicCommandDetail::EnqueueRoom(edition,room_admission,source,wire);
+                // Before it goes, a game also names the last turns it knows of itself and of everybody else. Nobody needs
+                // that: only those who stay settle on a turn, and only about somebody who is gone.
+                case Kind::Leave:return !room_admission.DepartedPosition(CrossplayLeaveTurn::Leaver(wire))
+                    || LeaveTurnDetail::EnqueueRoom(edition,room_admission,source,wire);
                 default:return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
                 }
-            }))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
+            })){
+                CrossplayDiag::Hold(front*10+(reached?1:0));  // which kind of event, and whether it was handed over
+                return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
+            }
         }
         return true;
     }

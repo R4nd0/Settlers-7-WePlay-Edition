@@ -13,7 +13,7 @@ namespace Crossplay {
 namespace {
 constexpr size_t Header=40, Tag=32;
 constexpr size_t RoomHeader=40, RoomMemberBytes=52;
-constexpr unsigned short Hello=1, Connected=2, Event=3;
+constexpr unsigned short Hello=1, Connected=2, Event=3, Left=7;
 bool Nonzero(const unsigned char* data,size_t size) {
     unsigned char value=0;for(size_t i=0;i<size;++i)value|=data[i];return value!=0;
 }
@@ -40,6 +40,7 @@ struct Channel::Impl {
     uint64_t sent=0,received=0;ULONGLONG started=0;
     std::vector<unsigned char> input,output;
     size_t output_at=0,incoming_bytes=0;
+    unsigned left=0;  // 1u<<(slot-1): left the running match
     std::deque<RoomEvent> incoming;
     bool Owned() const {return GetCurrentThreadId()==owner;}
     bool IsRoom() const {return room_generation!=0;}
@@ -146,7 +147,7 @@ struct Channel::Impl {
         room=candidate;
         room_count=static_cast<unsigned char>(count);
         // Everything received before belongs to the earlier roster: the members start again with this one.
-        incoming.clear();incoming_bytes=0;
+        incoming.clear();incoming_bytes=0;left=0;
         return true;
     }
     bool Accept() {
@@ -174,12 +175,19 @@ struct Channel::Impl {
             } else if(kind==Event) {
                 const auto source=p[32];
                 const bool valid_source=IsRoom()
-                    ?room.Has(source) && source!=config.slot
+                    ?room.Has(source) && source!=config.slot && !(left&(1u<<(source-1)))
                     :source==3-config.slot;
                 if((state!=State::Connected && state!=State::Draining) || !valid_source || !length
                     || incoming.size()>=4096 || incoming_bytes+length>Channel::MaximumBuffered)return false;
                 incoming.push_back({source,{body,body+length}});
                 incoming_bytes+=static_cast<size_t>(length);
+            } else if(kind==Left) {
+                // A guest left the running match of an open room; the host cannot, it holds the room.
+                if(!IsRoom() || !room.serial || (state!=State::Connected && state!=State::Draining) || p[32]!=0 || length!=1
+                    || !room.Has(body[0]) || body[0]==config.slot || body[0]==room.host_slot || (left&(1u<<(body[0]-1)))
+                    || incoming.size()>=4096)return false;
+                left|=1u<<(body[0]-1);
+                incoming.push_back({body[0],{}});
             } else return false;
             ++received;consumed+=total;
         }

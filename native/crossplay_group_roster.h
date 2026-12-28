@@ -76,22 +76,25 @@ inline bool MatchesRoom(const Value& expected,const Crossplay::RoomSnapshot& roo
 // a native connection/principal from a catalogue reference or logical slot.
 struct Binding {Crossplay::Id peer{};uint32_t connection=UINT32_MAX,principal=UINT32_MAX,station=UINT32_MAX;};
 inline bool MatchesNative(const Value& expected,const Crossplay::Id& self,const std::array<Binding,Members>& bindings,
-                          const CrossplayNative::LobbySnapshot& actual){
+                          const CrossplayNative::LobbySnapshot& actual,unsigned departed=0){
+    // `departed`: members (1u<<index) that left the running match. Their row may be there, on its way out or gone.
     const auto count=expected.members.size();
-    if(!Valid(expected) || !Nonzero(self) || !actual.instance || actual.members.size()!=count)return false;
-    size_t local=count;
+    if(!Valid(expected) || !Nonzero(self) || !actual.instance || actual.members.size()>count)return false;
+    size_t local=count,rows=0;
     for(size_t i=0;i<count;++i){
         const auto& binding=bindings[i];const auto& member=expected.members[i];
         if(binding.peer!=member.peer || binding.connection==UINT32_MAX || binding.principal==UINT32_MAX || binding.station==UINT32_MAX)return false;
         for(size_t j=0;j<i;++j)if(binding.connection==bindings[j].connection)return false;
         if(member.peer==self)local=i;
+        const bool gone=(departed&(1u<<i))!=0;
         unsigned matches=0;
         for(const auto& observed:actual.members){const auto& p=observed.player;
-            if(observed.status==2 && p.slot==member.slot && p.connection==binding.connection && p.principal==binding.principal
+            if((gone || observed.status==2) && p.slot==member.slot && p.connection==binding.connection && p.principal==binding.principal
                 && p.station==binding.station && p.name==member.name && p.host==(i==0) && p.local==(member.peer==self))++matches;}
-        if(matches!=1)return false;
+        if(matches>1 || (!matches && !gone))return false;
+        rows+=matches;
     }
-    return local<count && actual.local_slot==expected.members[local].slot && actual.host==(local==0);
+    return rows==actual.members.size() && local<count && actual.local_slot==expected.members[local].slot && actual.host==(local==0);
 }
 // An acknowledgement barrier only: consuming protocol acknowledgements
 // does not establish that an original engine performed their claimed actions.
