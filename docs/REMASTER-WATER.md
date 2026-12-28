@@ -88,6 +88,10 @@ Small ponds and lakes show more of their own body colour and calmer, larger ripp
   looked like dry stones between red banks. `evening` (red over blue of c6: .46 at dusk, .17 in sunshine, .05 cloudy) takes the grey
   back and lays the evening sky on the river; the sea keeps its grey. At night the river shows about three times as much of its picture of
   the sky, cut at .36, so it is a pale band again. Seen on Blazing Heat (dusk, night, sun, rain, clouds) and Amber Coast.
+- **Black white water in rain and under clouds (2026-12-28).** The sheets of a fall, also those the game lays over rapids, were black on
+  Grassland Mesa, in rc4.21 too. Their mist uses the game's own `pow(..., -1.5)` of a term that can be negative; D3D9On12 gives no number.
+  `finite` in `tools/remaster/materials.py` corrects it in the game's text for every program we build (falls, basins, lava, particles, sky).
+  The mist pass itself: `native/on12_fog_finite.h`. The game's own programs of falls (remaster off) are not corrected and not looked at.
 - **Falls under a blue sun, moon or sky** (also in the shade of a clear day, campaign map 6) stay white: they take its strength and only a little of its colour. At night they keep the blue.
 - Seen in the game on campaign map 4 (night), 6, 7 and 8 (rainy, and 8's own weather). `weather.set(weather.rainy, 1)` on the
   night map also turns it into day; `weather.night` turns a day map into night (map 7 looked at), `weather.nightRainy` and the ocean were looked at on Amber Coast (2026-12-28). Lava and

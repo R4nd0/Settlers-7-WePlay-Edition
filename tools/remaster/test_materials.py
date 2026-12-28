@@ -20,6 +20,12 @@ float4 PSWall(Wall i) : COLOR { return float4(GetAmbientLight(i.m_Normal) + GetD
 
 
 class MaterialTests(unittest.TestCase):
+    def test_mist_of_the_game_stays_finite(self):
+        files = {'A.inc': '#include "B.inc"\nx = pow(c, 2.0f);', 'B.inc': 'm = (1 + y) * pow(g_A   + g_B   * v.x, -1.5f);'}
+        text = materials.flatten('A.inc', files.__getitem__)
+        self.assertIn('min(pow(abs(g_A   + g_B   * v.x), -1.5f), 1e6f);', text)
+        self.assertIn('x = pow(c, 2.0f);', text)
+
     def test_table_round_trip_and_damage(self):
         pairs, codes = {(b'a' * 32, b'b' * 32): (1, materials.ROCK), (b'c' * 32, b'b' * 32): (0, materials.STONE)}, [b'1234' * 4, b'5678' * 3]
         raw = materials.pack(pairs, codes)

@@ -140,7 +140,13 @@ class Compiler:
 def flatten(name, read, seen=()):
     if name in seen:
         raise ValueError('Cyclic include.')
-    return re.sub(r'(?m)^[ \t]*#include[ \t]+"([\w.]+)"[^\n]*', lambda m: flatten(m[1], read, (*seen, name)), read(name))
+    return re.sub(r'(?m)^[ \t]*#include[ \t]+"([\w.]+)"[^\n]*', lambda m: flatten(m[1], read, (*seen, name)), finite(read(name)))
+
+
+def finite(text):
+    """The game's mist raises a term that can be negative to -1.5 and multiplies with colours some weathers set to zero.
+    Direct3D 9 takes the amount and 0 there; D3D9On12 gives no number, which draws black. The limit as in on12_fog_finite.h."""
+    return re.sub(r'\bpow\(([^;(),]+), *-1\.5f\)', r'min(pow(abs(\1), -1.5f), 1e6f)', text)
 
 
 def compose(text, define, own, programs, part):
