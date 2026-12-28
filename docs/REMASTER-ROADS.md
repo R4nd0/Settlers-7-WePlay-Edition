@@ -37,8 +37,9 @@ showed them better. Now a **joint** is what differs from its surroundings of 16 
 joints are low, slabs are flat; sand in a joint stays light, an open joint gets darker, and the differences between slabs are
 stronger. The pictures are read at 3 texels a pixel at least, their compressed colours are noisy below that. Grain on paving
 .12 instead of .3. Earth keeps the old way. Seen on Blazing Heat and Monhaim Valley; the grey upgraded road and the upgraded
-trail only in a calculation with the game's pictures. Cost: at most .05 ms. In a slow move in steps 9.8 % of the pixels of a
-near road alternate (before 8.2, DXVK 5.4): more contrast at the joints. From 90 m: .16, .12 and 2.5 %.
+trail only in a calculation with the game's pictures. Cost: at most .05 ms. Joints narrower than two pixels
+flicker, so their lines give way to the slabs from 1.4 to 4 cm a pixel. Slow move in steps with the sharpening of motion, share of
+pixels that alternate on a road at 50 m: DXVK 5.4 %, without that 7.0, with it 5.4; detail 17.5, 29.0, 23.0. At 90 m DXVK 2.5, now .05 %.
 
 ### One colour near and far
 

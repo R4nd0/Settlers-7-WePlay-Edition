@@ -133,10 +133,12 @@ void RoadPainted(sampler2D from, float2 p, float2 across, float on)
         float3 round = tex2Dlod(from, float4(p, 0, max(4, log2(max(pixel * 512, 1)) + 2))).rgb;
         #define ROAD_JOINT(x, y) RoadJoint(tex2Dgrad(from, p + float2(x, y), u, v).rgb, round, light)
         float2 joint = ROAD_JOINT(0, 0);
-        s_Bump.xy += float2(ROAD_JOINT(reach, 0).x - ROAD_JOINT(-reach, 0).x, ROAD_JOINT(0, reach).x - ROAD_JOINT(0, -reach).x) * stones * .19f;
+        s_Bump.xy += float2(ROAD_JOINT(reach, 0).x - ROAD_JOINT(-reach, 0).x, ROAD_JOINT(0, reach).x - ROAD_JOINT(0, -reach).x) * stones * .19f * (1 - .6f * smoothstep(.0035f, .010f, pixel));
         float all = dot(c, float3(.299f, .587f, .114f)) / light - 1, slab = dot(round, float3(.299f, .587f, .114f)) / light - 1;
         // Sand in the joints stays light, an open joint gets darker.
-        s_Tone = max(.3f, s_Tone + (all * 1.5f + slab * .4f + joint.x * (.11f * smoothstep(0, .06f, joint.y) - .13f * smoothstep(-.03f, .05f, -joint.y)) + .02f) * g_RoadPaving.y * on);
+        // A joint narrower than two pixels flickers in motion: its lines give way to the slabs there.
+        float fine = 1 - .75f * smoothstep(.0035f, .010f, pixel);
+        s_Tone = max(.3f, s_Tone + (lerp(slab, all, fine) * 1.5f + slab * .4f + joint.x * fine * (.11f * smoothstep(0, .06f, joint.y) - .13f * smoothstep(-.03f, .05f, -joint.y)) + .02f) * g_RoadPaving.y * on);
         s_Open *= 1 - joint.x * .25f * stones * smoothstep(-.03f, .05f, -joint.y);
         s_Height -= joint.x * .3f * on;
     }
