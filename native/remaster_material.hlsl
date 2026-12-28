@@ -773,11 +773,34 @@ float3 SeasonTint(float3 map)
 // gone but the fine detail, namely the mean of the detail picture and the highlight.
 static float s_Away = 0;
 
+// Every layer is laid on from above, so a steep flank draws its picture out into long smears. There it is taken from the two
+// sides as well, by the shares of the slope; the height of a place is the camera's less that of the view.
+static float  s_Steep = 0;
+static float3 s_Side = 0;      // the game's own detail on the flank
+static float3 s_SideBump = 0;
+float4 RemasterSide(sampler2D own, float2 uv, float2 dx, float2 dy, float share, inout float3 game)
+{
+    [branch] if (share <= .01f) return 0;
+    game += (tex2Dgrad(g_DetailDiffuseMap, uv * 8, dx * 8, dy * 8).rgb - .5f) * share;
+    // Drawn out no longer, the flank needs forms of its own: the same picture 32 m wide as hollows and ribs.
+    return (RemasterLayer(own, uv, dx, dy) * 1.5f + (tex2Dgrad(own, uv + .37f, dx, dy) - .5f) * 3) * share;
+}
+float4 RemasterFlank(sampler2D own, float3 at, float3 dx, float3 dy, float3 n)
+{
+    float3 share = pow(max(0, abs(n) - .2f), 3); share /= max(dot(share, 1), 1e-4f);
+    // Slopes of a picture are (-dh/du, +dh/dv): u and v lie along two world axes, z downwards.
+    float4 x = RemasterSide(own, at.yz, dx.yz, dy.yz, share.x, s_Side), y = RemasterSide(own, at.xz, dx.xz, dy.xz, share.y, s_Side), z = RemasterSide(own, at.xy, dx.xy, dy.xy, share.z, s_Side);
+    s_SideBump = float3(y.x + z.x, x.x - z.y, x.y + y.y);
+    return x + y + z;
+}
+
 // detail: 8 repeats per tile. colour: place in the ground colour map.
 void RemasterGround(inout float4 coord, float2 colour, float2 place, float3 view)
 {
     s_Away = saturate((length(view) - 4000) / 11000) * g_SeasonBare.w;
     float2 tile = coord.zw / 8, dx = ddx(tile), dy = ddy(tile), cx = ddx(colour);
+    float3 at = float3(tile, (view.z - g_SeasonGrass.w) / 3200), ax = ddx(at), ay = ddy(at), up = normalize(GetWorldSpaceNormal(coord.xy));
+    s_Steep = view.z > 0 && g_SeasonGrass.w > 0 ? 1 - smoothstep(.70f, .88f, up.z) : 0;
     float scale = length(cx) / max(length(dx), 1e-9f) / 32;    // colour map per metre
     float level = .5f * log2(max(dot(dx, dx), dot(dy, dy)) * 4096 * 4096 + 1e-9f);
     // The exponent of the highlight names the material: 60 grass and forest, 7 snow, 100 paving, 20 sand and leaves.
@@ -795,7 +818,15 @@ void RemasterGround(inout float4 coord, float2 colour, float2 place, float3 view
                 tile += way; coord.zw += way * 8;
             }
             d = RemasterLayer(g_RemasterSoil, tile, dx, dy); k = g_RemasterEarth * (soft ? g_RemasterGround.z : paved ? .85f : 1); }
+        [branch] if (s_Steep > .01f)
+        {
+            float4 side = 0;
+            [branch] if (grass) side = RemasterFlank(g_RemasterGrass, at, ax, ay, up); else side = RemasterFlank(g_RemasterSoil, at, ax, ay, up);
+            d = lerp(d, side, s_Steep);
+            if (soft) k = lerp(k, g_RemasterEarth * .6f, s_Steep);
+        }
         RemasterApply(d, k, grass);
+        s_Bump = lerp(s_Bump, s_SideBump * k.x, s_Steep);
         s_Shift = float2(d.x, -d.y) * (k.w * scale);
     }
 }
@@ -805,7 +836,9 @@ float4 RemasterBase(float2 uv, float3 modifier)
     float4 c = GetBaseColor(uv + s_Shift, g_SeasonBare.w > 0 ? .5f : modifier);
     c.rgb += SeasonTint(c.rgb) * g_SeasonBare.w;
     float3 mean = tex2Dlod(g_DetailDiffuseMap, float4(.5f, .5f, 0, 12)).rgb - .5f;
-    return float4(RemasterTone(c.rgb) - mean * (PSConstant1.y * s_Gain * s_Away), c.a);
+    float3 side = (s_Side - mean * s_Away) * (PSConstant1.y * s_Gain * s_Steep * 1.4f);
+    s_Gain *= 1 - s_Steep;
+    return float4(RemasterTone(c.rgb) + side - mean * (PSConstant1.y * s_Gain * s_Away), c.a);
 }
 float3 RemasterTerrainSpecular(float i, float e, float3 l, float3 v, float3 n, float m) { return GetTerrainSpecularLight(i, e, l, v, n, m) * (1 - s_Away); }
 // Between two materials the higher parts win; 0 and 1 stay. High parts gain more than low

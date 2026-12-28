@@ -8,13 +8,23 @@ sampler2D g_FarDetail : register(s11);   // xy slope (-dh/du, +dh/dv), z tone, w
 float4 g_FarForm  : register(c196);      // relief of the land, own hummocks, hollows and ridges, steep slopes
 float4 g_FarTone  : register(c197);      // x tone of the grain, w share on snow and sand
 float4 g_FarRange : register(c198);      // starts at (m), 1 / length (m), share before it
-float4 g_FarEdge  : register(c199);      // x mist beyond the map edge, y hummocks on slopes
-float4 g_FarMap   : register(c203);      // part of the whole map's textures that the map takes; their width in metres
+float4 g_FarEdge  : register(c199);      // x mist beyond the map edge, y hummocks on slopes, zw with the next one: height
+float4 g_FarMap   : register(c203);      // part of the whole map's textures that the map takes; their width in metres; height = z of the edge * depth + w of it * x + z * y + w (cm)
 
 static float  s_Far = 0;                 // strength at this pixel
 static float2 s_Place = 0;               // place on the map, 0 to 1
 static float2 s_Slope = 0;               // own hummocks, world space
 static float  s_Grain = 0, s_Ridge = 0;
+
+// Seen from above, a steep flank of snow or soil is one long smear of the map's colours. Our picture lies on the flank itself,
+// from the three sides by the shares of the slope, 32 m and 8 m wide.
+static float3 s_Flank = 0;
+static float  s_Rough = 0;
+float3 FarSide(float2 uv, float2 dx, float2 dy, float share)
+{
+    [branch] if (share <= .01f) return 0;
+    return ((tex2Dgrad(g_FarDetail, uv, dx, dy).xyz - .5f) * 2.4f + (tex2Dgrad(g_FarDetail, uv * 4 + .37f, dx * 4, dy * 4).xyz - .5f) * 1.0f) * share;
+}
 
 float2 FarTurn(float2 v) { return float2(v.x * .8f - v.y * .6f, v.x * .6f + v.y * .8f); }
 float2 FarBack(float2 v) { return float2(v.x * .8f + v.y * .6f, v.y * .8f - v.x * .6f); }
@@ -63,6 +73,18 @@ void FarSurface(float2 place, float distance)
     // The land beyond the map edge has no distance and always the full strength. The last 160 m of the map
     // go there as well, or the edge would show as a line.
     s_Far = lerp(1, s_Far, smoothstep(0, 160, FarRim(place)));
+#ifndef FAR_LIGHT
+    float3 at = float3(m, -.01f * (g_FarEdge.z * distance + (g_FarEdge.w * m.x + g_FarMap.z * m.y) * 100 + g_FarMap.w)) / 32, ax = ddx(at), ay = ddy(at);
+    float3 up = normalize(GetWorldSpaceNormal(place));
+    float flank = g_FarEdge.z != 0 && distance < 5e5f ? (1 - smoothstep(.70f, .88f, up.z)) * saturate(g_FarForm.y * 1000) : 0;
+    [branch] if (flank > .01f)
+    {
+        float3 share = pow(max(0, abs(up) - .2f), 3); share /= max(dot(share, 1), 1e-4f);
+        float3 x = FarSide(at.yz, ax.yz, ay.yz, share.x), y = FarSide(at.xz, ax.xz, ay.xz, share.y), z = FarSide(at.xy, ax.xy, ay.xy, share.z);
+        s_Flank = float3(y.x + z.x, x.x - z.y, x.y + y.y) * flank;
+        s_Rough = (x.z + y.z + z.z) * flank;
+    }
+#endif
     s_Slope = float2(fine.x, -fine.y);
     s_Grain = fine.z;
 #ifndef FAR_LIGHT
@@ -86,7 +108,7 @@ float3 FarNormal(float2 place)
     // Steeper than it is, and most of all where it differs from the land around; meadows keep their light.
     float steep = FarSteep(n.xy);
     float2 tilt = n.xy + (((n.xy - wide) * g_FarForm.x + n.xy * g_FarForm.w) * steep + s_Slope * (g_FarForm.y * (1 + steep * g_FarEdge.y))) * s_Far;
-    return float3(tilt, n.z);            // every caller makes it unit length or is one below
+    return float3(tilt, n.z) + s_Flank;  // every caller makes it unit length or is one below
 }
 float3 FarUnitNormal(float2 place) { return normalize(FarNormal(place)); }
 // The steeper form must not turn a slope out of the sun that the map leaves in it: whole flanks of snow went slate grey.
@@ -102,7 +124,10 @@ float3 FarColour(float3 c)
     float share = s_Far * lerp(1, g_FarTone.w, smoothstep(.3f, .6f, dot(c, eye)));
     float tone = max(.3f, 1 + (s_Grain * g_FarTone.x + s_Ridge * g_FarForm.z) * share);
     // The colour stays the map's: soil is soil and grass is grass.
-    c *= tone;
+    // Every caller reads the colour before the normal: on snow and ice full forms were black and white speckle.
+    float bright = smoothstep(.3f, .6f, dot(c, eye));
+    s_Flank *= lerp(1, .38f, bright);
+    c *= tone * max(.4f, 1 + s_Rough * lerp(.5f, .12f, bright));
     // The tone moves the lightness; the colourfulness follows it only in part (as RemasterTone).
     return max(0, lerp(dot(c, eye), c, pow(tone, -.6f)));
 }

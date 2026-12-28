@@ -63,9 +63,9 @@ float3 FoliageCrown(float3 lit, float3 albedo, float3 sun, float shadow, float s
 // baked pictures of the same tree still fit.
 float3 FoliageDrawing(float3 c, sampler2D from, float2 uv, float shadow)
 {
-    float4 here = tex2D(from, uv), wide = tex2Dbias(from, float4(uv, 0, 3));
-    float ratio = clamp((dot(here.rgb, s_Weights) + .03f) / (dot(wide.rgb, s_Weights) + .03f), .55f, lerp(1.5f, 1.15f, smoothstep(.10f, .28f, dot(wide.rgb, s_Weights))));
-    return c * lerp(1, lerp(1, ratio, .8f) * lerp(.74f, 1.08f, shadow), saturate(g_FoliageCrown.x));
+    float4 here = tex2Dbias(from, float4(uv, 0, -.7f)), wide = tex2Dbias(from, float4(uv, 0, 3));
+    float ratio = clamp((dot(here.rgb, s_Weights) + .03f) / (dot(wide.rgb, s_Weights) + .03f), .55f, lerp(1.7f, 1.2f, smoothstep(.10f, .28f, dot(wide.rgb, s_Weights))));
+    return c * lerp(1, lerp(1, ratio, 1.05f) * lerp(.74f, 1.08f, shadow), saturate(g_FoliageCrown.x));
 }
 
 half4 FoliageLeaf(PSLeafIn i) : COLOR

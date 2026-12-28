@@ -247,6 +247,7 @@ same detail at the same world position, so patch and ground join.
 |---|---|---|---|---|---|
 | c218 grass | slope | tone | height blend | colour border (m) | 0.5, 0.32, 0.6, 0.3 |
 | c219 soil | slope | tone | height blend | colour border (m) | 0.55, 0.28, 0.6, 0.3 |
+| c187 | - | - | - | camera height (cm), 0 unknown | see REMASTER-FARGROUND, steep flanks |
 | c220 | gain of the game's detail | second size | share for snow | warm tips (off) | 0.8, 0.7, 0.15, 0 |
 
 Tone changes lightness, not colourfulness: chroma is taken back by the tone to the power of -0.6.

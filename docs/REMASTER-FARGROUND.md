@@ -83,6 +83,21 @@ Cost in the fixtures, one full 1707 x 960 picture, RX 9070 XT, before to now: a 
 The steeper form of the far ground turned whole flanks of snow out of the sun that the map leaves in it: hard slate grey
 patches on Glacier Vale. `FarSun` keeps at least 66 % of the sunlight that the map's own slope gets (2026-12-27).
 
+## Steep flanks from the side (2026-12-28)
+
+The game lays every ground picture on from above, so a steep flank of snow or soil is one long smear. DXVK shows the same.
+Now the base ground and the near layers (`RemasterFlank` in `remaster_material.hlsl`) take their picture from three sides, by the
+shares of the slope: nothing above 0.88 of the normal's height, all below 0.70.
+
+- **Height.** The near layers take it from the view and the camera's height (w of c187, read once a frame from c16). The
+  base ground has only its place and its depth: `Heights` solves the camera's depth line for z (zw of c199 and c203). Below
+  a tenth of a downward look it is off.
+- **Strength.** On bright snow 38 % of the relief and a quarter of the tone; full forms were black and white speckle on ice.
+- **Observed**, Twin Peaks, two flanks, slow move: fine drawing 7.7 and 14.2 (DXVK 3.0 and 5.7), alternating pixels 0.00 and
+  0.22 % (DXVK 0.01 and 0.56 %); measured before the snow was calmed. The pattern stays in place with zoom, tilt and turn.
+- **Cost**: Blazing Heat +0.03 to +0.06 ms, Twin Peaks +0.07 to +0.22 ms. The light form has none of it.
+- Steep ground within 32 m that is drawn by `PSBumpLayerMain` or `PSParallaxLayerMain` stays as it was: no world view there.
+
 ## Calm from above
 
 Until 2026-12-25 the far ground also had own tufts, hummocks of 1 to 25 m, broad light and dark patches, dry and moist land of 80 to

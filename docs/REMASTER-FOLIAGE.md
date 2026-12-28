@@ -39,6 +39,8 @@ then adds to its colour:
 - **Drawing (2026-12-28, near trees only):** the light had filled the gaps between the
   twigs with one even green. The leaf picture is now set against its own mean over about
   eight texels, and shaded gaps stay dark, so twigs stand out one by one.
+  Since 2026-12-28 it is read 0.7 levels finer. DXVK measures higher only at single pixels (29.4 to 25.2), which are its hard
+  stairs; at twice the pixel size the remaster has more (34.6 to 31.2).
 - **Soft self shadow:** a small share of the sun comes back on the sun side.
 - **Warm and cool:** warm sun side, cooler far side.
 - **Night:** the first four follow the strength of the sun, down to 35 % under a moon; the

@@ -18,7 +18,7 @@ constexpr UINT GameArea = 70;   // vertex constants: corner and size of what the
 constexpr UINT FirstConstant = 196, Constants = 4, MapConstant = 203;
 // Vertex constants of the game's terrain: regions per row, regions per row of the texture, size of a region (cm);
 // share of the texture one region takes; place of the region of this draw.
-constexpr UINT GameRegion = 66, GameScale = 68, GamePlace = 72;
+constexpr UINT GameRegion = 66, GameScale = 68, GamePlace = 72, GameCamera = 12;
 enum Level : std::uint32_t { Off = 0, Light = 1, Full = 2, GameSeason = 4 };  // Light: no hollows and ridges, a third fewer instructions. GameSeason, added: the season only on the near layers, as in the game
 
 struct Settings {
@@ -39,6 +39,13 @@ inline bool MapExtent(const float (&region)[4], const float (&scale)[4], const f
     for (int n = 0; n < 2; ++n) if (!(place[n] >= 0 && place[n] <= size * (count - 1) + 1 && std::fabs(place[n + 2] * whole * size - place[n]) < 1)) return false;
     out = found;
     return true;
+}
+// The base ground tells its place on the map and its depth, but not its height. The depth is w = a x + b y + c z + d with the
+// game's camera (columns), so z = out[0] w + out[1] x + out[2] y + out[3], in centimetres. All 0: the view is too level to tell.
+inline void Heights(const float (&camera)[4][4], float (&out)[4]) {
+    const float a = camera[0][3], b = camera[1][3], c = camera[2][3], d = camera[3][3], length = std::sqrt(a * a + b * b + c * c);
+    if (!(length > 1e-6f && length < 1e6f && std::fabs(c) > .1f * length && std::isfinite(d))) { out[0] = out[1] = out[2] = out[3] = 0; return; }
+    out[0] = 1 / c; out[1] = -a / c; out[2] = -b / c; out[3] = -d / c;
 }
 struct Counters { std::uint64_t draws = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0; Extent map; std::uint64_t no_extent = 0, whole_maps = 0, windows = 0; };
 
@@ -142,7 +149,10 @@ class FarGround {
         float region[4]{}, scale[4]{}, place[4]{}; Extent map;
         if (FAILED(device->GetVertexShaderConstantF(GameRegion, region, 1)) || FAILED(device->GetVertexShaderConstantF(GameScale, scale, 1)) || FAILED(device->GetVertexShaderConstantF(GamePlace, place, 1)) || !MapExtent(region, scale, place, map)) { ++counters.no_extent; return false; }
         counters.map = map;
-        const float size[4] = {map.share, map.metres, 0, 0};
+        float columns[4][4]{}, solved[4]{};
+        if (SUCCEEDED(device->GetVertexShaderConstantF(GameCamera, columns[0], 4))) Heights(columns, solved);
+        values[3][2] = solved[0]; values[3][3] = solved[1];
+        const float size[4] = {map.share, map.metres, solved[2], solved[3]};
         prepared = SUCCEEDED(device->SetTexture(LandSampler, land.Get())) && SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], Constants)) && SUCCEEDED(device->SetPixelShaderConstantF(MapConstant, size, 1)) && RemasterSeason::Bind(device);
         return prepared;
     }
