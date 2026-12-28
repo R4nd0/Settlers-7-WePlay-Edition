@@ -95,8 +95,9 @@ shares of the slope: nothing above 0.88 of the normal's height, all below 0.70.
 - **Strength.** On bright snow 38 % of the relief and a quarter of the tone; full forms were black and white speckle on ice.
 - **Observed**, Twin Peaks, two flanks, slow move: fine drawing 7.7 and 14.2 (DXVK 3.0 and 5.7), alternating pixels 0.00 and
   0.22 % (DXVK 0.01 and 0.56 %); measured before the snow was calmed. The pattern stays in place with zoom, tilt and turn.
-- **Cost**: Blazing Heat +0.03 to +0.06 ms, Twin Peaks +0.07 to +0.22 ms. The light form has none of it.
-- Steep ground within 32 m that is drawn by `PSBumpLayerMain` or `PSParallaxLayerMain` stays as it was: no world view there.
+- **Cost**: Blazing Heat +0.03 to +0.06 ms, Twin Peaks +0.17 to +0.25 ms with the near soil. The light form has none of it.
+- **Near soil** (`PSBumpLayerMain`, `PSParallaxLayerMain`) has neither the world view nor the map's normals: its height comes from
+  the depth as well (c199, c203, set by the base ground of the same frame), its slope from the surface itself.
 
 ## Calm from above
 

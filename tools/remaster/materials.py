@@ -59,7 +59,7 @@ PLAYER = 'SurfacePlayer(i.m_PlayerColor.rgb);\n    '  # what the game mixes into
 FLAT_WALL = FLAT + 'float4 wide2 = float4(ddx(i.m_TexCoord2.xy), ddy(i.m_TexCoord2.xy));\n    '
 DRAWN_WALL = ('float second = i.m_TexCoord2.z > .5f; RemasterSurfaces(lerp(i.m_TexCoord.xy, i.m_TexCoord2.xy, second), lerp(wide, wide2, second), '
               'abs(i.m_TexCoord2.z * 2 - 1));\n    ')
-LAYER = 'RemasterGround(i.m_TexCoord0, i.m_TexCoord1.zw, i.m_TexCoord1.xy, {});'
+LAYER = 'RemasterGround(i.m_TexCoord0, i.m_TexCoord1.zw, i.m_TexCoord1.xy, {}, i.m_ShadowCoord.w);'
 SIDES = 'i.m_Weight = RemasterSides(i.m_Weight, i.m_TexCoord1); '
 WORLD = 'RemasterRockWorld(i.m_TexCoord1 * {}, i.m_Weight);'
 # Snow as the game lays it on: by the steepness of the surface and the map's season.
@@ -71,7 +71,7 @@ PROGRAMS = {
     'Cliff': {'PSRock0Main': ('PSRock0In', ROCK, SIDES + ON_ROCK + UV.format('9') + SNOW), 'PSRock1Main': ('PSRock1In', ROCK, ON_ROCK_1 + UV.format('9') + SNOW), 'PSRock2Main': ('PSRock2In', ROCK, UV.format('9')),
               **{f'PSSediment{n}Main': (f'PSSediment{n}In', ROCK, SIDES + (ON_SEDIMENT if n < 2 else '') + WORLD.format('50') + SNOW * (n < 2)) for n in range(4)}},
     'Mountain': {'PSMountain0Main': ('PSMountain0In', ROCK, 'RemasterRockUV(i.m_TexCoord.xy * 15, i.m_Tangent, i.m_Binormal);')},
-    'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, (ON_PAVING if n == 'BumpLayer' else '') + LAYER.format('i.m_WSView.xyz' if n == 'Layer' else '0')) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
+    'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, (ON_PAVING if n == 'BumpLayer' else '') + LAYER.format('i.m_WSView.xyz' if n == 'Layer' else '0') + ' i.m_Weight.y *= 1 - s_Steep;' * (n == 'BumpLayer')) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
     'Clutter': {'PSGrassMain': ('PSGrassIn', GROUND, 'RemasterTuft(i.m_TerrainTexCoord.zw * 64);')},  # 64 tiles of 32 m
     'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT + FLAT + (ON_CUT if 'Alpha' in n else ON_STONE) + PLAYER * ('Player' in n) + DRAWN) for n in (
         'DiffuseNormalSpecularStandard', 'DiffuseNormalSpecularAlphaStandard',
@@ -217,7 +217,7 @@ def build(archive, own=None, samples=None):
                     if known_as not in made:
                         code = assets.executable(compiler(text, 'Remaster_' + name))
                         old, new = inspect(compiler.listing(original)), inspect(compiler.listing(code))
-                        if (not set(new['samplers']) <= {*old['samplers'], 12, 13, 14} or not set(new['constants']) <= {*old['constants'], *range(216, 224), 186, 187}
+                        if (not set(new['samplers']) <= {*old['samplers'], 12, 13, 14} or not set(new['constants']) <= {*old['constants'], *range(216, 224), 186, 187, 199, 203}
                                 or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= 12 or max(old['constants']) >= 186):
                             raise ValueError(f'{name} needs more than the original offers.')
                         if code not in programs:

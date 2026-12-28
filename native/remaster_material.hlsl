@@ -775,6 +775,8 @@ static float s_Away = 0;
 
 // Every layer is laid on from above, so a steep flank draws its picture out into long smears. There it is taken from the two
 // sides as well, by the shares of the slope; the height of a place is the camera's less that of the view.
+float4 g_FarEdge : register(c199);   // zw and the zw of the next one: height from the depth, as in remaster_farground.hlsl
+float4 g_FarMap  : register(c203);
 static float  s_Steep = 0;
 static float3 s_Side = 0;      // the game's own detail on the flank
 static float3 s_SideBump = 0;
@@ -795,12 +797,22 @@ float4 RemasterFlank(sampler2D own, float3 at, float3 dx, float3 dy, float3 n)
 }
 
 // detail: 8 repeats per tile. colour: place in the ground colour map.
-void RemasterGround(inout float4 coord, float2 colour, float2 place, float3 view)
+// view: 0 in the near programs, whose normals lie in the frame of the ground; they tell the depth instead.
+void RemasterGround(inout float4 coord, float2 colour, float2 place, float3 view, float depth)
 {
     s_Away = saturate((length(view) - 4000) / 11000) * g_SeasonBare.w;
     float2 tile = coord.zw / 8, dx = ddx(tile), dy = ddy(tile), cx = ddx(colour);
-    float3 at = float3(tile, (view.z - g_SeasonGrass.w) / 3200), ax = ddx(at), ay = ddy(at), up = normalize(GetWorldSpaceNormal(coord.xy));
-    s_Steep = view.z > 0 && g_SeasonGrass.w > 0 ? 1 - smoothstep(.70f, .88f, up.z) : 0;
+    bool framed = view.z == 0;
+    float2 map = coord.xy * g_FarMap.y * 100;
+    float down = framed ? -(g_FarEdge.z * depth + g_FarEdge.w * map.x + g_FarMap.z * map.y + g_FarMap.w) : view.z - g_SeasonGrass.w;
+    float3 at = float3(tile, down / 3200), ax = ddx(at), ay = ddy(at), up;
+    if (framed)
+    {
+        // No map of normals there: the slope of the surface itself. at.z runs downwards.
+        up = cross(ax, ay) * float3(1, 1, -1); up = up / max(length(up), 1e-20f) * (up.z < 0 ? -1 : 1);
+    }
+    else up = normalize(GetWorldSpaceNormal(coord.xy));
+    s_Steep = (framed ? g_FarEdge.z != 0 : view.z > 0 && g_SeasonGrass.w > 0) ? 1 - smoothstep(.70f, .88f, up.z) : 0;
     float scale = length(cx) / max(length(dx), 1e-9f) / 32;    // colour map per metre
     float level = .5f * log2(max(dot(dx, dx), dot(dy, dy)) * 4096 * 4096 + 1e-9f);
     // The exponent of the highlight names the material: 60 grass and forest, 7 snow, 100 paving, 20 sand and leaves.
@@ -826,6 +838,7 @@ void RemasterGround(inout float4 coord, float2 colour, float2 place, float3 view
             if (soft) k = lerp(k, g_RemasterEarth * .6f, s_Steep);
         }
         RemasterApply(d, k, grass);
+        if (framed) s_SideBump = float3(dot(s_SideBump, normalize(float3(1, 0, 0) - up * up.x)), dot(s_SideBump, normalize(float3(0, 1, 0) - up * up.y)), dot(s_SideBump, up));
         s_Bump = lerp(s_Bump, s_SideBump * k.x, s_Steep);
         s_Shift = float2(d.x, -d.y) * (k.w * scale);
     }
