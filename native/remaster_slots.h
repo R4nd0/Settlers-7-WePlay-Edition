@@ -9,7 +9,7 @@
 #include <cstring>
 namespace RemasterSlots {
 inline const void* sampler11 = nullptr;
-inline const void* sampler15 = nullptr;  // the same for the colour map of the landscape: grass and roads
+inline const void* sampler15 = nullptr;  // the same for the colour map of the landscape: grass and roads (water borrows it for one draw and gives it back)
 // The game's colour picture of the whole map, as the distant ground has it. Held by the far ground until its Release.
 inline IDirect3DBaseTexture9* landscape = nullptr;
 inline float ground_light[2] = {1, 1};  // the terrain's own factors of sky light and sunlight, seen with it

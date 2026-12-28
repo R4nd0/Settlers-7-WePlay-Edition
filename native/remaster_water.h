@@ -12,7 +12,7 @@
 namespace RemasterWater {
 using RemasterMaterial::ComPtr;
 using RemasterMaterial::Key;
-constexpr DWORD DetailSampler = 13, SceneSampler = 14;
+constexpr DWORD DetailSampler = 13, SceneSampler = 14, ShadowSampler = 15;  // the last is lent for one draw
 constexpr UINT FirstConstant = 218, Constants = 6, ViewProjection = 12;
 // Only while the additions are on: seconds, the ocean's colour and level (of the game's own constants).
 constexpr UINT FirstMore = 180, MoreConstants = 3, GameSeconds = 63, GameSeaFog = 46, GameSeaLevel = 64, GameRain = 33;
@@ -140,7 +140,7 @@ struct Feet {
 
 // Clearness, foam, reflection, waves.
 struct Settings { float look[4] = {1, 1, 1, 1}; bool enabled = false; float strong = 0; bool more = false; };
-struct Counters { std::uint64_t draws = 0, copies = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, frames = 0, feet = 0; float rain = 0; };
+struct Counters { std::uint64_t draws = 0, copies = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, frames = 0, feet = 0; float rain = 0; std::uint64_t shaded = 0; };
 
 // Holds Direct3D objects, one of them in the default pool: Lost() before each Reset,
 // Release() before the device ends, never destroyed while Windows unloads the DLL.
@@ -162,7 +162,9 @@ class Water {
     static constexpr D3DSAMPLERSTATETYPE lent_states[5] = {D3DSAMP_ADDRESSU, D3DSAMP_ADDRESSV, D3DSAMP_MINFILTER, D3DSAMP_MAGFILTER, D3DSAMP_MIPFILTER};
     ComPtr<IDirect3DBaseTexture9> under;
     DWORD under_states[5]{};
-    bool lent = false;
+    bool lent = false, shaded = false;
+    ComPtr<IDirect3DBaseTexture9> beside;
+    DWORD beside_states[5]{};
     Feet feet;
     D3DSURFACE_DESC size{};
     std::array<float, Constants * 4> sent{};
@@ -260,7 +262,7 @@ class Water {
     }
 
     // Samplers and constants no program of the game uses. Once per frame, the matrix as the game changes it.
-    bool Prepare(IDirect3DDevice9* device, const Entry& entry) {
+    bool Prepare(IDirect3DDevice9* device, const Entry& entry, bool mask) {
         const bool sea = entry.sea;
         std::array<float, Constants * 4> values{};
         if (FAILED(device->GetVertexShaderConstantF(ViewProjection, values.data(), 4))) return false;
@@ -278,6 +280,7 @@ class Water {
         }
         values[20] = copied ? 1.f : 0.f;
         values[21] = settings.strong;
+        values[22] = mask ? 1.f : 0.f;
         if (!prepared || values != sent) {
             if (FAILED(device->SetPixelShaderConstantF(FirstConstant, values.data(), Constants))) return false;
             sent = values;
@@ -328,7 +331,26 @@ class Water {
         if (!good) Return(device);
         return good;
     }
+    // The game's shadow of this frame: only for a draw of ours, another part keeps its own picture in that sampler.
+    bool LendShadow(IDirect3DDevice9* device, IDirect3DTexture9* mask) {
+        if (FAILED(device->GetTexture(ShadowSampler, &beside))) return false;
+        for (int n = 0; n < 5; ++n) if (FAILED(device->GetSamplerState(ShadowSampler, lent_states[n], &beside_states[n]))) { beside.Reset(); return false; }
+        shaded = true;
+        bool good = SUCCEEDED(device->SetTexture(ShadowSampler, mask));
+        for (int n = 0; n < 5; ++n) good &= SUCCEEDED(device->SetSamplerState(ShadowSampler, lent_states[n], n < 2 ? D3DTADDRESS_CLAMP : n < 4 ? D3DTEXF_LINEAR : D3DTEXF_NONE));
+        if (good) ++counters.shaded; else ReturnShadow(device);
+        return good;
+    }
+    void ReturnShadow(IDirect3DDevice9* device) {
+        if (!shaded) return;
+        shaded = false;
+        bool good = SUCCEEDED(device->SetTexture(ShadowSampler, beside.Get()));
+        for (int n = 0; n < 5; ++n) good &= SUCCEEDED(device->SetSamplerState(ShadowSampler, lent_states[n], beside_states[n]));
+        if (!good) broken = true;
+        beside.Reset();
+    }
     void Return(IDirect3DDevice9* device) {
+        ReturnShadow(device);
         if (!lent) return;
         lent = false;
         bool good = SUCCEEDED(device->SetTexture(0, under.Get()));
@@ -374,7 +396,7 @@ public:
 
     bool covers = false;  // the draw since the last Begin is falling water: its alpha hides what lies behind
     // vertex, pixel: the game's shaders. device: the one that really draws. distance: the scene's of this frame, for the ocean of medium quality.
-    bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel, IDirect3DTexture9* distance = nullptr) {
+    bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel, IDirect3DTexture9* distance = nullptr, IDirect3DTexture9* mask = nullptr) {
         if (!settings.enabled || !Ready() || !vertex || !pixel) return false;
         const Entry& entry = Find(device, vertex, pixel);
         if (entry.rain) {
@@ -386,8 +408,10 @@ public:
         if (!entry.replacement || entry.flat && !distance) return false;
         if (entry.falls && feet.looking) { device->GetPixelShaderConstantF(3, eye, 1); feet.Look(device); }
         if (RemasterMaterial::shared_owner != this) { prepared = false; RemasterMaterial::shared_owner = this; }
-        if (!Prepare(device, entry) || FAILED(device->GetPixelShader(&saved))) return false;
+        const bool dark = mask && settings.more && !entry.falls;
+        if (!Prepare(device, entry, dark) || FAILED(device->GetPixelShader(&saved))) return false;
         if (entry.flat && !Lend(device, distance)) { saved.Reset(); return false; }
+        if (dark && !LendShadow(device, mask)) { Return(device); saved.Reset(); return false; }
         if (FAILED(device->SetPixelShader(entry.replacement.Get()))) { Return(device); saved.Reset(); return false; }
         ++counters.draws; covers = entry.falls;
         return true;

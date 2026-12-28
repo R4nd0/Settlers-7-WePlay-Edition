@@ -30,6 +30,8 @@ sampler2D   g_Shore     : register(s7);   // water depth of the map; alpha: bord
 sampler2D   g_Detail    : register(s13);  // own: xy slope, z foam, w light net
 sampler2D   g_Scene     : register(s14);  // full size scene copy of this frame
 
+sampler2D   g_Shadow    : register(s15);  // the game's shadow of this frame, red 1 = shade; lent for the draw, g_Mode.z says so
+
 float4 g_Camera      : register(c0);      // near plane size, near, far
 float4 g_Screen      : register(c1);
 float4 g_Eye         : register(c3);
@@ -167,6 +169,23 @@ float4 Foot(float2 at, float plane_, float time, out float2 way)
     return sum;
 }
 #endif
+
+// Shade on shallow water, where the game has it: its mask at the bed under this point. A soft edge that the waves bend instead of
+// the hard one of the mask. What stands before the bed (rocks, banks) has its own shade and does not count.
+float Shade(float2 uv, float own, float2 at, float range, float time)
+{
+    float2 wide = float2(g_Camera.z / g_Camera.x, g_Camera.z / g_Camera.y) / max(range, 1);
+    float2 bend = (tex2Dlod(g_Detail, float4(at / 420 - time * .02f, 0, 1)).xy - .5f) * 70;
+    float sum = 0, all = 0;
+    [unroll] for (int n = 0; n < 8; ++n)
+    {
+        float2 o; sincos(n * 2.4f, o.x, o.y);
+        float2 q = uv + (o * sqrt((n + .3f) / 8) * 45 + bend) * wide;
+        float w = saturate(2 - abs(SceneDistance(q) / own - 1) * 12) + .001f;
+        sum += w * tex2Dlod(g_Shadow, float4(q, 0, 0)).r; all += w;
+    }
+    return sum / all;
+}
 
 float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, float density, float plane_, float3 flow, float shore, float3 crest)
 {
@@ -550,6 +569,17 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     color = lerp(color, lit, foam * .85f);
     // Still water ends in a soft wet edge.
     color *= 1 - .22f * (1 - alive) * smoothstep(0, 4, depth) * (1 - smoothstep(4, 13, depth));
+#endif
+#if MORE
+    // Last of all: the program has no registers left for it before. Only where the ground can still be made out: over the deep
+    // sea the mask says shade everywhere.
+    [branch] if (g_Mode.z > 0)
+    {
+        float2 there = screen.xy / screen.w + 1e-5f;   // read anew: kept from above it would cost a register all the way
+        float own = SceneDistance(there), under = max(0, plane_ - (g_Eye.z + (world.z - g_Eye.z) * own / screen.w));
+        float shade = Shade(there, own, world.xy, screen.w, g_More.x) * smoothstep(5, 60, under) * (1 - smoothstep(500, 1300, under));
+        color *= 1 - shade * (.36f + .25f * smoothstep(.25f, .7f, dot(color, float3(.3f, .59f, .11f))));
+    }
 #endif
     return float4(color, 1);
 }

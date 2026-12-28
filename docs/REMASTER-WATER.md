@@ -257,9 +257,12 @@ Still open or not seen:
 - The wall of the river mesh behind a fall (`cliff`): seen in the game at one fall (map 8), another from a recorded frame.
 - The same wall at the border of the map (Twin Peaks, Boiling Point) is only the cut edge of the river, seen when a lab camera
   stands outside the map. Players never see it (owner, 2026-12-28). It was drawn as a fall for a few hours and taken back.
-- The game's hard-edged shadows on deep water are not drawn: waves and glitter take their place. Tried on 2026-12-28 with the
-  game's shadow mask lent to the water programs: over the deep sea of Twin Peaks the mask reads as shade everywhere, so the sea
-  lost its glitter, and on two rivers there was next to nothing to see. Taken back.
+- Shade on shallow water (`Shade`, strongest look): the host lends the game's shadow mask in sampler 15 for one draw and puts back
+  what was there. The mask is read at the bed, softly and bent by the waves. It fades out between 5 and 13 m of depth: over the deep
+  sea the mask says shade everywhere, and a first try without that limit took the glitter from the sea of Twin Peaks. So the deep sea
+  has no shadows. Seen on Amber Coast (trees and rocks at the shore), Grassland Mesa and Twin Peaks; costs up to .15 ms on an
+  RX 9070 XT. Falls do not use it. Camera moved in steps of 3 units along the shore: .59 % of the pixels alternate, .67
+  without the shade, DXVK .87. Not looked at during a real drive, at night or in rain.
 - The river colour after the depth picture: scale checked on two maps, looked at in the game on campaign map 7 and save 69.
 - The horizon haze as it is now: seen in recorded frames of Amber Coast and in the fixture, not in the game.
 - White water in the shade (from recorded frames: a shaded fall 23 % darker, a sunlit one 5 %). Falls read the game's own
