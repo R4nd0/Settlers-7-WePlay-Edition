@@ -504,7 +504,7 @@ The game draws one shadow map per cascade into the same texture and lays it over
 (MaskShader, stencil value = number of the cascade) before the next. A pixel belongs to the first cascade
 whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
 
-- **Border, all casters in every map** (`S7_SHADOW_CASTERS=1`, graphics/ENGINE.md). Over the outer 22 % of a box, along the light 2.4 %, the result of
+- **Border, all casters in every map** (`S7_SHADOW_CASTERS=1`, graphics/ENGINE.md). Over the outer 22 % of a box, along the light .8 %, the result of
   the next cascade is laid over it, with a share that reaches 1 at the face (`native/remaster_shadow_mix.h`): the game's program with the
   share as alpha, drawn also over the cascade before it. States, program and constants c200 to c203 go back after the draw.
 - **Border, casters as the game has them.** The two results cannot be mixed: a map leaves out what an earlier one has drawn
@@ -525,6 +525,8 @@ whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
 - Along the light (2026-12-27): the box ends just below the ground, so with 22 % there whole meadows lay in the band and the thin
   shadows of branches and leaves went soft, far from any border. A ninth of the width there gives the shadows of the game without
   mixing (Blazing Heat, dead tree beside the road); the sideways width stays.
+  Since 2026-12-28 a 27th (.8 %): in a near view the ground still took most of the coarse map, and the leaves of an oak and the
+  spots of light between them became one soft patch. Leaving that face out loses shadows: the game relies on it.
   A move over a flat meadow, share of the picture that changes by more than 10 of 255: mixed 132, not mixed 152 per mille (one start).
   Fixture: largest step 27 of 255 against 153; it tests the sideways faces, not the one along the light.
 

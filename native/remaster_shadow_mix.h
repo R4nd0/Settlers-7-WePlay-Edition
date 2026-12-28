@@ -57,7 +57,9 @@ inline std::vector<DWORD> PatchMix(const std::vector<DWORD>& code, Kind& kind) {
         put(Add, {to | XYZ, look | XX, from | Same | Minus});
         put(Min, {to | XYZ, to | Same, from | Same});
         // Along the light the box ends just below the ground: with the same width there whole meadows lay in the band and the
-        // shadows of thin branches went soft. A ninth of the width is enough for that face.
+        // shadows of thin branches went soft. A 27th of the width is enough for that
+        // face: with a ninth the ground of a near view still took most of the coarse map, and leaf shadows lost their shape.
+        put(Mul, {to | Z, to | ZZ, look | ZZ});
         put(Mul, {to | Z, to | ZZ, look | ZZ});
         put(Mul, {to | Z, to | ZZ, look | ZZ});
         put(Min, {to | X, to | XX, to | YY});
