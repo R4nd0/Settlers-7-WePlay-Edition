@@ -234,8 +234,8 @@ swap chain, and a forced failure halfway switched to AMD. **Not yet tested in th
 latency: without Reflex it is as high as with AMD's frame generation or higher.
 
 A payload has DLSS only when both steps ask for it: `on12_product_worker_build.ps1
--DlssBuild <build>` and `on12_package.py --dlss`. **Whether the release may carry
-`nvngx_dlss.dll` and `nvngx_dlssg.dll` is still the owner's decision** (ON12-PRODUCT-INTEGRATION.md).
+-DlssBuild <build>` and `on12_package.py --dlss`. The owner decided on
+2026-12-28 that the release carries `nvngx_dlss.dll` and `nvngx_dlssg.dll` (ON12-PRODUCT-INTEGRATION.md).
 
 Tested on an RTX 4070 Laptop (driver 617.71) with the release worker and synthetic frames:
 auto (DLSS), FSR 3.1.6 and FSR 2.3.4; on the AMD graphics of the same PC auto

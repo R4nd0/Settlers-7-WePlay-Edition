@@ -116,6 +116,46 @@ light: they fill during the first frames. Own programs: made at the first draw t
 picture. Far tree cards are complete before the world opens. The castle under the mouse pointer turns bright in the
 first pictures: that comes from the game (the dissolve of `REMASTER-LOD.md` changed no draw there).
 
+**Frame rate of the first seconds.** With the jump gone (film a10) the first 90 frames still run at about 25 a second, later 41.
+From frame 640 on the counters show no new pipeline, program or static buffer, and the start without upscaler and effects was as
+slow; the cause is open. `native/on12_spatial_hook_start.h` measures it: every moment of the game's render thread belongs to one part.
+In the live report `start_first` (frames 1 to 3), `start_early` (4 to 120) and `start_later` (241 to 360, to compare) give for each part
+`[sum ms, longest ms, calls]`:
+
+| part | what |
+|---|---|
+| `game` | everything outside the parts below: simulation, state calls, locks of buffers and textures |
+| `draw`, `draw_d3d` | our work around a draw; the draw in the runtime, with uploads of managed textures |
+| `scene` | end of the scene: handing it to the worker and taking the result |
+| `worker`, `limiter`, `present` | handing the finished picture over, with waits for the worker; the frame limiter; Present of the runtime |
+| `make`, `upload`, `readback` | the game makes textures and buffers, updates textures and surfaces, reads targets back |
+| `frame`, `report` | our work between two frames; this report |
+
+`threads_own` and `threads_all` say how many processors the render thread and the whole process kept busy: a slow part with
+`threads_own` well under 1 waits, for the graphics card for example. `page_faults` and `read_kb` show new memory and files.
+`start_frames_us` lists `[frame, game, draws]` for the first 120 frames. After 360 frames the timers rest.
+
+First result (a11, with film, busy PC): per frame 45 ms in frames 4 to 120 and 23 ms later. 20 of the 22 ms more are in `game`,
+where the thread waits for about half of the time; draws, scene, worker and limiter hardly differ. `tools/graphics_lab/start_sampler.py`
+names the calls in which it waits, the same way under On12 and DXVK.
+
+**Why the frames stay long (runs r1 full, r2 `--remaster off`, r3 DXVK).** Frames per second in the first half second and in
+seconds 1, 2, 3 to 4: r1 22/24/34/55, r2 31/30/44/55, r3 107/171/177/178. In r1 and r2 the game's thread sleeps in 34 and
+29 % of the samples of the first 3 s, in r3 in 6 %. It waits for no thread, lock or loader: this is the game's own evening
+out of the frame time. It keeps a running average (the new frame and its last seven averages), plus 2 % per frame of the time it still
+lags behind. A frame that took between 30 and 80 % of the average waits until it has 80 %; a shorter or longer one does not
+wait. Loading and the first frames (52, 103, 75, 90 ms in r1) raise the average, which then falls by only a few percent per
+frame. DXVK's frames of about 6 ms drop below 30 % and leave the wait at once; the 16 to 20 ms of On12 lie inside the band
+until the average has come down. In r2 the held frames 10 to 69 lie 0.2 ms on average (spread 2.3 ms) from the 80 % that this
+rule, read from the game file, predicts from the frames before them.
+
+The wait goes in steps of `Sleep(1)`. r2 speaks for steps of 1 to 2 ms, r1 leaves 15.6 ms possible. To settle it, the host
+asks for a timer step of 1 ms (`timeBeginPeriod`, this process only) and reports `timer_sleep_us` (one `Sleep(1)` before,
+after, and at the start of the world) and `timer_result` (0 = granted). If the first value is already below about 2 ms, the
+request gains nothing and can go again. What remains is the game's rule: only shorter frames end it earlier. By the model,
+a frame of 10 instead of 17.5 ms would shorten the first 89 frames from 2.7 to 1.5 s, first frames of at most 20 ms only
+to 2.5 s (r1). The game's code and its average are not touched.
+
 No picture is held or faded over the start. The host cannot tell a multiplayer match, where the view must not be covered.
 
 **To check:** in the live report `scene_light_frames` - `reconstruction_submitted` (was 82, a few frames expected),

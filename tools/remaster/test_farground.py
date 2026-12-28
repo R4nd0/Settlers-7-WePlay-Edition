@@ -48,7 +48,7 @@ class FarGroundTests(unittest.TestCase):
             self.assertLess(body.index('DrawHooks(d);'), body.index('const Features::Draw features(d);'))
             self.assertLess(body.index('DrawHooks(d);'), body.index('const CardsDraw card(d);'))
             # Put back at the end of this block; the draws of the tree cards wrap it and are put back after it.
-            self.assertRegex(body, r'\{(?:const CardsDraw card\(d\);)?const Features::Draw features\(d\);const FogDraw fog\(d\);hr=SceneOriginal')
+            self.assertRegex(body, r'\{(?:const CardsDraw card\(d\);)?const Features::Draw features\(d\);const FogDraw fog\(d\);const StartScope inner\(StartPart::DrawD3d\);hr=SceneOriginal')
         self.assertIn('farground.End(context->NativeDevice())', FEATURE)
         self.assertNotRegex(FEATURE, r'\bd->Set')               # never through the hooked device: its caches would change
 

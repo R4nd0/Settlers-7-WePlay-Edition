@@ -180,9 +180,10 @@ At +400 % detail distance the smooth changes cost +0.3 to +1.9 ms on the main th
 
 ## 10. Open points
 
-- **Not tested:** NVIDIA, Intel and older AMD cards; a real 4K picture; a slow processor; an Internet match with the remaster; Steam as host
+- **Not tested:** NVIDIA, Intel and older AMD cards; a real 4K picture; a slow processor; Steam as host
   with the remaster; saving and loading in such a room; a room with a released version beside it; a start through the launcher
   window; several hours.
+- **Confirmed by the owner (2026-12-27):** WePlay Online with mixed renderers, the remaster beside another one. Editions, cards and length were not noted.
 - Before a development release: approval of the payload, and one game start from the launcher window with the new generator. The adapters are approved (2026-12-26).
 - Main thread in a large town at +400 %: +1.3 to +1.6 ms with the camera still, up to +2.7 ms while it moves, against a goal of +1 ms.
 - Films of snow and of most maps; most Ubisoft films were not repeated with the merged adapter.
@@ -216,7 +217,7 @@ At +400 % detail distance the smooth changes cost +0.3 to +1.9 ms on the main th
 | Fog over land | grey patches on meadows and roads | [frame contract](REMASTER-FRAME-CONTRACT.md), 6 |
 | Fog over water | reads as paler water; in the code, in no level | [frame contract](REMASTER-FRAME-CONTRACT.md), 6 |
 | Longer detail distances against popping | only move the front | [plan](REMASTER-PLAN.md), 5 |
-| XeSS; shipping DLSS | DLSS is built in but not shipped until the owner clears the licence; XeSS not planned, FSR 3.1 covers other cards | [all graphics cards](ON12-ALL-GPUS.md) |
+| XeSS | not planned, FSR 3.1 covers other cards; DLSS ships since rc4.22-dev.1 | [all graphics cards](ON12-ALL-GPUS.md) |
 
 **Rejected first, taken later in another form:** cloud shadows and motion of leaves (no-go in wave 4, in level Full since wave 6).
 

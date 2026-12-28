@@ -85,7 +85,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
     if (FAILED(hr)) return hr;
     auto candidate = std::unique_ptr<On12Graphics::FrameContext>(new (std::nothrow) On12Graphics::FrameContext); if (!candidate) return E_OUTOFMEMORY;
     hr = candidate->Initialize(device, vs->GetBufferPointer(), vs->GetBufferSize(), ps->GetBufferPointer(), ps->GetBufferSize()); if (FAILED(hr)) return hr;
-    device_slots.reserve(24);
+    device_slots.reserve(40);
     std::unique_ptr<On12Graphics::SceneTargets> next_scene;
     std::unique_ptr<On12Graphics::SceneBoundary> next_boundary;
     if(scene_mode){
@@ -125,7 +125,13 @@ HRESULT Attach(IDirect3DDevice9* device) {
             {81,reinterpret_cast<void*>(SceneDraw)},{82,reinterpret_cast<void*>(SceneDrawIndexed)},
             {83,reinterpret_cast<void*>(SceneDrawUp)},{84,reinterpret_cast<void*>(SceneDrawIndexedUp)},
             {92,reinterpret_cast<void*>(SceneVertex)},{94,reinterpret_cast<void*>(SceneSetConstants)},
-            {95,reinterpret_cast<void*>(SceneGetConstants)},{107,reinterpret_cast<void*>(ScenePixel)}};
+            {95,reinterpret_cast<void*>(SceneGetConstants)},{107,reinterpret_cast<void*>(ScenePixel)},
+            {23,reinterpret_cast<void*>(&StartTimed<23,StartPart::Make,UINT,UINT,UINT,DWORD,D3DFORMAT,D3DPOOL,IDirect3DTexture9**,HANDLE*>)},
+            {26,reinterpret_cast<void*>(&StartTimed<26,StartPart::Make,UINT,DWORD,DWORD,D3DPOOL,IDirect3DVertexBuffer9**,HANDLE*>)},
+            {27,reinterpret_cast<void*>(&StartTimed<27,StartPart::Make,UINT,DWORD,D3DFORMAT,D3DPOOL,IDirect3DIndexBuffer9**,HANDLE*>)},
+            {30,reinterpret_cast<void*>(&StartTimed<30,StartPart::Upload,IDirect3DSurface9*,const RECT*,IDirect3DSurface9*,const POINT*>)},
+            {31,reinterpret_cast<void*>(&StartTimed<31,StartPart::Upload,IDirect3DBaseTexture9*,IDirect3DBaseTexture9*>)},
+            {32,reinterpret_cast<void*>(&StartTimed<32,StartPart::Readback,IDirect3DSurface9*,IDirect3DSurface9*>)}};
         for(const auto& hook:hooks)device_slots.push_back({&table[hook.first],table[hook.first],hook.second});
         ComPtr<IDirect3DStateBlock9> block;hr=device->CreateStateBlock(D3DSBT_ALL,&block);if(FAILED(hr))return hr;
         auto** block_table=*reinterpret_cast<void***>(block.Get());

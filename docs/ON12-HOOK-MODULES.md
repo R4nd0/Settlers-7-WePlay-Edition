@@ -11,6 +11,7 @@ with clear ownership, not an interface.
 |---|---|---|
 | `host` | admitted device, owner thread, frame context, sizes, failure and counters, stop state, cached device state | `Scope`, `Stats`, `CachedTarget/Viewport/Shaders`, `Command` |
 | `scene` | scene targets, boundary, saved device functions, extent, game's own AA | `SceneOwn`, `SceneAccess`, `SceneOriginal` |
+| `start` | timers of the first frames of a world | `StartScope`, `StartFrame`, `StartReport` |
 | `presentation` | presentation policy, limiter, frame copies | `FramePresent`, `CaptureHudless`, `FrameGenerationCommand` |
 | `temporal` | jitter links, scene camera, still-camera hold, reject reasons | `PrepareGameTemporal` |
 | `reconstruction` | worker connection, device generation, rest hold, scene light | `ReconstructionCommand`, `RestHoldCommand` |

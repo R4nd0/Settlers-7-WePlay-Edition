@@ -8,13 +8,13 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
     RenderCall render_call; bool use_output = false;
     if (!internal && d == admitted && GetCurrentThreadId() == owner) {
         {
-            Guard guard; Scope scope; ++presents;Features::Rebind();
+            Guard guard; Scope scope; ++presents;StartFrame(composite_draw_calls);const StartScope time(StartPart::Frame);Features::Rebind();
             try {
     if (presents == 1 || presents % 10 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();RestHoldCommand();ReactiveGradeCommand();CameraMotionCommand();FrameGenerationCommand();ReactiveExcludeCommand();SceneCaptureCommand();Features::Command();if(presents%600==0)ReactiveAttributionReport();}
                 if(scene_mode&&scene&&scene_extent_ready&&!stopped&&!failure){
-                    if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result))last_result=scene->BeginUi(quality);if(SUCCEEDED(last_result))CaptureHudless();if(FAILED(last_result))failure=406;}
+                    if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result)){const StartScope pass(StartPart::Scene);last_result=scene->BeginUi(quality);}if(SUCCEEDED(last_result))CaptureHudless();if(FAILED(last_result))failure=406;}
                     width=output_width;height=output_height;
-                    FramePresent();
+                    const StartScope worker(StartPart::Worker);FramePresent();
                 } else if (!scene_mode && context && !stopped && !failure && (settings.enabled || output_width)) {
                     ComPtr<IDirect3DSurface9> backbuffer;
                     render_stage = 1;
@@ -76,7 +76,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
     // Exactly one presentation per frame, including fallback when the native
     // queue's optional slot is busy. Never present a stale output texture.
     // While the SDK worker owns the window, the runtime turns this into a flush.
-    HRESULT presented=use_output?output_chain->Present(nullptr,nullptr,nullptr,nullptr,0):original_present(d,a,b,window,region);
+    HRESULT presented=S_OK;{const StartScope time(StartPart::Present);presented=use_output?output_chain->Present(nullptr,nullptr,nullptr,nullptr,0):original_present(d,a,b,window,region);}
     if(!internal&&d==admitted&&GetCurrentThreadId()==owner&&context&&!stopped&&!use_output&&!a&&!b&&!window&&!region){Guard guard;Scope scope;presented=PresentRefused(presented);}
     if(SUCCEEDED(presented)&&SceneOwn(d)&&scene_extent_ready&&!failure)SceneAccess([&]{last_result=scene->BeginFrame();if(SUCCEEDED(last_result))last_result=NativeBegin();if(FAILED(last_result))failure=407;
         else if(reconstruction_reset_pending){reconstruction_reset_pending=false;reconstruction_device_ready=true;Live();}return last_result;});

@@ -131,6 +131,7 @@ das Spiel intern mindestens 640 × 360 Pixel braucht.
 ### FSR-Version
 
 **Auto** nimmt die beste Version, die deine Karte kann: 4.1, sonst 3.1, sonst 2.3. FSR 4.1 gibt es nur, wo AMDs Treiber es anbietet.
+Auf NVIDIA-RTX-Karten nimmt **Auto** zuerst NVIDIA DLSS. Geht das nicht, folgt FSR. DLSS ist auf einer RTX-Karte noch **nicht getestet**.
 Wähle nur dann eine Version von Hand, wenn du mit „Auto“ Bildfehler siehst. Klappt deine Wahl nicht, nimmt WePlay eine andere und schreibt das in den Verlauf.
 
 ### Frame Generation
@@ -253,7 +254,7 @@ Verschickt wird sie nur von dir selbst.
 - Nasse Oberflächen bei Regen, einige sehr seltene Pflanzen und ein kleines Himmelsbild sind noch original.
 - Im laufenden Spiel noch nicht angesehen, nur im Testprogramm: Blitze, Lava und Brunnen an Modellen.
 - Ultrawide: im Spiel geprüft mit 2560 × 1080 und 2560 × 720, im Testprogramm mit 3440 × 1440 und 3840 × 1080. Videos sind nicht geprüft.
-- Kein HDR, kein NVIDIA DLSS, kein Intel XeSS.
+- Kein HDR, kein Intel XeSS.
 - Der Test-PC ist einmal mit einem Fehler im Grafiktreiber abgestürzt. Ob D3D12 Remaster der Auslöser war, ist nicht bekannt.
 
 ## Deine Daten
@@ -397,6 +398,7 @@ game needs at least 640 × 360 pixels internally.
 #### FSR version
 
 **Auto** takes the best version your card can run: 4.1, else 3.1, else 2.3. FSR 4.1 exists only where AMD's driver offers it.
+On NVIDIA RTX cards **Auto** takes NVIDIA DLSS first and falls back to FSR. DLSS is **not tested** on an RTX card yet.
 Choose a version by hand only if you see picture errors with "Auto". If your choice does not work, WePlay takes another one and notes it in the history.
 
 #### Frame generation
@@ -519,7 +521,7 @@ Only you send it.
 - Wet surfaces in rain, some very rare plants and a small sky picture are still original.
 - Not looked at in the running game yet, only in the test program: lightning, lava and fountains on models.
 - Ultrawide: checked in the game at 2560 × 1080 and 2560 × 720, in the test program at 3440 × 1440 and 3840 × 1080. Videos were not checked.
-- No HDR, no NVIDIA DLSS, no Intel XeSS.
+- No HDR, no Intel XeSS.
 - The test PC crashed once with an error in the graphics driver. Whether D3D12 Remaster was the trigger is not known.
 
 ### Your data

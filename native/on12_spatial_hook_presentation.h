@@ -123,7 +123,7 @@ void CaptureHudless()noexcept{
 }
 // Called on the owner thread inside Present after the UI, before D3D9 Present.
 void FramePresent()noexcept{
-    if(frame_limiter.Enabled()){std::uint32_t ignored=0;HWND window=context?FrameGenerationWindow(ignored):nullptr;frame_limiter.Wait(window);frame_limiter.Shown(presentation.Active()&&context->ReconstructionReady()?context->ReconstructionStats().shown:0);
+    if(frame_limiter.Enabled()){std::uint32_t ignored=0;HWND window=context?FrameGenerationWindow(ignored):nullptr;{const StartScope time(StartPart::Limiter);frame_limiter.Wait(window);}frame_limiter.Shown(presentation.Active()&&context->ReconstructionReady()?context->ReconstructionStats().shown:0);
         presentation.Resolve(frame_limiter.Current().refreshes!=0,frame_limiter.Current().generate);}
     else presentation.Resolve(false,false);
     const auto applied=Stats().reconstruction_applied;const bool inputs=applied!=fg_applied_seen;fg_applied_seen=applied;

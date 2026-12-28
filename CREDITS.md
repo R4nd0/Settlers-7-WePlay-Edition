@@ -38,7 +38,10 @@ ships, in `Payload/On12/Licenses`:
   [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK)
   (AMD binary redistribution license), unmodified.
 
-No NVIDIA DLSS/NGX component is shipped.
+- **NVIDIA DLSS** Super Resolution and Frame Generation 310.9.16 (`nvngx_dlss.dll`, `nvngx_dlssg.dll`), signed and unmodified, from the
+  [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS). © NVIDIA Corporation. They may be used only with NVIDIA graphics cards and only as
+  part of this package, under the terms in `NVIDIA-DLSS-LICENSE.txt`; they are not covered by this project's MIT license. NVIDIA, NVIDIA RTX
+  and GeForce RTX are trademarks of NVIDIA Corporation, which neither sponsors nor endorses this project.
 
 ## NEO save reader
 

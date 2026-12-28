@@ -102,7 +102,7 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         // The spatial pass can remove the jitter shift or anti-alias, not both;
         // a rejected temporal frame with jitter falls back without spatial AA.
         if(!use_temporal&&(spatial_jitter[0]!=0||spatial_jitter[1]!=0))quality.antialiasing=0;
-        HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr,use_reconstruction?&reconstructed:nullptr,spatial_jitter[0],spatial_jitter[1]);
+        const StartScope time(StartPart::Scene);HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr,use_reconstruction?&reconstructed:nullptr,spatial_jitter[0],spatial_jitter[1]);
         if(SUCCEEDED(hr))CaptureHudless();
         if(use_temporal){temporal_hr=scene->Stats().temporal_result;
             if(temporal_hr==S_OK||(use_reconstruction&&scene->Stats().reconstruction_result==S_OK)){
@@ -142,28 +142,28 @@ void DrawHooks(IDirect3DDevice9* d)noexcept{
     if(AutomaticActive()&&automatic_motion){Guard guard;draw_guarded=true;ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);draw_guarded=false;}
     else{ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}
 }
-HRESULT STDMETHODCALLTYPE SceneDraw(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
+HRESULT STDMETHODCALLTYPE SceneDraw(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT first,UINT count){const StartScope time(StartPart::Draw);const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
     if(count){draw_vertices=0;DrawHooks(d);}
     NativeMailboxBeforeDraw(d);if(t==D3DPT_TRIANGLELIST)WorldMarks(d,first,count);
-    HRESULT hr;{const CardsDraw card(d);const Features::Draw features(d);const FogDraw fog(d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);}
+    HRESULT hr;{const CardsDraw card(d);const Features::Draw features(d);const FogDraw fog(d);const StartScope inner(StartPart::DrawD3d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);}
     if(SUCCEEDED(hr))CoverMist(d,[&](IDirect3DDevice9* raw){return raw->DrawPrimitive(t,first,count);});
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){Features::Restore();On12Graphics::MotionPoseKey key;key.kind=1;key.primitive=t;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}return hr;}
-HRESULT STDMETHODCALLTYPE SceneDrawIndexed(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,INT base,UINT minimum,UINT vertices,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
+HRESULT STDMETHODCALLTYPE SceneDrawIndexed(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,INT base,UINT minimum,UINT vertices,UINT first,UINT count){const StartScope time(StartPart::Draw);const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
     if(count&&vertices){draw_vertices=vertices;DrawHooks(d);}
     NativeMailboxBeforeDraw(d);
-    HRESULT hr;{const CardsDraw card(d);const GeometryDraw mesh(d,t,base,minimum,vertices,first,count);{const Features::Draw features(d);const FogDraw fog(d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,mesh.vertices,mesh.first,mesh.count);}}
+    HRESULT hr;{const CardsDraw card(d);const GeometryDraw mesh(d,t,base,minimum,vertices,first,count);{const Features::Draw features(d);const FogDraw fog(d);const StartScope inner(StartPart::DrawD3d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,mesh.vertices,mesh.first,mesh.count);}}
     if(SUCCEEDED(hr))CardsDrew(d,[&](IDirect3DDevice9* raw){return raw->DrawIndexedPrimitive(t,base,minimum,vertices,first,count);});
     if(SUCCEEDED(hr))CoverMist(d,[&](IDirect3DDevice9* raw){return raw->DrawIndexedPrimitive(t,base,minimum,vertices,first,count);});
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){Features::Restore();On12Graphics::MotionPoseKey key;key.kind=2;key.primitive=t;key.base_vertex=base;key.minimum=minimum;key.vertices=vertices;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}
     if(SUCCEEDED(hr)&&SceneOwn(d)&&boundary->Current()==On12Graphics::SceneBoundary::Role::Composite)++composite_draw_calls;return hr;}
-HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){Features::Restore();const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
+HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){const StartScope time(StartPart::Draw);Features::Restore();const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
     if(n){DrawHooks(d);}
-    HRESULT hr;{const FogDraw fog(d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT)>(83)(d,t,n,data,stride);}
+    HRESULT hr;{const FogDraw fog(d);const StartScope inner(StartPart::DrawD3d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT)>(83)(d,t,n,data,stride);}
     if(SUCCEEDED(hr))CoverMist(d,[&](IDirect3DDevice9* raw){return raw->DrawPrimitiveUP(t,n,data,stride);});
     return hr;}
-HRESULT STDMETHODCALLTYPE SceneDrawIndexedUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT minimum,UINT vertices,UINT n,const void* indices,D3DFORMAT format,const void* data,UINT stride){Features::Restore();const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
+HRESULT STDMETHODCALLTYPE SceneDrawIndexedUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT minimum,UINT vertices,UINT n,const void* indices,D3DFORMAT format,const void* data,UINT stride){const StartScope time(StartPart::Draw);Features::Restore();const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
     if(n&&vertices){DrawHooks(d);}
-    HRESULT hr;{const FogDraw fog(d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT)>(84)(d,t,minimum,vertices,n,indices,format,data,stride);}
+    HRESULT hr;{const FogDraw fog(d);const StartScope inner(StartPart::DrawD3d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT)>(84)(d,t,minimum,vertices,n,indices,format,data,stride);}
     return hr;}
 using BlockCall=HRESULT(STDMETHODCALLTYPE*)(IDirect3DStateBlock9*);
 BlockCall block_capture=nullptr,block_apply=nullptr;
