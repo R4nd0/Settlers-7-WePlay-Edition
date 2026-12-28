@@ -92,6 +92,11 @@ Small ponds and lakes show more of their own body colour and calmer, larger ripp
   Grassland Mesa, in rc4.21 too. Their mist uses the game's own `pow(..., -1.5)` of a term that can be negative; D3D9On12 gives no number.
   `finite` in `tools/remaster/materials.py` corrects it in the game's text for every program we build (falls, basins, lava, particles, sky).
   The mist pass itself: `native/on12_fog_finite.h`. The game's own programs of falls (remaster off) are not corrected and not looked at.
+- **Falls at dusk and at night (2026-12-28).** On Whitewater Falls the fall was grey at dusk and hardly seen at night, while the original's
+  shone. Spray now hands light round to its far side (`sun * .5 + .5`), the night factor is 1.75 instead of .82, and at dusk (`evening`, as
+  in the river) a little of the red stays. Seen on Whitewater Falls, Wolffelden and Grassland Mesa at dusk and night; also rain and clear weather.
+- **All 27 skirmish maps beside DXVK (2026-12-28):** 23 of them from four views round the start castle, own weather, rain, dusk and night.
+  Pictures at the start of a match, camera at rest. Campaign maps were not part of it.
 - **Falls under a blue sun, moon or sky** (also in the shade of a clear day, campaign map 6) stay white: they take its strength and only a little of its colour. At night they keep the blue.
 - Seen in the game on campaign map 4 (night), 6, 7 and 8 (rainy, and 8's own weather). `weather.set(weather.rainy, 1)` on the
   night map also turns it into day; `weather.night` turns a day map into night (map 7 looked at), `weather.nightRainy` and the ocean were looked at on Amber Coast (2026-12-28). Lava and

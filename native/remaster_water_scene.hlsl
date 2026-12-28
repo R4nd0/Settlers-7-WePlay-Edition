@@ -94,13 +94,14 @@ float4 Falls(PSWaterfallIn i) : COLOR
     float3 m = normalize(n + t * bend + float3(0, 0, .35f));
     float sun = dot(g_PSSunDirection.xyz, m), through = saturate(dot(g_PSSunDirection.xyz, -v)) * .25f;
     float3 ambient = GetAmbientLight(m);
-    float3 light = g_PSSunDiffuseColor.rgb * (saturate(sun * .7f + .3f) * .85f + through);
+    float3 light = g_PSSunDiffuseColor.rgb * (saturate(sun * .5f + .5f) * .85f + through);   // spray hands light round to its far side
     // White water stays white: of a blue sun, moon or sky (a fall in the shade of a clear day) it takes
     // the strength and only a breath of the colour.
     float3 all_ = ambient * 1.05f + light;
     float strength = dot(all_, float3(.3f, .59f, .11f));
     float blue = saturate(max((g_PSSunDiffuseColor.b - g_PSSunDiffuseColor.r) * 3, (all_.b - all_.r) * 3 / max(strength, .05f)));
-    all_ = lerp(all_, strength * lerp(float3(.93f, .98f, 1), float3(1.005f, 1, .985f), RemasterDay()), max(blue, .8f) * lerp(.2f, 1, RemasterDay()));   // under the moon it stays blue
+    float evening = smoothstep(.25f, .42f, (g_PSSunDiffuseColor.r - g_PSSunDiffuseColor.b) / max(g_PSSunDiffuseColor.r, .01f));  // as in the river
+    all_ = lerp(all_, strength * lerp(float3(.93f, .98f, 1), float3(1.005f, 1, .985f), RemasterDay()), max(blue, .8f - .5f * evening) * lerp(.45f, 1, RemasterDay()));   // under the moon it stays blue, at dusk a little of the red stays
     // The game's own shadow of the sun on what stands behind the sheet (1 = shade), the mean of a metre or two:
     // white water in the shade of a cliff is a neutral grey, not paper.
     float2 metre = 90 / max(i.m_ScreenCoord.w, 1) * g_RemasterCamera.z / g_RemasterCamera.xy;
@@ -108,7 +109,7 @@ float4 Falls(PSWaterfallIn i) : COLOR
     [unroll] for (int q = 0; q < 4; ++q) shade += tex2Dlod(g_ShadowMap, float4(uv + metre * (q < 2 ? float2(q * 2 - 1, .4f) : float2(.4f, q * 2 - 5)), 0, 0)).r / 4;
     float white = saturate(smoothstep(.1f, .9f, dense) + low * .15f);
     float3 color = lerp(float3(.66f, .72f, .75f), float3(.95f, .96f, .96f), white);
-    color = (color + i.m_ColorMark.rgb) * all_ * lerp(.82f, 1.16f, RemasterDay());
+    color = (color + i.m_ColorMark.rgb) * all_ * (lerp(1.75f, 1.16f, RemasterDay()) + .3f * evening);   // falling water is the brightest thing of the night, as in the original
     // Bright water bends softly toward white instead of being cut; the strands are drawn after that.
     color = min(color, .72f + .24f * (1 - exp(-max(color - .72f, 0) / .24f)));
     float drawn = thread * .34f * (1 - low * .5f) + fibre * .26f + (white - .6f) * .14f + torn * .5f * stretch;
