@@ -829,8 +829,8 @@ George is map dependent (6.7k on the first four maps, 10.6k here). Both series t
 
 ### Known limits of the shipped packs (December 2026, found in the native code)
 
-Details in [AI-NATIVE-REFERENCE.md](AI-NATIVE-REFERENCE.md), sections 4 and 5. Nothing
-was changed in the packs yet; every correction changes the balance and needs lab matches.
+Details in [AI-NATIVE-REFERENCE.md](AI-NATIVE-REFERENCE.md), sections 4 and 5. The shipped
+packs still have these faults; the play styles below correct the first three.
 For the first point a tested method exists: lab switch `WEPLAY_REPLACE_SHARED_GOALS=1` of
 `build_kingfredo.py`. It also changes files that the original AIs load.
 
@@ -854,9 +854,10 @@ For the first point a tested method exists: lab switch `WEPLAY_REPLACE_SHARED_GO
 ### A rare crash of the game itself (found December 29, 2026)
 
 Gold lab matches ended now and then with an access violation at the same place, with old and new
-packs: 5 of about 500 matches with the packs up to rc4.22, and 5 of 21 matches with the play styles
-below on Twin Peaks, where almost all of the later cases happened. The figures are too small to say
-how much more often it happens with the play styles.
+packs: 5 of 491 matches with the packs up to rc4.22, 0 of 21 later ones with the same kind of packs,
+and 5 of 62 matches with the play styles below. Those five were all on Twin Peaks (5 of 39 there;
+4 of the first 7, then 1 of 32). The figures are too small to say how much more often it happens with
+the play styles. Matches with the guard are not counted.
 
 **Cause (Gold, read in the code and recorded in one lab match).** `ELLog::CRequestTask` (vtable
 `0xf4c684`) is a transport order. In its update (`0x949ed0`) it may take a workplace that another
@@ -882,6 +883,51 @@ another place.
 The lab adapter names the deleting code after such a crash (`ReportDeletion` in
 `native/gold_ai_extensions.h`). Two build switches measure the original behaviour:
 `S7_REQUEST_TASK_GUARD_OFF` and `S7_REQUEST_TASK_GUARD_OBSERVE`.
+
+### Play styles (December 29, 2026, not shipped)
+
+`tools/ai-modding/play_styles.py` makes each AI follow its own style. It is applied last, changes
+XML only and is off until new pack pins are approved: `WEPLAY_PLAY_STYLES=1`. Without the switch the
+packs stay as they are. Test: `tests/test_play_styles.py`.
+
+| AI | Style | Main goals (`High`) | Dropped |
+| --- | --- | --- | --- |
+| Kingfredo | researcher with an army | church, books, stronghold, stone, coins | branch office, trade, expeditions |
+| Queen Marry X | researcher with trade, the army defends | church, books, stone | |
+| Highpriest Fab | conqueror, stronghold before the church | stronghold, weapons, stone | merchants' goods |
+| Lord George II | trader | branch office, garments, coins | clerics' goods |
+| Lady Ute | defends her land, trades | branch office, weapons, garments, stone | church, research; `Aggressive` is off |
+
+For all five: only the goals of the style, the opening and the replaced shared goals stay `High`,
+because the game runs two of them at a time and every AI had 46 to 53. Preferences with the name of a
+goal are gone, the second food boost too, and own goals named like shared ones replace them.
+
+**Strength.** Team matches of two WePlay AIs against two original AIs, 36,000 turns at speed 20, four
+maps, the same seats for each pack. Value: victory points of our team minus those of the other.
+
+| Packs | Matches | Mean | Standard deviation |
+| --- | --- | --- | --- |
+| before | 20 | -0.75 | 3.1 |
+| first version | 9 | +0.67 | 2.7 |
+| final version | 17 | +1.29 | 1.8 |
+
+The final version is 2.0 +/- 0.8 victory points better than the packs before (standard error). Limits
+of this result: the second half of the matches was added after a look at the first half; three
+crashed matches of the final version, all on Twin Peaks, are missing; almost no match was decided
+within the hour. One match says nothing, the difference between two equal line-ups is up to six points.
+
+**Behaviour** at 60 minutes, mean per match, before -> final version:
+
+| AI | Changed | Still open |
+| --- | --- | --- |
+| Kingfredo | books 2 -> 9, brothers 1 -> 4, prestige 36 -> 47, no merchants | soldiers 21 -> 14, less army than intended |
+| Queen Marry X | prestige 31 -> 52, branch office upgraded more often | books only 3 -> 5; soldiers 23 -> 15 |
+| Highpriest Fab | soldiers 20 -> 25, prestige 37 -> 46 | |
+| Lord George II | garments 25 -> 52, merchants 18 -> 28, prestige 26 -> 43 | coins 100 -> 68 |
+| Lady Ute | no clerics, soldiers 25 -> 29, prestige 42 -> 47 | sectors 6.0 -> 5.3 |
+
+Builders grew from 3 to 4 to about 7 for Kingfredo, Lord George II and to 6 for Fab. The goal asks for
+that: its sets for `ConstructorCount` name six as normal (`constructor_goal` in `build_kingfredo.py`).
 
 ### Final state of the five AIs
 

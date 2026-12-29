@@ -76,6 +76,7 @@ def copy_folder(archive, base):
 def strategy_files(archive, profile):
     """The profile's files under Config/AI/<folder>/, checked."""
     import build_kingfredo  # imports this module itself
+    import play_styles
     module = profile.module()
     files = module.strategy(archive, copy_folder(archive, module.BASE))
     # Shared rules (build_kingfredo): training reserves below the starting stock;
@@ -103,6 +104,7 @@ def strategy_files(archive, profile):
                                             and profile.folder in ('LordGeorgeII', 'LadyUte')))
     files['Goals/Forester.xml'] = build_kingfredo.balanced_forester_goal(archive)
     build_kingfredo.apply_stone_gate(files, archive)
+    play_styles.apply(profile.folder, files, archive)
     target =f'Config/AI/{profile.folder}/'
     if any((name.casefold() + '/').startswith(target.casefold()) for name in archive.entries):
         raise ValueError(f'Use an archive without the {profile.name} strategy.')

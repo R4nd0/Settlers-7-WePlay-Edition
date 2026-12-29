@@ -358,9 +358,9 @@ def replace_shared_goals(shr, additions):
     it can never reach, and every strategy without an own version receives the
     original as Goals/Shared<Name>.xml; the original AIs keep all their goals.
     Returns (changed shared files, additions). Lab switch
-    WEPLAY_REPLACE_SHARED_GOALS=1, off by default: it changes the balance and
+    WEPLAY_REPLACE_SHARED_GOALS=1 or WEPLAY_PLAY_STYLES=1 (play_styles.py), off by default: it changes the balance and
     files that the original AIs use."""
-    if os.environ.get('WEPLAY_REPLACE_SHARED_GOALS') != '1':
+    if '1' not in (os.environ.get('WEPLAY_REPLACE_SHARED_GOALS'), os.environ.get('WEPLAY_PLAY_STYLES')):
         return {}, additions
     shared = 'Config/AI/Shared/Goals/'
     names = {*shr.entries, *additions}
@@ -1701,6 +1701,9 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     apply_stone_gate(source, archive)
     source['Preferences.xml'] = apply_owner_settings('Kingfredo', source['Preferences.xml'])
     apply_owner_goals('Kingfredo', source, archive)
+    if variant == DEFAULT_STRATEGY:
+        import play_styles
+        play_styles.apply('Kingfredo', source, archive)
     if variant == 'variable-probe':
         if os.environ.get('KINGFREDO_PROBE_SET') == 'vp':
             # Victory point status (CAnalyzeVPStatus, CAnalyzeTradeBoard): which
