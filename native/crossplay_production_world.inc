@@ -87,12 +87,14 @@
             // while their predicates see no owned world. A later room of the same process (re-bind) reuses a
             // module only when it was installed by this owner with the same predicate; anything else installs.
             const bool angles=GoldWorkshopAngles::owner==owner && GoldWorkshopAngles::ready==&WorldMathReady;
+            const bool rounding=GoldCombatRounding::installed && GoldCombatRounding::owner==owner && GoldCombatRounding::ready==&WorldMathReady;
             const bool building=GoldBuildingMath::installed && GoldBuildingMath::owner==owner && GoldBuildingMath::ready==&WorldMathReady;
             const bool resource=GoldResourceMath::installed && GoldResourceMath::owner==owner && GoldResourceMath::ready==&WorldMathReady;
             const bool movement=GoldMovementWrapper::installed && GoldMovementWrapper::owner==owner && GoldMovementPrecision::ready==&NeoWorldReady;
             const bool points=GoldAnimalPathPoints::installed && GoldAnimalPathPoints::owner==owner && GoldAnimalPathPoints::ready==&NeoWorldReady;
             const bool time=GoldAnimalMovementTime::installed && GoldAnimalMovementTime::owner==owner && GoldAnimalMovementTime::ready==&NeoWorldReady;
             if((!angles && !GoldWorkshopAngles::Install(owner,&WorldMathReady))
+                || (!rounding && !GoldCombatRounding::Install(owner,&WorldMathReady))
                 || (!building && !GoldBuildingMath::Install(owner,&WorldMathReady))
                 || (!resource && !GoldResourceMath::Install(owner,&WorldMathReady))
                 || (!movement && !GoldMovementWrapper::Install(owner,&NeoWorldReady))

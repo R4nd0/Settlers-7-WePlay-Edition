@@ -6,6 +6,7 @@
 #include "crossplay_history_start_hold.h"
 #include "crossplay_configuration_observer.h"
 #include "crossplay_gold_workshop_angles.h"
+#include "crossplay_gold_combat_rounding.h"
 #include "crossplay_gold_building_math.h"
 #include "crossplay_gold_resource_math.h"
 #include "crossplay_gold_movement_wrapper.h"
@@ -63,6 +64,7 @@ std::vector<Site> PersistentSites(Edition edition){
     std::vector<Site> out;out.push_back({CrossplayProduction::UiConsole::Pin(edition).entry,6});
     if(edition!=Edition::Gold)return out;
     out.push_back({GoldWorkshopAngles::ConstructorCall,5});
+    for(unsigned i=0;i<GoldCombatRounding::SiteCount;++i)out.push_back({GoldCombatRounding::Sites()[i].at,GoldCombatRounding::Sites()[i].size});
     for(const auto table:GoldBuildingMath::tables)out.push_back({table+59*4,4});
     for(const auto table:GoldResourceMath::tables)out.push_back({table+39*4,4});
     out.push_back({GoldMovementWrapper::Target,6});

@@ -29,6 +29,7 @@ Rules:
 | Finished turn 510 | travel time of animals | `crossplay_gold_animal_movement_time.h` | call `0x73ce56`, helper `0xbaf0e0` |
 | Finished turn 2792 | smoothing points of animal paths | `crossplay_gold_animal_path_points.h` | calls `0x746fef`, `0x747028`, helper `0x4efe60` |
 | Finished turn 1278, with AI players | A* search and combat movement of units | `crossplay_gold_movement_precision.h`, `_wrapper.h` | see below |
+| Finished turn 1138, with AI players who fight | damage, hit points, healing, work and travel time | `crossplay_gold_combat_rounding.h` | [16 places](#damage-hit-points-and-work-time) |
 
 `crossplay_gold_workshop_angles.h` (constructor `0xb0a0e0`) is a further port for workshops. Alone it did not remove the turn 1278 fault.
 
@@ -76,6 +77,44 @@ With two AI players the checksums differed again at finished turn 1278, every ti
 - Pairs with two AI players: 3,334 equal checksums with Ubisoft, 3,137 and later 4,862 (turns 0-4861) with Steam.
 
 Ruled out as the cause of turn 1278: a worker thread (all sampled calls ran on the main thread), History's terrain-search and workshop-resume repairs (the fault came without them too), the workshop port alone, and a formation transform (0 corrections applied, 9,169 calls excluded, so it proved nothing).
+
+## Damage, hit points and work time
+
+A Gold/Ubisoft match with two AI players and two idle humans broke at finished turn 1138, every time. Count and seed of the random generator were equal until then. The first difference was the hit points of one unit in turn 1095.
+
+- One strike (`0x70ad20`, Ubisoft damage range `0x720070`) draws one number and takes `random % (max - min + 1) + min`. The ends come from `0x70a9c0`: products of integers and `float` factors, cut to integers. Gold cuts the unrounded x87 product, History rounds each step to `float` first: 50 x 0.9 is 44 in Gold and 45 in History. A range that differs by one turns the same random number into another damage, seen as 52 against 63.
+- The difference then waits until one copy counts the unit as dead: other states, 27 draws against 24, another checksum.
+- This does not need an AI. Any fight in a match of Gold with a History edition can hit it.
+
+Search for further places: every conversion to an integer in Gold's logic whose operand is not a stored `float`, compared with the same place in Ubisoft. These round in Ubisoft and are corrected:
+
+| Gold | What | Steps |
+| --- | --- | --- |
+| `0x70ac9f`, `0x70acb6` | damage range, with and without the share for a majority | up to 3 |
+| `0x70a717` | maximum hit points | 1 |
+| `0x71d1ff` | hit points after a technology | 2 |
+| `0x658f10` | hit points regained per turn | 2 |
+| `0x66c584`, `0x66c5cc`, `0x66c6f6`, `0x66c744` | cost of healing | 1 |
+| `0x8c61d1` | health step of a unit | 2 |
+| `0xa32bdc`, `0xa32c8c` | work times | 1 |
+| `0x70dc04` | travel time on a street | 1 |
+| `0x70ef44`, `0x70ef61` | rest of a count, `(1 - x) * n` | 2 |
+| `0x71ca73` | amount after a power function | 1 |
+
+- `crossplay_gold_combat_rounding.h` runs the original instructions and stores a `float` after each step. The predicate is `WorldMathReady`, like buildings and resources, because maximum hit points are needed while the world is set up. Outside the shared world the unrounded calculation of Gold stays.
+- Left alone: divisions by 100 (rounding can never reach the next integer), the random wait `0x724e40` (all 65,536 inputs equal), interface and preview code, and `0x6aeb10`, which was only seen to choose the look of a ruin.
+- Fixture `crossplay_gold_combat_rounding_tests.cpp`: all bridges against SSE steps and against the unrounded chain, registers, stack, x87 depth, `LastError`, wrong thread, no world. It uses model frames, not Gold's code.
+- Seen in the lab (Twin Peaks, copies on one PC, replay checksums compared, no difference in any run):
+
+| Room | Computer players | Turns with equal checksums |
+| --- | --- | --- |
+| Ubisoft (host) + Gold | 2 | 2,623, and 8,006 with commands of both players |
+| Steam (host) + Gold | 2 | 2,019, commands of both players |
+| Steam (host) + Ubisoft + Gold | 1 | 2,041, commands of the players |
+
+  Without the correction the first room broke at turn 1,138 in every run. In the 2,623 turn run all 64,536 recorded random draws were equal and Gold calculated 255 strikes.
+- Two rooms of three editions in which two guests left ran on without a desync line (3,329 and 3,342 turns); only one copy was left, so there was no replay to compare.
+- Not checked: other maps, later turns than 8,006, two PCs.
 
 ## Castle positions
 

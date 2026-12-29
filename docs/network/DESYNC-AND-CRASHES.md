@@ -46,13 +46,14 @@ Both turn handlers walk the same 32 interface entries (Gold `0x442b30`, U `0x558
 
 ### Arithmetic: Gold computes differently
 
-History is the reference; both History editions agree. Gold gets a guarded bridge. All six are installed for fresh and saved worlds alike and act only in the owned match world.
+History is the reference; both History editions agree. Gold gets a guarded bridge. All seven are installed for fresh and saved worlds alike and act only in the owned match world.
 
 | Fault | Seen at | Cure |
 | --- | --- | --- |
 | Time to an animal's next waypoint: Gold converts to integer from another quotient; 1,810 of 8,197 test inputs differed | turn 510 | `crossplay_gold_animal_movement_time.h`, site `0x73ce56`, original `0xbaf0e0` |
 | Animal path points are not rounded when appended | turn 2,792 | `crossplay_gold_animal_path_points.h`, calls `0x746fef`, `0x747028` to `0x4efe60`; 18,458 points per History image matched |
 | Unit pathfinding and movement precision | turn 1,278 | `crossplay_gold_movement_precision.h` and its wrapper; then 3,334 (Ubisoft) and 4,862 (Steam) equal checksums |
+| Damage range, hit points, healing, work and travel time are cut from unrounded products; the same random number then gives another damage | turn 1,138 with two fighting AIs | `crossplay_gold_combat_rounding.h`, 16 places, see [HISTORY-WORLD](../gold/HISTORY-WORLD.md#damage-hit-points-and-work-time) |
 | Building geometry | mixed worlds | `crossplay_gold_building_math.h`, `0x65ed40` |
 | Resource geometry | mixed worlds | `crossplay_gold_resource_math.h`, `0x7436a0` |
 | Workshop search angles, see below | after a reload | Gold's workshop bridge |
