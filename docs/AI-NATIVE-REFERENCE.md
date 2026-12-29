@@ -397,6 +397,28 @@ never leaves his capital sector.
 If a siege weapon is needed to reach a sector, the general's variable
 `<General>SiegeWeaponNeed` is raised, which makes `CPlanTrainUnit` build cannons.
 
+### How a strike is calculated
+
+Read in the code of Gold; the Ubisoft function (`0x720070`) has the same steps. The AI's
+ratings above do not contain these factors, but they decide what its armies achieve.
+
+Every strike (`0x70ad20`) takes one number from the synchronised generator:
+`damage = random % (max - min + 1) + min`. `0x70a9c0` calculates `min` and `max` from the
+table for this attacker and this target, multiplied by:
+
+| Factor | Value |
+| --- | --- |
+| attacker, target and owner | from a table (`0x669d60`), and a technology if the owner has one (`0x6f1d30`) |
+| wounded soldier (unit types with the flag `0x9d3c90`) | x 0.2, 0.4, 0.6 or 0.8 below 20, 40, 60 or 80% health |
+| majority in the sector | x (0.8 / ratio + 0.2) as soon as own and allied units outnumber the others (`0x7075b0`) |
+
+The last factor is the one to know for a mod: an army twice as strong strikes with 60%, one
+three times as strong with 47%. More soldiers still help, but less than their number suggests,
+and a wounded army loses strength before it loses soldiers.
+
+`0x70a670` gives the maximum hit points: table value of the unit type x factor of the owner. It
+has 42 callers, some of them in the code of the generals.
+
 ## 9. Sector table and military analyzers
 
 `CPlayerAI+1f0` holds one 0x60-byte record per sector (constructor `0xb3fa80`).
@@ -677,6 +699,15 @@ AIs the room was set up with.
 A mod could choose another strategy here; the name must then be the same in every
 edition, and the folder must exist in every copy.
 
+**Two AIs, Gold and a History edition.** Seen in game on 2026-12-29: a match with two AIs broke at
+the same turn (1138) every time, although nobody touched it. All random numbers were equal until
+then. The first difference was the hit points of one unit in turn 1095: Gold cuts the damage
+range from an unrounded product, History from a rounded one (50 x 0.9 gives 44 and 45). A range
+that differs by one turns the same random number into another damage. This is not limited to AIs;
+any fight in a mixed match can hit it. The branch `claude/room-leaver` corrects it in the Gold adapter
+(`native/crossplay_gold_combat_rounding.h`): the same match then ran 8,006 turns with equal
+checksums. Places and results: HISTORY-WORLD.md on that branch. Rooms without Gold, or with Gold alone, calculate alike in all copies.
+
 **Saving and loading.** Saved: difficulty, variables, preferences, analyzers,
 goals, plans, tasks, cleric and trader requests, influence maps. Not saved: sector
 table including ally hints, turn of the last update, round-robin counter, pause
@@ -697,8 +728,9 @@ while the others keep running has a different update rhythm and will diverge.
 6. Changes at run time go through a synchronised event, never through the direct
    `AI.*` writers.
 7. Floating point: Gold uses x87 instructions, Ubisoft SSE. Avoid decisions that
-   depend on the last digits, for example comparing two almost equal ratings.
-   *(Risk derived from the code; no such desync has been observed.)*
+   depend on the last digits, for example comparing two almost equal ratings, and
+   round every step to `float` before cutting to an integer. Exactly this broke
+   mixed matches with two fighting AIs, see above.
 
 ## 14. Other editions
 
