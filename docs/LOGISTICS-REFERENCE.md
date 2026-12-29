@@ -160,6 +160,25 @@ player for the same good belongs to a job that lacks fewer. After 3,000 turns
 it no longer steps back. The rule only reads the state of the match and uses no
 random numbers, so every computer would come to the same answer.
 
-First round, 2026-12-29, five matches with NEO order and this rule: 7,424 goods
-per match against 7,122 for the same maps and seats without either (13 matches).
-Each of the five was above the mean of its map. It is one round, not proof.
+Result, 2026-12-29, goods made per match by all four players, 36,000 turns,
+mean over the same five maps and seats:
+
+| | matches | goods | soldiers |
+| --- | --- | --- | --- |
+| as the game is | 18 | 7,092 | 116 |
+| NEO order | 7 | 7,213 | 125 |
+| NEO order and this rule | 10 | 7,426 | 115 |
+
+The rule gives 4.7 % more goods than the unchanged game (difference 334,
+standard error about 140). The gain is uneven: +13 % on seat plan 17, +8 % on
+15, +2 % on 13, none on 12 and 14 (-2 %, +1 %). Mostly food grows (fancy food
++23 %, plain food +13 %), coins +5 %, weapons and soldiers do not. The matches
+do not separate the rule from the NEO order, because the rule was only run
+together with it.
+
+Open before it can be used outside the lab:
+
+- The rule does not know the priorities a player sets by hand. A request marked
+  as urgent must never step back for an ordinary one.
+- History editions (Ubisoft, Steam) need the same rule, and a room has to show
+  equal turn checksums on all computers. Neither has been done.
