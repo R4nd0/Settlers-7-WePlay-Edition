@@ -311,3 +311,47 @@ to one storehouse and has to return there. Late in a match this does not matter,
 as 25 of 130 carriers stand idle then.
 
 Not done: History editions, rooms, checksum comparison between computers.
+
+## 9. What the workyards wait for, and urgent goods first
+
+`yards.py` reads every open job of every workyard that needs goods. Shares of the
+time, only yards that were seen working before, five matches each:
+
+| The yard ... | as the game is | NEO order and the rule of section 7 |
+| --- | --- | --- |
+| works, or its worker has fetched the goods | 31.8 % | 32.6 % |
+| worker on the way to a complete set of goods | 14.1 % | 13.5 % |
+| has a complete set, no worker yet | 6.6 % | 7.8 % |
+| waits for goods that are on their way | 23.8 % | 25.7 % |
+| lacks a good that has no source | 23.7 % | 20.4 % |
+
+Of about 20 yards in the last row, 5 to 7 could start at once if the goods held
+by jobs that cannot start were shared out best (greedy count at one moment). No
+free good lay unused.
+
+The third measurement (`urgent.py`, one match with the rule) shows for whom
+goods wait at the storehouses: 32 % for a yard that stands still without them,
+19 % for the reserve of a yard that already has a complete set. The NEO order
+looks only at the age of the request.
+
+Lab switch `-LabUrgent` (`gold_lab_urgent.h`, needs `-LabNeo`): each job gets its
+place in the supply of its yard. The present work and complete sets come first,
+then the jobs whose last goods are on the way. Goods for place 0 (the yard stands
+still until they arrive) travel first, those for place 1 and for building sites,
+trade and army next, the rest last. Within a class the oldest goes first. A
+request older than 3,000 turns is never in the last class, and priorities set by
+hand decide before everything else.
+
+Goods made up to turn 32,500, difference to the unchanged game (24 matches):
+
+| | matches | difference | standard error |
+| --- | --- | --- | --- |
+| NEO order and the rule of section 7 | 20 | +5.0 % | 1.6 % |
+| the same with urgent goods first | 10 | +6.5 % | 1.9 % |
+
+Against the rule of section 7 alone that is +1.5 % (standard error 2.0 %), so the
+extra gain is not proven. No faults in ten matches.
+
+Also built, not measured yet: `-LabShare` (needs `-LabComplete` and `-LabUrgent`).
+A request also steps back when its yard has other jobs in supply and a yard with
+fewer asks for the same good.

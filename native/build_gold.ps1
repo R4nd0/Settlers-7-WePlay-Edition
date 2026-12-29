@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$OutputDirectory,
       [string]$IsolatedLabExecutable,
       [switch]$LocalSimulation, [switch]$LocalLogin, [switch]$AccountLogin, [switch]$PlatformIndependent,
       [switch]$CrossplayRoomLobbyLab, [switch]$CrossplayRoomWorldLab, [switch]$CrossplayRoom,
-      [switch]$GoldBotLab, [switch]$LabNeo, [switch]$LabSources, [switch]$LabComplete, [switch]$LabTake, [switch]$LabHelp, [switch]$LabBound)
+      [switch]$GoldBotLab, [switch]$LabNeo, [switch]$LabSources, [switch]$LabComplete, [switch]$LabTake, [switch]$LabHelp, [switch]$LabBound, [switch]$LabUrgent, [switch]$LabShare)
 $ErrorActionPreference = 'Stop'
 $nativeSource = $PSScriptRoot
 $nativeOutput = [System.IO.Path]::GetFullPath($OutputDirectory)
@@ -41,6 +41,10 @@ if ($LabBound -and !$GoldBotLab) { throw 'LabBound is a measurement with fast em
 if ($LabBound) { $common += '/DS7_GOLD_LAB_BOUND' }
 if ($LabHelp -and !($GoldBotLab -and $LabNeo)) { throw 'LabHelp changes what carriers load; Gold bot lab with LabNeo only.' }
 if ($LabHelp) { $common += '/DS7_GOLD_LAB_HELP' }
+if ($LabUrgent -and !($GoldBotLab -and $LabNeo)) { throw 'LabUrgent changes the order of waiting goods; Gold bot lab with LabNeo only.' }
+if ($LabUrgent) { $common += '/DS7_GOLD_LAB_URGENT' }
+if ($LabShare -and !($LabUrgent -and $LabComplete)) { throw 'LabShare extends LabComplete and LabUrgent.' }
+if ($LabShare) { $common += '/DS7_GOLD_LAB_SHARE' }
 if ($LabNeo) { $common += '/DS7_GOLD_LAB_NEO' }
 $standaloneSources = @()
 $productionSources = @()

@@ -432,6 +432,12 @@ bool LabStepsBack(uintptr_t task) {
         const uintptr_t replay = *reinterpret_cast<uintptr_t*>(image + 0xcf83f0);
         const unsigned int turn = *reinterpret_cast<unsigned int*>(replay + 0x2c);
         ++asked;
+#ifdef S7_GOLD_LAB_SHARE
+        // Goods the job lacks besides this one, plus the jobs its yard still has before it: the
+        // smaller sum gets the good. A strict order, so two requests never wait for each other.
+        GoldLabUrgent::Refresh(*reinterpret_cast<uintptr_t*>(*reinterpret_cast<uintptr_t*>(logic + 0x14c) + 4) + 0x164c, turn);
+        const auto LabMissing = [](uintptr_t request) { return ::LabMissing(request) + GoldLabUrgent::Place(request); };
+#endif
         const unsigned int missing = LabMissing(task);
         const int intent = LabIntent(task);
         bool back = false;

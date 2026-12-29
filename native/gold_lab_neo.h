@@ -10,6 +10,9 @@
 #ifdef S7_GOLD_LAB_HELP
 #include "gold_lab_help.h"
 #endif
+#ifdef S7_GOLD_LAB_URGENT
+#include "gold_lab_urgent.h"
+#endif
 
 namespace GoldLabNeo {
 namespace Binding = CrossplayLogisticsBinding;
@@ -107,7 +110,33 @@ inline int TaskIntent(uintptr_t task) {
     return 0;
 }
 
+#ifdef S7_GOLD_LAB_URGENT
+// 0 or 1 when the two goods differ in urgency and no individual priority decides, otherwise 2.
+inline uint32_t Urgency(const Binding::World& world, const Binding::Request& left, const Binding::Request& right) {
+    neo_fifo::Key a{}, b{};
+    if (!left.ordinary_request || !right.ordinary_request || !ledger.Key(left, a) || !ledger.Key(right, b)
+        || a.intent != neo_fifo::Intent::Ordinary || b.intent != neo_fifo::Intent::Ordinary) return 2;
+    GoldLabUrgent::Refresh(world.priority + Binding::pin.task_registry, ledger.turn);
+    if (ledger.turn >= GoldLabUrgent::reported && notify) {
+        char line[96];
+        _snprintf_s(line, sizeof(line), _TRUNCATE, "urgent turn %u yards %u first %llu normal %llu later %llu decided %llu\n", ledger.turn,
+                    static_cast<unsigned>(GoldLabUrgent::yards.size()), GoldLabUrgent::asked[0], GoldLabUrgent::asked[1],
+                    GoldLabUrgent::asked[2], GoldLabUrgent::decided);
+        notify(line);
+        GoldLabUrgent::reported = ledger.turn - ledger.turn % 4000 + 4000;
+    }
+    const uint32_t first = GoldLabUrgent::Rank(left.task, left.birth, ledger.turn), second = GoldLabUrgent::Rank(right.task, right.birth, ledger.turn);
+    if (first == second) return 2;
+    ++GoldLabUrgent::decided;
+    return first < second ? 1u : 0u;
+}
+#endif
+
 inline uint32_t Decide(const Binding::World& world, const Binding::Request& left, const Binding::Request& right, bool consumer) {
+#ifdef S7_GOLD_LAB_URGENT
+    const uint32_t urgent = Urgency(world, left, right);
+    if (urgent < 2) { ++comparisons; ++changes; return urgent; }
+#endif
     const uint32_t result = ledger.Compare(world, left, right, consumer);
     if (result > 1) { ++excluded; return 2; }
     ++comparisons;
@@ -323,6 +352,10 @@ inline bool Install(uintptr_t image, Notify report) {
         *table = static_cast<uint32_t>(At(*table));
     Binding::pin = pin;
     CrossplayLogisticsIntent::pin = CrossplayLogisticsIntent::Pin(Crossplay::Edition::Gold);  // offsets for Position
+#ifdef S7_GOLD_LAB_URGENT
+    GoldLabUrgent::productionTable = pin.production;
+    GoldLabUrgent::requestTable = pin.request;
+#endif
     sortResume = At(SortEntry) + 5;
     inlineResume = At(InlineSite) + 9;
     intentResume = At(IntentEntry) + 6;
