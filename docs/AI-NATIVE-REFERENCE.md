@@ -657,33 +657,22 @@ votes from all remaining players but the one voted on (`0xa3d900`), each copy se
 turn it knows of him (`CLastKnownTurnInfoOnPlayerLeaveEvent`, `0xa3e640`), all agree on one
 turn, and he leaves the active list there. After that the steps above should follow.
 
-**WePlay Online does not get that far.** Seen in game on 2026-12-28, rooms of three
-editions (Steam, Ubisoft, Gold) and one AI, all on one PC over loopback:
+**WePlay Online up to rc4.22 does not get that far.** Seen in game on 2026-12-28, rooms of
+three editions (Steam, Ubisoft, Gold) and one AI, all on one PC over loopback: when a guest
+or the host leaves, everybody else stops at the same turn (320 and 342), and no AI takes the
+seat. Voting does not help, because no vote reaches the others. The broker ended the room for
+all, and the adapter dropped the two events the game needs.
 
-| Case | Result for the two who stay |
-|---|---|
-| a guest leaves | both stop at the same turn (320), adapter phase `failed`, waiting window stays |
-| the host leaves | the same (turn 342) |
-| a guest leaves, both vote | each copy shows one of two votes, its own; the match stays at turn 348 |
-| the same, lab broker keeps the room open | connection stays up for 175 s without a refusal, but still one vote of two; turn 337 |
+**Branch `claude/room-leaver` gives the seat to an AI.** The broker closes only the leaver's
+connection, each adapter hands the original departure to its game, and
+`CLastKnownTurnInfoOnPlayerLeaveEvent` travels between the editions. Everything after that is
+the original code. Seen in game with Steam, Ubisoft and Gold as host: the AI has the seat 2 to
+6 s after the guest left, the match goes on with equal turn checksums, and a save made
+afterwards can be loaded in a new room. If the host leaves, the room still ends. Mechanism,
+results and what was not played: MIXED-ROOMS.md on that branch.
 
-No AI took the seat in any case. The turn checksums of the remaining copies were equal up
-to the stop. Two things are missing, and one alone does not help:
-
-1. **The broker ends the room.** `OpenRoomBroker._drop` in
-   `tools/installer/crossplay_room_broker.py` frees a guest's seat only before the start; in a
-   running match it closes the connection of every member. (Fourth case: this one
-   method replaced at run time in the lab, nothing changed in the product.)
-2. **The adapter drops the events that are needed.** `OutgoingRoomWorld` in
-   `native/crossplay_production_room_world.inc` passes on load progress, turn batches,
-   desync turns and player commands. `CConnectionEvent` and
-   `CLastKnownTurnInfoOnPlayerLeaveEvent` have no codec, so they are discarded silently.
-
-A solution can translate these two events for all editions, or let the broker name the
-leaver and the last turn so that every adapter removes him at that turn. The case that
-the host leaves also needs somebody else to run the broker. Until then the way
-to go on is a saved game that the same players load again (save and load in mixed rooms:
-MIXED-ROOMS.md on `main`).
+For a mod this means: the seat of a leaver always gets the strategy named in step 3, whatever
+AIs the room was set up with.
 
 A mod could choose another strategy here; the name must then be the same in every
 edition, and the folder must exist in every copy.
@@ -753,8 +742,8 @@ offsets over.** The Steam executable is encrypted on disk and is not mapped.
 
 ## 16. Not settled
 
-* Whether the AI takes the seat equally in all copies once a crossplay room survives a
-  leaver (section 13); it needs the two changes named there.
+* The case that the host leaves a crossplay room (section 13): somebody else would have to run
+  the broker.
 * The changed packs of section 4 have not been played in a crossplay room.
 * Steam addresses: the executable is encrypted on disk.
 * Whether the packs get stronger without the doubled goals (section 4): needs a series.
