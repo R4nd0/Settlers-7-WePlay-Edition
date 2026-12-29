@@ -880,6 +880,9 @@ reason for a desync. It checks every call before it changes one and installs not
 Fixture: `native/request_task_guard_tests.cpp`. The "stale entity guard" of the lab adapter covers
 another place.
 
+Seen in the game: in a guarded match on Twin Peaks an order asked its own parent (about turn
+5,500); the guard refused and the match ran on to its end at turn 36,171.
+
 The lab adapter names the deleting code after such a crash (`ReportDeletion` in
 `native/gold_ai_extensions.h`). Two build switches measure the original behaviour:
 `S7_REQUEST_TASK_GUARD_OFF` and `S7_REQUEST_TASK_GUARD_OBSERVE`.
@@ -901,6 +904,10 @@ packs stay as they are. Test: `tests/test_play_styles.py`.
 For all five: only the goals of the style, the opening and the replaced shared goals stay `High`,
 because the game runs two of them at a time and every AI had 46 to 53. Preferences with the name of a
 goal are gone, the second food boost too, and own goals named like shared ones replace them.
+
+The installer builds the same AI files as the lab (`ai_pack.py`, 760 files compared). With the switch on
+it also changes 14 shared goal files; the original AIs keep their goals under other names. Gold and
+History get the same pack digest.
 
 **Strength.** Team matches of two WePlay AIs against two original AIs, 36,000 turns at speed 20, four
 maps, the same seats for each pack. Value: victory points of our team minus those of the other.

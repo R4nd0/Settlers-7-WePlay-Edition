@@ -40,8 +40,10 @@ def portrait(slug):
     return (HERE.parents[1] / 'assets/modding' / f'{slug}_portrait.png').read_bytes()
 
 
-def contents(shr):
-    """{archive member: bytes} that the pack adds to Shr.bba, for one game copy."""
+def parts(shr):
+    """({changed original member: bytes}, {added member: bytes}) of the pack, for one game copy.
+
+    Original members change only with the play styles (build_kingfredo.replace_shared_goals)."""
     archive = Archive(shr)
     files = build_kingfredo.strategy(archive, STRATEGY)
     files[build_kingfredo.PORTRAIT_ENTRY] = portrait('kingfredo')
@@ -49,7 +51,13 @@ def contents(shr):
         strategy, _, _ = weplay_ais.strategy_files(archive, profile)
         files.update(strategy)
         files[profile.portrait_entry] = portrait(profile.slug)
-    return dict(sorted(files.items()))
+    changed, files = build_kingfredo.replace_shared_goals(archive, files)
+    return changed, dict(sorted(files.items()))
+
+
+def contents(shr):
+    """{archive member: bytes} that the pack adds to Shr.bba, for one game copy."""
+    return parts(shr)[1]
 
 
 def manifest(shr):
@@ -58,12 +66,15 @@ def manifest(shr):
     revisions = {'Kingfredo': build_kingfredo.STRATEGY_REVISION}
     for profile in weplay_ais.PROFILES:
         revisions[profile.name] = weplay_ais.strategy_files(archive, profile)[1]
+    changed, added = parts(shr)
+    sha = lambda files: {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
     return {
+        **({'changed': sha(changed)} if changed else {}),
         'format': FORMAT,
         'strategy': STRATEGY,
         'revisions': revisions,
         'profiles': ['Kingfredo', *(profile.name for profile in weplay_ais.PROFILES)],
-        'files': {name: hashlib.sha256(data).hexdigest() for name, data in contents(shr).items()},
+        'files': sha(added),
         'interface_lua_sha256': hashlib.sha256(
             build_kingfredo.PROFILE + build_kingfredo.PORTRAIT_LOOKUP
             + b''.join(weplay_ais.profile_lua(p) + weplay_ais.portrait_lua(p) for p in weplay_ais.PROFILES)
@@ -81,7 +92,8 @@ def build(shr, interface):
     """Return (Shr.bba, Interface.bba) with the pack; the inputs stay unchanged."""
     if any(name.casefold().startswith('config/ai/kingfredo/') for name in Archive(shr).entries):
         raise ValueError('ai_pack_already_installed')
-    shr_out = Archive(shr).add(contents(shr))
+    changed, added = parts(shr)
+    shr_out = Archive(Archive(shr).replace(changed) if changed else shr).add(added)
     interface_out = build_kingfredo.build_interface(interface, weplay_ais.PROFILES)
     return shr_out, interface_out
 

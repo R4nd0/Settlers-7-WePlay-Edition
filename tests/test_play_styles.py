@@ -98,5 +98,33 @@ class PackTests(unittest.TestCase):
             self.assertEqual(value, "false" if folder == "LadyUte" else "true", folder)
 
 
+# The pack digest of rc4.22; the pins of this branch are older.
+RC422_PACK = "315eaae32e8dd54413d83eaff9136e1c87bfb367c609374490413979415598a1"
+
+
+class ReleasePackTests(unittest.TestCase):
+    """The installer builds its pack with ai_pack.py; it must contain what the lab measured."""
+
+    def test_installers_ship_every_module_the_pack_imports(self):
+        tools = Path(__file__).resolve().parents[1] / "tools"
+        for name in ("installer/install.py", "gold/installer.py"):
+            self.assertIn("'play_styles.py'", (tools / name).read_text(encoding="utf-8"), name)
+
+    def test_off_is_the_released_pack_and_on_also_replaces_the_shared_goals(self):
+        import ai_pack
+        folder = source()
+        shr = (folder / "Shr.bba").read_bytes()
+        with mock.patch.dict(os.environ, {"WEPLAY_PLAY_STYLES": "0", "WEPLAY_REPLACE_SHARED_GOALS": "0"}):
+            self.assertEqual(ai_pack.parts(shr)[0], {})
+            self.assertEqual(ai_pack.digest(shr), RC422_PACK)
+        with mock.patch.dict(os.environ, {"WEPLAY_PLAY_STYLES": "1"}):
+            changed, added = ai_pack.parts(shr)
+            self.assertTrue(changed)
+            self.assertTrue(any("/Goals/Shared" in name for name in added))
+            result = ai_pack.Archive(ai_pack.build(shr, (folder / "Interface.bba").read_bytes())[0])
+            for name, data in {**changed, **added}.items():
+                self.assertEqual(result.read(name), data, name)
+
+
 if __name__ == "__main__":
     unittest.main()
