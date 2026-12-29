@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$OutputDirectory,
       [string]$IsolatedLabExecutable,
       [switch]$LocalSimulation, [switch]$LocalLogin, [switch]$AccountLogin, [switch]$PlatformIndependent,
       [switch]$CrossplayRoomLobbyLab, [switch]$CrossplayRoomWorldLab, [switch]$CrossplayRoom,
-      [switch]$GoldBotLab, [switch]$LabNeo, [switch]$LabSources, [switch]$LabComplete)
+      [switch]$GoldBotLab, [switch]$LabNeo, [switch]$LabSources, [switch]$LabComplete, [switch]$LabTake, [switch]$LabHelp)
 $ErrorActionPreference = 'Stop'
 $nativeSource = $PSScriptRoot
 $nativeOutput = [System.IO.Path]::GetFullPath($OutputDirectory)
@@ -35,6 +35,10 @@ if ($LabSources -and !$GoldBotLab) { throw 'LabSources changes the source choice
 if ($LabSources) { $common += '/DS7_GOLD_LAB_SOURCES' }
 if ($LabComplete -and !$GoldBotLab) { throw 'LabComplete changes who gets a scarce good in the Gold bot lab only.' }
 if ($LabComplete) { $common += '/DS7_GOLD_LAB_COMPLETE' }
+if ($LabTake -and !$GoldBotLab) { throw 'LabTake changes who may take a booked good in the Gold bot lab only.' }
+if ($LabTake) { $common += '/DS7_GOLD_LAB_TAKE' }
+if ($LabHelp -and !($GoldBotLab -and $LabNeo)) { throw 'LabHelp changes what carriers load; Gold bot lab with LabNeo only.' }
+if ($LabHelp) { $common += '/DS7_GOLD_LAB_HELP' }
 if ($LabNeo) { $common += '/DS7_GOLD_LAB_NEO' }
 $standaloneSources = @()
 $productionSources = @()

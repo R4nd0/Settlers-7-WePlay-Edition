@@ -7,6 +7,9 @@
 // addresses, and checks the same original code regions after undoing the relocation.
 // Differences to a room: always on, and it starts with the first compared order, not at turn 0 or 1.
 #include "crossplay_logistics_intent.h"
+#ifdef S7_GOLD_LAB_HELP
+#include "gold_lab_help.h"
+#endif
 
 namespace GoldLabNeo {
 namespace Binding = CrossplayLogisticsBinding;
@@ -141,6 +144,9 @@ inline uint32_t __stdcall PrepareInline(const uint32_t* frame) {
     Binding::World world{};
     Binding::Request left{}, right{};
     if (frame[3] != reinterpret_cast<uintptr_t>(frame) + 32 || !Begin(world)) return 2;
+#ifdef S7_GOLD_LAB_HELP  // the destination is already fixed: the carrier is away and will go home
+    if (frame[9 + 0x2c / 4]) { ++GoldLabHelp::awayKept; return 0; }
+#endif
     if (!TaskRequest(world, frame[4], left) || !TaskRequest(world, frame[7], right)) { ++excluded; return 2; }
     return Decide(world, left, right, false);
 }

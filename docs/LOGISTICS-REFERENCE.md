@@ -63,7 +63,8 @@ path cost of 22,000 (`3300000 / 150`) plus twice the way from the workyard.
 Among finished goods the game takes the one with the cheapest way, not simply
 the first storehouse it finds.
 
-A request without its good yet looks again every 100 turns and changes the
+A request without its good yet looks again every 120 turns (its
+timer of 100 is only checked every 30 turns) and changes the
 source only if the new weight is better by the factor 1.2 (`RescheduleMult`).
 
 ## 3. Going from storehouse to storehouse (0x9286b0)
@@ -138,10 +139,49 @@ Average number of open jobs in the matches without NEO, all four players:
 | nothing there, everything on its way | 45 |
 | part there, the rest on its way | 30 |
 
-AI realms are therefore held back by goods that do not exist yet and by busy
-workyards, not by carriers. The second row is a choice the game makes: goods
+AI realms are therefore held back mostly by goods that do not exist yet and by
+busy workyards. The second row is a choice the game makes: goods
 stay booked for jobs that cannot start. On average 18 coal, 18 plain food and
 11 gold lay there while other jobs asked in vain for 38, 48 and 23.
+
+### What perfect transport would be worth
+
+Five matches with a measuring pack whose carriers walk ten times as fast (never
+to be shipped) show what is lost by transport as a whole. Goods made up to turn
+32,500, same five maps and seats, difference to the unchanged game:
+
+| | matches | goods | difference | standard error |
+| --- | --- | --- | --- | --- |
+| as the game is | 19 | 6,280 | | |
+| carriers ten times as fast | 5 | 7,168 | +14.2 % | 2.5 % |
+| NEO order | 7 | 6,378 | +1.6 % | 2.3 % |
+| NEO order and the rule of section 7 | 15 | 6,593 | +5.0 % | 1.7 % |
+
+So better choices alone can win at most about 14 % in AI realms of this size, as
+no choice brings a good to its goal faster than that. The rule of section 7 also
+changes who gets a good, not only how it travels, so the two are not strictly
+parts of each other.
+
+### What the carriers do
+
+Mean over one match with NEO order and the rule for scarce goods (seat plan 13,
+105 carriers in the mean):
+
+| Carriers | Number | Goods carried |
+| --- | --- | --- |
+| standing idle | 18 | |
+| on the way out, loaded | 35 | 64 |
+| on the way out, empty (pick-up or help) | 10 | |
+| on the way home, loaded | 21 | 40 |
+| on the way home, empty | 22 | |
+
+Of 80 waiting goods, 68 lay at storehouses whose own carriers were all out, and
+in 64 of these cases the same player had an idle carrier at another storehouse.
+Reason: a carrier in a foreign storehouse takes only goods whose next stop is
+its home, and an idle carrier helps a neighbour only with such goods (0x91afe0).
+
+Letting further goods join a trip that brings them nearer to their goal does not
+help: this case came up for 2 % of the goods looked at.
 
 Limits: only AI realms of the first hour. A large realm of a human player with
 long roads can behave differently and has not been measured this way.
@@ -188,3 +228,47 @@ Open before it can be used outside the lab:
 
 - History editions (Ubisoft, Steam) need the same rule, and a room has to show
   equal turn checksums on all computers. Neither has been done.
+
+Second lab rule, `-LabTake` (`gold_lab_take.h`): a job that lacks fewer goods may
+take over a booking that has not been picked up yet, not only a request of a
+higher group. It works without faults, but two matches made 1.6 % fewer goods
+than the unchanged game (standard error 3.7 %), and most bookings change hands
+again within 500 turns. Set aside; two matches neither prove nor rule out a gain.
+
+## 8. Carriers that do not walk past waiting goods
+
+Lab switch `-LabHelp` (`gold_lab_help.h`), always together with `-LabNeo`. It
+changes only what a carrier decides to do next. Walking speed, three goods per
+carrier, room in storehouses and priorities set by hand stay as they are.
+
+1. Away from home, a pick-up at a building no longer ends the search for goods.
+   The carrier could not serve it, and the original sends it home empty.
+2. Away from home with nothing for home, the carrier takes waiting goods for
+   another storehouse if that lies well enough on the way home, or if no good
+   waits at home.
+3. An idle carrier also helps a neighbour with goods that are not meant for its
+   own home.
+4. Away from home with nothing to take, the carrier looks for a storehouse that
+   needs help before it goes home. The longer way may cost at most the loaded
+   part, or twice that while no good waits at home.
+
+First matches, one hour of game time each, compared with a match of the same
+seat plan without this switch:
+
+| | seat plan 13, without | rules 1 to 3 | rules 1 to 4 | seat plan 17, without | rules 1 to 3 |
+| --- | --- | --- | --- | --- | --- |
+| idle carriers | 18 | 10 | 4 | 16 | 6 |
+| goods on the way out | 64 | 69 | 72 | 66 | 76 |
+| waiting goods | 80 | 61 | 63 | 90 | 75 |
+| wait for the first carrier, turns | 81 | 66 | 76 | 89 | 77 |
+| wait at stops, turns | 15 | 11 | 11 | 16 | 11 |
+
+"Without" on seat plan 13 already contains rule 1. On seat plan 17 it is the
+match with `-LabTake`. The columns are single matches.
+
+Carriers are therefore used better and goods wait less. Whether this makes more
+goods is not known yet: up to turn 32,500 rules 1 to 3 gave +2.6 % (two matches,
+standard error 3.7 %) and rules 1 to 4 +3.9 % (one match, 5.2 %) over the
+unchanged game, no more than the rule of section 7 alone.
+
+Not done: History editions, rooms, checksum comparison between computers.

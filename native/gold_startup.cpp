@@ -504,7 +504,13 @@ __declspec(noinline) void __stdcall LocalTaskChoice(void* task, void* output, un
         local_choice_transport(task, owner, output);
         std::array<unsigned int, 11> candidate{};
         candidate[3] = candidate[4] = 0x7f7fffff;
+#ifdef S7_GOLD_LAB_TAKE
+        GoldLabTake::freeGood = result[2] != 0;
+#endif
         local_choice_alternative(task, owner, candidate.data());
+#ifdef S7_GOLD_LAB_TAKE
+        GoldLabTake::freeGood = false;
+#endif
         float current_cost = 0, candidate_cost = 0;
         memcpy(&current_cost, result + 3, sizeof(float));
         memcpy(&candidate_cost, candidate.data() + 3, sizeof(float));
