@@ -415,8 +415,16 @@ unsigned int LabMissing(uintptr_t task) {  // other goods its job still lacks
     }
     return missing;
 }
+int LabIntent(uintptr_t task) {
+#ifdef S7_GOLD_LAB_NEO
+    return GoldLabNeo::TaskIntent(task);
+#else
+    (void)task;
+    return 0;
+#endif
+}
 bool LabStepsBack(uintptr_t task) {
-    static unsigned int asked = 0, stepped = 0;
+    static unsigned int asked = 0, stepped = 0, urgent = 0;
     __try {
         const unsigned int state = *reinterpret_cast<unsigned int*>(task + 4);
         if (state != 0 && state != 4) return false;
@@ -425,8 +433,9 @@ bool LabStepsBack(uintptr_t task) {
         const unsigned int turn = *reinterpret_cast<unsigned int*>(replay + 0x2c);
         ++asked;
         const unsigned int missing = LabMissing(task);
+        const int intent = LabIntent(task);
         bool back = false;
-        if (missing && turn - *reinterpret_cast<unsigned int*>(task + 0x2c) < 3000) {
+        if ((missing || intent < 1) && turn - *reinterpret_cast<unsigned int*>(task + 0x2c) < 3000) {
             const uintptr_t tasks = *reinterpret_cast<uintptr_t*>(*reinterpret_cast<uintptr_t*>(logic + 0x14c) + 4);
             const uintptr_t last = *reinterpret_cast<uintptr_t*>(tasks + 0x1650);
             for (uintptr_t at = *reinterpret_cast<uintptr_t*>(tasks + 0x164c); at < last && !back; at += 8) {
@@ -436,14 +445,17 @@ bool LabStepsBack(uintptr_t task) {
                     || *reinterpret_cast<unsigned int*>(other + 0x4c) != *reinterpret_cast<unsigned int*>(task + 0x4c)
                     || *reinterpret_cast<unsigned char*>(other + 0x34) != *reinterpret_cast<unsigned char*>(task + 0x34)) continue;
                 const unsigned int waiting = *reinterpret_cast<unsigned int*>(other + 4);
-                if ((waiting == 0 || waiting == 4) && *reinterpret_cast<uintptr_t*>(other + 0x38)
-                    && LabMissing(other) < missing) back = true;
+                if (waiting != 0 && waiting != 4) continue;
+                const int others = LabIntent(other);  // a priority set by hand decides first
+                if (others != intent) {
+                    if (others > intent) { back = true; ++urgent; }
+                } else if (missing && *reinterpret_cast<uintptr_t*>(other + 0x38) && LabMissing(other) < missing) back = true;
             }
         }
         if (back) ++stepped;
         if (asked % 5000 == 0) {
             char text[128];
-            snprintf(text, sizeof(text), "complete first turn %u found goods %u stepped back %u\n", turn, asked, stepped);
+            snprintf(text, sizeof(text), "complete first turn %u found goods %u stepped back %u urgent %u\n", turn, asked, stepped, urgent);
             GoldAiExtensions::Report(text);
         }
         return back;

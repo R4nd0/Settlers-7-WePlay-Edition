@@ -168,6 +168,7 @@ mean over the same five maps and seats:
 | as the game is | 18 | 7,092 | 116 |
 | NEO order | 7 | 7,213 | 125 |
 | NEO order and this rule | 10 | 7,426 | 115 |
+| the same, priorities set by hand decide first | 5 | 7,538 | 116 |
 
 The rule gives 4.7 % more goods than the unchanged game (difference 334,
 standard error about 140). The gain is uneven: +13 % on seat plan 17, +8 % on
@@ -176,9 +177,14 @@ standard error about 140). The gain is uneven: +13 % on seat plan 17, +8 % on
 do not separate the rule from the NEO order, because the rule was only run
 together with it.
 
+Priorities set by hand (last row of the table): a request marked as urgent, or
+one below such a mark, never steps back for an ordinary one, and an ordinary one
+steps back for it even when its own job lacks nothing else
+(`GoldLabNeo::TaskIntent`, `LabIntent`). AI players set such marks too, so the
+lab does exercise this path. The gain stays; whether it is larger than without
+this change cannot be told from five matches.
+
 Open before it can be used outside the lab:
 
-- The rule does not know the priorities a player sets by hand. A request marked
-  as urgent must never step back for an ordinary one.
 - History editions (Ubisoft, Steam) need the same rule, and a room has to show
   equal turn checksums on all computers. Neither has been done.

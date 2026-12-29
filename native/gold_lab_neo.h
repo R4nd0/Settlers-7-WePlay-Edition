@@ -92,6 +92,18 @@ inline bool Begin(Binding::World& world) {
     return true;
 }
 
+// The individual priority of a request: its own mark or the nearest one above it (as in Ledger::Key).
+inline int TaskIntent(uintptr_t task) {
+    for (unsigned depth = 0; task && depth < 32; ++depth) {
+        const uint32_t id = *reinterpret_cast<const uint32_t*>(task + 8);
+        const auto& mark = ledger.marks[id & 65535u];
+        if (ledger.enabled && mark.Matches(id, *reinterpret_cast<const uint32_t*>(task + 0x2c), static_cast<uint32_t>(task)))
+            return static_cast<int>(mark.intent);
+        task = *reinterpret_cast<const uint32_t*>(task + 0x38);
+    }
+    return 0;
+}
+
 inline uint32_t Decide(const Binding::World& world, const Binding::Request& left, const Binding::Request& right, bool consumer) {
     const uint32_t result = ledger.Compare(world, left, right, consumer);
     if (result > 1) { ++excluded; return 2; }
