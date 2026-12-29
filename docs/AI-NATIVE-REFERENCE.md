@@ -342,8 +342,23 @@ is demolished as well.
 `MaxOrders` (plan +58) comes from a table by the number of generals, `[10, 5, 3, 1, 1, 1]`
 (`0xf18bb0`), not from the XML; the XML of the plan holds the `SettlerList` only. An order
 that lacks a weapon, a horse or a free housing place stays in the book. The book was full in
-50 to 88 % of the samples of twelve lab matches (Gold, December 29, 2026), mostly with
-musketeers waiting for weapons.
+50 to 88 % of the samples of twelve lab matches (Gold, December 29, 2026).
+
+Every order is an `ELLog::CProductionTask` (`0xf4c74c`) with one `CRequestTask` (`0xf4c684`) per
+unit of a good. Queues: `[[gLogic+0x150]+4] + player x 0xe0 + type x 12 + 0x28` (list; type 1
+soldiers, 2 clerics, 3 merchants), at most 20 orders each (`0x10999ac`). Request fields: state +4,
+player +34, good +4c. States, matched with the stock of coins: 0 and 4 no unit yet, 3, 5 and 6 unit
+found and on its way, 1 delivered.
+
+| Soldier | Recipe A | Recipe B |
+|---|---|---|
+| Pikeman | 3 coins, 1 plain food | 1 coin, 1 weapon |
+| Musketeer | 4 coins, 1 fancy food | 2 coins, 2 coal, 1 weapon |
+
+`FindTrainBuilding` (`0xb41190`) takes the recipe with the lowest sum of `Value` when the order is
+placed. In five matches most open orders missed coins, then weapons. Orders do hold goods that
+others need, but pooling them would have completed hardly more orders, except for Kingfredo. So the
+coins decide how fast an army grows, not the length of the order book.
 
 The weights hold only while `<General>SiegeWeaponNeed` is 0. Above 0 (`0xb165f0`) every type with
 siege power (entry +28: musketeer 2.5, cannon 5.2, pikeman 0) gets the share `need / power`, which
@@ -597,6 +612,19 @@ the plan by the type of the victory point:
 `Config\AI\<folder>\VPGoals\<name of the victory point>.xml` (root `VPGoal`, with
 `Config` → `MinValidity` and `PlanConfig`). The stock strategies ship no such
 folder. In the code read so far the file reaches only the statistic plans.
+
+**Why a plan is refused.** The placement helpers write a reason as text to plan +0x24, also in the
+release build. Read from running matches it answers most questions about a goal that does nothing:
+
+| Text | Meaning |
+|---|---|
+| `Goods not available` | an ingredient has no free stock and its production is below 1.2 x consumption |
+| `Inefficient workshops present` | the workshops of this kind work at less than 75 % on average (`0xb40170`) |
+| `Requirements are to expensive`, `Gain to cost ratio insufficient` | needed ingredients cost more than the product, or more than half of it |
+| `Producer already in planning` | another plan is about to place the same workshop |
+| `Cannot be payed` | building material or tool missing |
+| `production rate sufficient`, `to many already in progress`, `Blueprint not available` | as written |
+| `Unknown` | never evaluated |
 
 **Rewards** (`CPlanUseReward`): open rewards first, the one with the highest value;
 then the prestige unlock whose preference `<Name>BPPrefValue` is highest.

@@ -36,6 +36,7 @@
 --   upgrades,turn,team,group,count,max_level,max_possible,upgradable   (church, stronghold, branch office, cathedral)
 --   upgradecost,turn,team,group,cost    (lab probe: GetBuildingUpgradeCost while an upgrade is possible)
 --   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
+--   goodid,turn,id,name                             (once; the numbers used by the site rows and the native code)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
 local teams
@@ -761,7 +762,12 @@ return function()
         teams = {}
         guarded(lines, turn, "players", function() teams = discoverTeams(lines, turn) end)
     end
-    if not goods then guarded(lines, turn, "goods-list", function() goods = goodList() end) end
+    if not goods then
+        guarded(lines, turn, "goods-list", function()
+            goods = goodList()
+            for _, good in ipairs(goods) do row(lines, {"goodid", turn, good.id, good.name}) end
+        end)
+    end
     if goods then guarded(lines, turn, "goods", function() sampleGoods(lines, turn) end) end
     guarded(lines, turn, "tech", function() sampleTechnologies(lines, turn) end)
     guarded(lines, turn, "trade", function() sampleTrade(lines, turn) end)
