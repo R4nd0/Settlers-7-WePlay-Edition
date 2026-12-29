@@ -29,6 +29,7 @@
 #if defined(S7_PLATFORM_INDEPENDENT) && defined(S7_LOCAL_NETWORK_PUMP)
 #include "crossplay_configuration_observer.h"
 #endif
+#include "request_task_guard.h"
 #include "ai_catalog_unlock.h"
 #include "runtime_config.h"
 #include "local_connect_policy.h"
@@ -1665,6 +1666,10 @@ bool InitializeOfflineBootstrap(const OfflineBootstrapConfig& config) {
         return false;
     }
     if (!WePlayAICatalog::Install(steam_history ? 3u : 2u)) Stop(PatchFailure);
+    // Not fatal: without the guard the same situation ends in a crash, so copies cannot drift apart.
+    ReportLocalStatus(RequestTaskGuard::Install(steam_history ? RequestTaskGuard::Edition::SteamHistory
+                                                              : RequestTaskGuard::Edition::UbisoftHistory, image_base)
+                          ? "request-task-guard-installed" : "request-task-guard-unavailable");
 #ifdef S7_PLATFORM_INDEPENDENT
     if (steam_history && !SteamLocalFacade::Install(image_base,bootstrap_thread.load())) Stop(PatchFailure);
 #endif

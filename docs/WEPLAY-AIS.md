@@ -851,6 +851,38 @@ For the first point a tested method exists: lab switch `WEPLAY_REPLACE_SHARED_GO
 - **Goal policies without effect.** `_goal_policies` for `ResearchTech`, `TrainGenerals`,
   `GarrisonClerics` and `SendExpeditions` are ignored, because these goals use `DefaultONE`.
 
+### A rare crash of the game itself (found December 29, 2026)
+
+Gold lab matches ended now and then with an access violation at the same place, with old and new
+packs: 5 of about 500 matches with the packs up to rc4.22, and 5 of 21 matches with the play styles
+below on Twin Peaks, where almost all of the later cases happened. The figures are too small to say
+how much more often it happens with the play styles.
+
+**Cause (Gold, read in the code and recorded in one lab match).** `ELLog::CRequestTask` (vtable
+`0xf4c684`) is a transport order. In its update (`0x949ed0`) it may take a workplace that another
+order has reserved (`0x91f350`; a house: `0x91f060`). The game compares the priorities of both orders
+(`0x907d90`), releases the reservation and resets the other order. A reset deletes all sub-orders, and
+their sub-orders. If the asking order is one of them, it is deleted inside its own update, which then
+calls `0x94a145` on freed memory. The game does not check for this case. The recorded match shows the
+order that takes a reservation and its deletion through nested resets
+(`0x946dbf` -> `0x946d52` -> `0x909c58`, seven levels recorded, the first one cut off).
+
+**The other editions.** Ubisoft has the same functions without the check (`0x7a8830`, `0x794800`,
+`0x77f6e0`). Steam has the same code 0x230 bytes earlier in the places compared so far. A crash there
+was not observed.
+
+**Guard:** `native/request_task_guard.h`, for all three editions. The four functions that take a
+reservation also refuse a parent of the asking order; the order tries again later, as after every
+other refusal. It reads only the parent pointers of the orders. A match in which this never happens
+runs as before, and a copy without the guard crashes in the same turn, so the guard cannot be the
+reason for a desync. It checks every call before it changes one and installs nothing on a mismatch.
+Fixture: `native/request_task_guard_tests.cpp`. The "stale entity guard" of the lab adapter covers
+another place.
+
+The lab adapter names the deleting code after such a crash (`ReportDeletion` in
+`native/gold_ai_extensions.h`). Two build switches measure the original behaviour:
+`S7_REQUEST_TASK_GUARD_OFF` and `S7_REQUEST_TASK_GUARD_OBSERVE`.
+
 ### Final state of the five AIs
 
 Shipped as XML only (no Lua policies); lab switches stay off: `WEPLAY_EARLY_GOLDSMITH`,

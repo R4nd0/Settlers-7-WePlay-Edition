@@ -91,6 +91,7 @@ try {
         Compile-Native @((Join-Path $nativeSource 'lab_priority_audit_tests.cpp'), '/Fe:lab_priority_audit_tests.exe')
     }
     Compile-Native @((Join-Path $nativeSource 'castle_profile_tests.cpp'), '/Fe:castle_profile_tests.exe')
+    Compile-Native @((Join-Path $nativeSource 'request_task_guard_tests.cpp'), '/Fe:request_task_guard_tests.exe')
     Compile-Native @((Join-Path $nativeSource 'castle_wire_tests.cpp'), '/Fe:castle_wire_tests.exe')
     Compile-Native @((Join-Path $nativeSource 'local_platform.cpp'), (Join-Path $nativeSource 'local_platform_tests.cpp'), '/Fe:local_platform_tests.exe')
     Compile-Native @('/LD', '/DS7_GUARD_TESTING', (Join-Path $nativeSource 'network_guard.cpp'), (Join-Path $nativeSource 'network_guard_test_exports.cpp'), '/Fe:network_guard_test.dll', '/link','ws2_32.lib','winhttp.lib','shell32.lib')

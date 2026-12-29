@@ -22,6 +22,8 @@
 // Not part of any release adapter; saved games would reload these classes as
 // their original base classes.
 
+#include <intrin.h>
+#include "request_task_guard.h"
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
@@ -328,11 +330,106 @@ inline bool CopyVtable(uintptr_t base, uintptr_t rva, const uintptr_t (&expected
 // the stack) through the lab channel and waits a few seconds so the runner,
 // which reads the channel every three seconds, receives them before the
 // process ends. Faults inside the guarded plan calls are reported the same way.
+// Remembers which code deleted the last transport orders, so that a crash can name it. The hook sits in
+// entry 0 (the deleting destructor) of the vtable of ELLog::CRequestTask and changes nothing else.
+constexpr uintptr_t RequestTaskVtableRva = 0xb4c684, RequestTaskDeleteRva = 0x547f50;
+constexpr unsigned DeletionCount = 4096, DeletionCallers = 21;
+struct Deletion { uintptr_t task; uint32_t id, parent, parentId; uintptr_t callers[DeletionCallers]; };
+inline Deletion deletions[DeletionCount] = {};
+inline volatile LONG deletionCount = 0;
+using DeleteTask = void*(__thiscall*)(void* task, unsigned flags);
+inline DeleteTask originalDelete = nullptr;
+
+inline void* __fastcall DeleteTaskHook(void* task, void*, unsigned flags) {
+    auto& entry = deletions[static_cast<unsigned>(InterlockedIncrement(&deletionCount)) % DeletionCount];
+    const auto* words = static_cast<const uint32_t*>(task);
+    entry = {};
+    entry.task = reinterpret_cast<uintptr_t>(task);
+    entry.id = words[2];
+    entry.parent = words[0x38 / 4];
+    if (entry.parent) entry.parentId = reinterpret_cast<const uint32_t*>(entry.parent)[2];
+    const auto* stack = reinterpret_cast<const uintptr_t*>(_AddressOfReturnAddress());
+    const auto* limit = reinterpret_cast<const uintptr_t*>(reinterpret_cast<const NT_TIB*>(NtCurrentTeb())->StackBase);
+    unsigned found = 0;
+    for (unsigned i = 0; i < 400 && stack + i < limit && found < DeletionCallers; ++i) {
+        const uintptr_t value = stack[i];
+        // Only return addresses: the bytes before them are a near or an indirect call.
+        if (value < image + 0x1000 || value >= image + 0xb00000) continue;
+        const auto* code = reinterpret_cast<const unsigned char*>(value);
+        if (code[-5] == 0xe8 || (code[-2] == 0xff && (code[-1] & 0x38) == 0x10) || (code[-3] == 0xff && (code[-2] & 0x38) == 0x10)
+            || (code[-6] == 0xff && (code[-5] & 0x38) == 0x10))
+            entry.callers[found++] = value - image;
+    }
+    return originalDelete(task, flags);
+}
+
+inline bool WatchDeletions(uintptr_t base) {
+    auto* slot = reinterpret_cast<uintptr_t*>(base + RequestTaskVtableRva);
+    if (*slot != base + RequestTaskDeleteRva) return false;
+    originalDelete = reinterpret_cast<DeleteTask>(*slot);
+    return Patch(slot, reinterpret_cast<uintptr_t>(&DeleteTaskHook));
+}
+
+inline void ReportDeletion(uintptr_t task) {
+    char line[ReportSlotSize - 32];
+    const LONG last = deletionCount;
+    for (LONG back = 0; back < static_cast<LONG>(DeletionCount) && back < last; ++back) {
+        const auto& entry = deletions[static_cast<unsigned>(last - back) % DeletionCount];
+        if (entry.task != task) continue;
+        _snprintf_s(line, sizeof(line), _TRUNCATE, "deleted %ld ago id %lx parent %lx id %lx\n", back,
+                    static_cast<unsigned long>(entry.id), static_cast<unsigned long>(entry.parent),
+                    static_cast<unsigned long>(entry.parentId));
+        Report(line);
+        for (unsigned part = 0; part < 3; ++part) {
+            int length = _snprintf_s(line, sizeof(line), _TRUNCATE, "deleted by %u", part);
+            for (unsigned i = 0; i < 7; ++i)
+                length += _snprintf_s(line + length, sizeof(line) - length, _TRUNCATE, " %lx",
+                                      static_cast<unsigned long>(entry.callers[part * 7 + i]));
+            strcat_s(line, "\n");
+            Report(line);
+        }
+        return;
+    }
+    Report("deletion not recorded\n");
+}
+
+// The rare crash in the update of a transport order (ELLog::CRequestTask, docs/WEPLAY-AIS.md):
+// the function at RVA 0x549ed0 calls slot 0x44 of an object that is gone. Reports the message it
+// was working on (kind and good), its result so far and the first words of the object's memory.
+inline void ReportRequestTaskFault(const CONTEXT& context) {
+    const auto* stack = reinterpret_cast<const uintptr_t*>(context.Esp);
+    char line[ReportSlotSize - 32];
+    __try {
+        if (context.Eip != 0 || stack[0] != image + 0x54a147) return;
+        const auto* frame = reinterpret_cast<const unsigned char*>(context.Ebp);
+        const auto* message = *reinterpret_cast<const uintptr_t* const*>(frame + 0xc);
+        const auto* task = reinterpret_cast<const uintptr_t*>(context.Ebx);
+        ReportDeletion(context.Ebx);
+        _snprintf_s(line, sizeof(line), _TRUNCATE, "request take %x from %lx place %lx reservation %lx\n",
+                    static_cast<unsigned>(message[7] & 0xff), static_cast<unsigned long>(message[8]),
+                    static_cast<unsigned long>(message[2]), static_cast<unsigned long>(message[9]));
+        Report(line);
+        _snprintf_s(line, sizeof(line), _TRUNCATE, "request kind %lx type %lx done %x gone %x task %lx\n",
+                    static_cast<unsigned long>(message[0]), static_cast<unsigned long>(message[1]), frame[0xb],
+                    frame[-1], static_cast<unsigned long>(context.Ebx));
+        Report(line);
+        int length = _snprintf_s(line, sizeof(line), _TRUNCATE, "request memory");
+        for (int i = 0; i < 8; ++i)
+            length += _snprintf_s(line + length, sizeof(line) - length, _TRUNCATE, " %lx",
+                                  static_cast<unsigned long>(task[i]));
+        strcat_s(line, "\n");
+        Report(line);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Report("request task not readable\n");
+    }
+}
+
 inline volatile LONG faultReports = 0;
 inline LONG CALLBACK FaultReporter(EXCEPTION_POINTERS* info) {
     if (info->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
     const LONG number = InterlockedIncrement(&faultReports);
     if (number > 4) return EXCEPTION_CONTINUE_SEARCH;
+    ReportRequestTaskFault(*info->ContextRecord);
     const uintptr_t text = image + 0x1000, end = image + 0xb00000;
     const auto address = reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress);
     char line[ReportSlotSize - 32];
@@ -391,6 +488,15 @@ inline bool PatchStaleEntityLookups(uintptr_t base) {
     return true;
 }
 
+inline volatile LONG parentTakes = 0;
+inline void ReportParentTake(uint32_t from, uint32_t asking) {
+    const LONG number = InterlockedIncrement(&parentTakes);
+    char line[ReportSlotSize - 32];
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "parent take %ld from %lx asking %lx\n", number,
+                static_cast<unsigned long>(from), static_cast<unsigned long>(asking));
+    if (number <= 200) Report(line);
+}
+
 // Runs before the game's static initializers: the factory singleton does not
 // exist yet, so the class ids are resolved lazily on first use.
 inline bool Install(uintptr_t base) {
@@ -420,6 +526,11 @@ inline bool Install(uintptr_t base) {
         && Patch(&table[6], reinterpret_cast<uintptr_t>(&OtherHook));
     AddVectoredExceptionHandler(0, &FaultReporter);
     Report(PatchStaleEntityLookups(base) ? "stale entity guard installed\n" : "stale entity guard failed\n");
+    Report(WatchDeletions(base) ? "deletion watch installed\n" : "deletion watch failed\n");
+#ifndef S7_REQUEST_TASK_GUARD_OFF  // lab: the original comparison, to measure the crash itself
+    RequestTaskGuard::notify = &ReportParentTake;
+    Report(RequestTaskGuard::Install(RequestTaskGuard::Edition::Gold, base) ? "request task guard installed\n" : "request task guard failed\n");
+#endif
     Report(patched ? "native extensions installed\n" : "native extensions failed\n");
     return patched;
 }
