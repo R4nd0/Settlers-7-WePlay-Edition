@@ -69,7 +69,6 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
         telemetry=True, policies=True, roster=DEFAULT_ROSTER, max_minutes=None, map_name=MAP,
         stalemate_turns=None, town_focus=None, teams=None, global_script=None, max_turns=None):
     roster = tuple(roster)
-    kingfredo_slot = roster.index('Kingfredo') + 1 if 'Kingfredo' in roster else None
     source = hidden_lab.game_copy(source)
     case = game.lab_path(case)
     adapter_directory = game.lab_path(adapter_directory)
@@ -230,16 +229,16 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                         (case / 'clock.private.json').write_text(json.dumps(observed) + '\n', encoding='utf-8')
                         previous_clock = observed
                         turn = observed['turn']
-                        if (capacity_available and kingfredo_slot and turn < 0xFFFFFFFF
-                                and turn >= capacity_turn + POPULATION_EVERY_TURNS):
-                            try:
-                                capacity = clock.population(kingfredo_slot)
-                            except OSError:
-                                capacity = None
-                            if capacity:
-                                with (case / 'population.private.jsonl').open('a', encoding='utf-8') as stream:
-                                    stream.write(json.dumps(dict(turn=turn, slot=kingfredo_slot, **capacity)) + '\n')
-                                capacity_turn = turn
+                        if capacity_available and turn < 0xFFFFFFFF and turn >= capacity_turn + POPULATION_EVERY_TURNS:
+                            for slot in range(1, len(roster) + 1):
+                                try:
+                                    capacity = clock.population(slot)
+                                except OSError:
+                                    capacity = None
+                                if capacity:
+                                    with (case / 'population.private.jsonl').open('a', encoding='utf-8') as stream:
+                                        stream.write(json.dumps(dict(turn=turn, slot=slot, **capacity)) + '\n')
+                                    capacity_turn = turn
                 if time.monotonic() - channel_read >= CHANNEL_SECONDS:
                     channel_read = time.monotonic()
                     try:

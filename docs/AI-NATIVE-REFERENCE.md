@@ -229,7 +229,7 @@ preferences that analyzers and plans read (`<Good>PrefStock`, `<Good>PrefValue`,
 ### Goal object (0x68 bytes)
 
 +04 flags (1 valid, 2 active, 4 disabled), +08 significance, +0c last update,
-+10 player, +14 plan vector, +24 selected plan, +28 valid plans, +38/+3c penalty
++10 player, +14 plan vector (begin +18, end +1c), +24 selected plan, +28 valid plans, +38/+3c penalty
 start/duration, +40 `MinValidity`, +44 decision variable, +48 preference (always 0),
 +4c debug name, +5c goal id, +64 fuzzy module.
 
@@ -335,6 +335,44 @@ free slot at an existing base building first. If the slot is not good enough it
 places a new base building, connects it and compares: if the old slot is still
 better, the new building is demolished again. A building that cannot be connected
 is demolished as well.
+
+### Soldier orders: the order book
+
+`CPlanTrainUnit` (`0xf5f1d0`) stops ordering when its general has too many open orders:
+`MaxOrders` (plan +58) comes from a table by the number of generals, `[10, 5, 3, 1, 1, 1]`
+(`0xf18bb0`), not from the XML; the XML of the plan holds the `SettlerList` only. An order
+that lacks a weapon, a horse or a free housing place stays in the book. The book was full in
+50 to 88 % of the samples of twelve lab matches (Gold, December 29, 2026), mostly with
+musketeers waiting for weapons.
+
+The weights hold only while `<General>SiegeWeaponNeed` is 0. Above 0 (`0xb165f0`) every type with
+siege power (entry +28: musketeer 2.5, cannon 5.2, pikeman 0) gets the share `need / power`, which
+outweighs the others. Without cannons all new orders go to musketeers, whatever their weight: seen
+with weights 8 to 1 for pikemen. An AI without weapons should have no `Musketeer` in its list.
+
+`Config/AI/<strategy>/UnitTrainingPlans/<General>.xml` replaces the shared file of the same
+name. The first general of every lab match used the weights of `DefaultGeneral.xml`. Army value per soldier, from a regression over 1,456 telemetry
+rows: pikeman 0.96, musketeer 1.48, cavalier 2.02, cannon 2.97.
+
+### Building sites: when a builder comes
+
+Read in `ELLog::CConstructionTask` (`0xf4c7e4`, update `0x950b60`) and measured with the `site`
+rows of `match_telemetry.lua`:
+
+1. The site creates one request per missing unit of planks, stone and so on. Every free unit is
+   reserved for one request.
+2. A builder is assigned only when **all** requests of the site have a unit. A work yard also
+   needs its finished base building.
+3. So the planks in stock can be spread over many sites while no site is complete and the
+   builders are idle. `<Good>Stock` counts the reserved units; `<Good>Requests` is the demand.
+
+Consequences for goals: a stock target below the reserved amount never asks for more
+production, and more builders do not help while material is short. Upgrades of the church, the
+stronghold and the branch office reserve ten planks and ten stone each. The loose cost rule lets
+an AI open any number of sites.
+
+Housing has its own limit: `CPlacementHelperPopulation` (`0xb327f0`) refuses a residence while
+three are in progress.
 
 ## 7. Clerics and traders
 
@@ -562,6 +600,23 @@ folder. In the code read so far the file reaches only the statistic plans.
 
 **Rewards** (`CPlanUseReward`): open rewards first, the one with the highest value;
 then the prestige unlock whose preference `<Name>BPPrefValue` is highest.
+Only unlocks that are available now are compared (`0x6922a0`), so a high preference
+does nothing while the prerequisite is missing. The tree, read from a running Gold match
+(table `[gProfiles+0x188]+0xa5c`, 20 bytes per unlock, first field = prerequisite):
+
+| Unlock | Needs |
+|---|---|
+| `Consumers`, `StreetUpgrade`, `Constructor` | nothing |
+| `StrongholdUpgrade`, `BranchOfficeUpgrade`, `ChurchUpgrade` | `Consumers` |
+| `CathedralUpgrade` | `ChurchUpgrade` |
+| `StorehouseUpgrade`, `Geologist` | `StreetUpgrade` |
+| `ResidenceUpgrade`, `ForestClearance` | `Constructor` |
+| `FortificationUpgrade` | `ResidenceUpgrade` |
+
+To get an unlock early, raise its prerequisite as well. The population goal prefers an
+upgrade to a new residence by itself: `CPlanUpgradeBaseBuilding` rates 1.0 while fewer than
+two of its upgrades run, `CPlacementHelperPopulation` 0.5 while fewer than three
+residences are in progress. What was missing was the unlock.
 
 ## 12. Events and Lua
 

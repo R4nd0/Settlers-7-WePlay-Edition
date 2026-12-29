@@ -87,6 +87,32 @@ class PackTests(unittest.TestCase):
             self.assertFalse(extra, folder)
             self.assertLessEqual(set(style.core), high, folder)
 
+    def test_one_builders_goal_and_house_upgrades_before_the_street(self):
+        import play_styles
+        for folder in play_styles.STYLES:
+            builders = [name for name, goal in self.goals[folder].items()
+                        if goal.find("PlanList/Plan[@classname='EAI::CPlanUpgradeConstructor']") is not None]
+            self.assertEqual(builders, ["Constructor"], folder)
+            values = dict(re.findall(rb"<Name>(\w+)</Name>\s*<Value>([\d.]+)f?</Value>",
+                                     self.pack.read(f"Config/AI/{folder}/Preferences.xml")))
+            self.assertEqual(values[b"ResidenceUpgradeBPPrefValue"], b"0.985", folder)
+            self.assertLess(values[b"StreetUpgradeBPPrefValue"], b"0.985", folder)
+            # The prestige tree offers the house upgrade only after the builders' unlock.
+            self.assertGreater(values[b"ConstructorBPPrefValue"], b"0.985", folder)
+
+    def test_upgrades_wait_for_planks(self):
+        import play_styles
+        for folder, style in play_styles.STYLES.items():
+            for name in style.waits_for_planks:
+                rules = self.goals[folder][name].findall("Config/RuleSet/RuleSetup/Rule/Antecedent")
+                self.assertTrue(rules, (folder, name))
+                for antecedent in rules:
+                    self.assertIn(r"PlankRequests\\Few", [term.text for term in antecedent.iter("Name")], (folder, name))
+
+    def test_lord_george_orders_no_musketeers(self):
+        plan = ET.fromstring(self.pack.read("Config/AI/LordGeorgeII/UnitTrainingPlans/DefaultGeneral.xml"))
+        self.assertEqual([s.findtext("ProfileGroup") for s in plan.iter("Settler")], ["Pikeman", "Cavalier", "Cannon"])
+
     def test_dead_goal_weights_are_gone_and_only_lady_ute_is_defensive(self):
         import play_styles
         for folder in play_styles.STYLES:

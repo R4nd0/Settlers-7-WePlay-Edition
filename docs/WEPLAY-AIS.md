@@ -933,6 +933,34 @@ within the hour. One match says nothing, the difference between two equal line-u
 | Lord George II | garments 25 -> 52, merchants 18 -> 28, prestige 26 -> 43 | coins 100 -> 68 |
 | Lady Ute | no clerics, soldiers 25 -> 29, prestige 42 -> 47 | sectors 6.0 -> 5.3 |
 
+**Housing and building material (lab packs `style-3` to `style-7`, December 29, 2026).** Added after the
+strength series above, so its numbers do not cover these rules:
+
+- Residences and noble residences are upgraded before new ones are built (owner). The population goal
+  prefers the upgrade by itself; it lacked the prestige unlock. Order now: `Consumers` (then church or
+  stronghold for the three with that style), `Constructor`, `ResidenceUpgrade`, `StreetUpgrade`,
+  `Geologist`. The geologist comes two unlocks later than before.
+- Housing is wanted from about 28 free places down (`FREE_PLACES`), not from 16.
+- Upgrades that bind ten planks and ten stone wait while many planks are on order; more sawmills and
+  woodcutters. Lord George II is exempt.
+- One builders' goal per AI. Lord George II orders no musketeers, he has no weapons.
+- The coin goal of Queen Marry X and Lord George II no longer waits for a delivery quest.
+
+Observed in five matches with `style-7`: first house upgrade at turn 6,000 to 21,000 (before: 12,000 to
+never), and 24 to 42 free places at turn 35,000, where Queen Marry X and Lady Ute had none in the five
+matches with `style-4`.
+
+| AI | Population limit at turn 35,000, `style-2` | `style-7` |
+| --- | --- | --- |
+| Kingfredo | 161 | 171 |
+| Queen Marry X | 114 | 134 |
+| Highpriest Fab | 141 | 166 |
+| Lord George II | 146 | 153 |
+
+**No gain in victory points is shown.** On the same five line-ups: `style-2` +0.76 (17 matches, standard
+deviation 2.6), `style-7` +0.40 (5 matches, 2.2). Five matches cannot show a difference below about two
+points. With free housing the AIs still train only about one soldier per 1,000 turns.
+
 **Mixed rooms (December 29, 2026).** Lab rooms over loopback on Twin Peaks, with the guard, the
 play styles in every copy and the rounding fix of branch `claude/room-leaver`. All replays held equal
 turn checksums; every player gave commands at the start.

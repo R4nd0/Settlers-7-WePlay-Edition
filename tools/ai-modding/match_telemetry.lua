@@ -30,6 +30,8 @@
 --   storehouses,turn,team,sector:count;...           (sector of every storehouse and castle; on every change)
 --   staffing,turn,team,group,count,staffed            (toolmakers, smelters, iron/gold mines, mints, paper mills, bookbinderies, goldsmiths, stables, wheelmakers, weavers, tailors)
 --   bldgs,turn,team,standing,produced_total,free_sites,constructors,residences  (all buildings, completed so far, AI free sites)
+--   site,turn,team,group,age,constructor,progress,status,needed;...  (every building under construction, upgrade or repair; age in turns since first seen,
+--                                                    needed = good id=units still missing; u before the age = upgrade)
 --   prestige,turn,team,points,level,deployed,culture,used_culture   (Data.GetPrestige*, emitted on change)
 --   upgrades,turn,team,group,count,max_level,max_possible,upgradable   (church, stronghold, branch office, cathedral)
 --   upgradecost,turn,team,group,cost    (lab probe: GetBuildingUpgradeCost while an upgrade is possible)
@@ -414,7 +416,7 @@ local function sampleStaffing(lines, turn)
         local player = teams[team]
         if player then
             for _, name in ipairs({"ToolmakersShop", "IronSmelt", "IronMinersHut", "GoldMinersHut", "Coinage", "PaperMill", "Bookbindery",
-                    "GoldsmithsShop", "Stable", "WheelmakersShop", "WeavingMill", "TailorsShop"}) do
+                    "GoldsmithsShop", "Stable", "WheelmakersShop", "WeavingMill", "TailorsShop", "Sawmill"}) do
                 local total, staffed = 0, 0
                 for _, building in pairs(G.village.getBuildings(groups[name], player) or {}) do
                     if building.category == 13 then
@@ -441,6 +443,55 @@ local function sampleBuildings(lines, turn)
             local constructors = groups.Constructor and stats.GetSettlerCount(groups.Constructor, player, 0) or ""
             local residences = groups.Residence and count(G.village.getBuildings(groups.Residence, player)) or ""
             row(lines, {"bldgs", turn, team, standing, ok and tostring(produced) or "", free, constructors, residences})
+        end
+    end
+end
+
+-- Building sites that do not get finished: what do they wait for?
+local siteSeen, groupNames = {}, nil
+
+local function flat(value)
+    if type(value) ~= "table" then return tostring(value) end
+    local parts = {}
+    for key, item in pairs(value) do
+        parts[#parts + 1] = tostring(key) .. "=" .. flat(item)
+    end
+    table.sort(parts)
+    return "(" .. table.concat(parts, " ") .. ")"
+end
+
+local function sampleSites(lines, turn)
+    local groups, B = G.Data.Groups, G.Buildings
+    local function ask(call, kind, id)
+        if not call then return "-" end
+        local result = {_G.KingfredoProtect(call, kind, id)}
+        if not result[1] then return "?" end
+        local parts = {}
+        for index = 2, #result do parts[#parts + 1] = flat(result[index]) end
+        return table.concat(parts, ";")
+    end
+    if not groupNames then
+        groupNames = {}
+        for name, id in pairs(groups) do groupNames[id] = name end
+    end
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, building in pairs(G.village.getBuildings(groups.Building, player) or {}) do
+                local kind, id = building.category, building.id
+                local ok, finished = _G.KingfredoProtect(B.IsBuildingFinished, kind, id)
+                local ok2, busy = _G.KingfredoProtect(B.IsBuildingConstructionInProgress, kind, id)
+                local key = tostring(kind) .. ":" .. flat(id)
+                if not (ok and not finished or ok2 and busy) then
+                    siteSeen[key] = nil
+                else
+                    siteSeen[key] = siteSeen[key] or turn
+                    local good, group = _G.KingfredoProtect(B.GetBuildingProfileGroup, kind, id)
+                    row(lines, {"site", turn, team, good and groupNames[group] or tostring(group), (finished and "u" or "") .. (turn - siteSeen[key]),
+                        ask(B.GetAssignedConstructor, kind, id), ask(B.GetBuildingConstructionProgress, kind, id),
+                        ask(B.GetConstructionSiteStatus, kind, id), ask(B.GetBuildingConstructionNeededGoods, kind, id)})
+                end
+            end
         end
     end
 end
@@ -724,6 +775,7 @@ return function()
     guarded(lines, turn, "storehouses", function() sampleStorehouses(lines, turn) end)
     guarded(lines, turn, "staffing", function() sampleStaffing(lines, turn) end)
     guarded(lines, turn, "bldgs", function() sampleBuildings(lines, turn) end)
+    guarded(lines, turn, "sites", function() sampleSites(lines, turn) end)
     guarded(lines, turn, "prestige", function() samplePrestige(lines, turn) end)
     guarded(lines, turn, "upgrades", function() sampleUpgrades(lines, turn) end)
     guarded(lines, turn, "geology", function() sampleGeology(lines, turn) end)
