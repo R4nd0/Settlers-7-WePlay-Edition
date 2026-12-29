@@ -342,16 +342,48 @@ trade and army next, the rest last. Within a class the oldest goes first. A
 request older than 3,000 turns is never in the last class, and priorities set by
 hand decide before everything else.
 
-Goods made up to turn 32,500, difference to the unchanged game (24 matches):
+Lab switch `-LabShare` (needs `-LabComplete` and `-LabUrgent`) extends the rule of
+section 7: a request also steps back when its yard has other jobs in supply and a
+yard with fewer asks for the same good. The goods its job lacks besides this one
+and the jobs its yard has before it are added; the smaller sum gets the good.
 
-| | matches | difference | standard error |
-| --- | --- | --- | --- |
-| NEO order and the rule of section 7 | 20 | +5.0 % | 1.6 % |
-| the same with urgent goods first | 10 | +6.5 % | 1.9 % |
+Goods made, difference to the unchanged game (24 matches), same five seat plans:
 
-Against the rule of section 7 alone that is +1.5 % (standard error 2.0 %), so the
-extra gain is not proven. No faults in ten matches.
+| | matches | turn 20,000 | turn 30,000 | standard error at 30,000 |
+| --- | --- | --- | --- | --- |
+| NEO order and the rule of section 7 | 20 | +4.7 % | +4.8 % | 1.7 % |
+| the same, urgent goods first | 20 | +4.9 % | +5.9 % | 1.7 % |
+| the same, urgent goods first, reserves step back | 10 | +4.3 % | +4.2 % | 2.2 % |
+| the same, urgent goods first, carrier help (section 8) | 10 | +6.5 % | +7.6 % | 2.2 % |
 
-Also built, not measured yet: `-LabShare` (needs `-LabComplete` and `-LabUrgent`).
-A request also steps back when its yard has other jobs in supply and a yard with
-fewer asks for the same good.
+At turn 30,000 against the rule of section 7 alone: urgent first +1.0 % (standard
+error 1.8 %), with reserves -0.7 % (2.2 %), with carrier help +2.6 % (2.2 %). None
+of these is a proven extra gain. After 14 matches urgent first stood at +8.2 % at
+turn 32,500 and fell to +6.1 % after 20: with a spread of about 5 % between equal
+matches, ten matches per rule set cannot tell differences below 4 %.
+
+What did change: with carrier help a delivery takes 247 turns instead of 259 and
+waits 11 instead of 19 turns at stops. The yards work 30 to 33 % of the time under
+every rule set. No faults in 40 matches.
+
+Conclusion for AI realms: the rule of section 7 is the one proven gain. The best
+combination cannot be told apart from the estimated ceiling of section 6 (+9.7 %,
+standard error 2.8 %, four matches). Realms of human players with long ways have
+not been measured with any of the rules of sections 7 to 9.
+
+### Places for the rule of section 7 in the Ubisoft edition
+
+Read from the image, not built or tried. `0x7a7b10` is the counterpart of
+`0x9491e0`; the result has the same layout (+8 is the good).
+
+| | Gold | Ubisoft |
+| --- | --- | --- |
+| own storehouse | call at 0x94942e | call at 0x7a7d57 (`e8 b4 f1 ff ff` to 0x7a6f10) |
+| after the search among finished goods | in `LocalTaskChoice` | 0x7a7dcd (`83 7f 08 00 0f 85 f3 01 00 00`), task in esi, result in edi |
+| request: state, birth, player, parent | +4, +0x2c, +0x34, +0x38 | the same |
+| request: type of good | +0x4c | +0x48 |
+| job: list of requests | +0x40, +0x44 | +0x3c, +0x40 |
+| job: kind and number of the yard | +0x4c, +0x50 | +0x48, +0x4c |
+
+The same byte patterns were not found in the Steam program file on disk. Its
+places have to be read from the running game.
