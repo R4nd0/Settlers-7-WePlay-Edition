@@ -24,6 +24,9 @@
 
 #include <intrin.h>
 #include "request_task_guard.h"
+#ifdef S7_GOLD_LAB_NEO
+#include "gold_lab_neo.h"
+#endif
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
@@ -525,6 +528,9 @@ inline bool Install(uintptr_t base) {
         && Patch(&table[5], reinterpret_cast<uintptr_t>(&NameToIdHook))
         && Patch(&table[6], reinterpret_cast<uintptr_t>(&OtherHook));
     AddVectoredExceptionHandler(0, &FaultReporter);
+#ifdef S7_GOLD_LAB_NEO  // before the deletion watch, which changes a checked table
+    Report(GoldLabNeo::Install(base, &Report) ? "neo logistics installed\n" : "neo logistics failed\n");
+#endif
     Report(PatchStaleEntityLookups(base) ? "stale entity guard installed\n" : "stale entity guard failed\n");
     Report(WatchDeletions(base) ? "deletion watch installed\n" : "deletion watch failed\n");
 #ifndef S7_REQUEST_TASK_GUARD_OFF  // lab: the original comparison, to measure the crash itself

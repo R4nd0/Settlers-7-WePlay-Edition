@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$OutputDirectory,
       [string]$IsolatedLabExecutable,
       [switch]$LocalSimulation, [switch]$LocalLogin, [switch]$AccountLogin, [switch]$PlatformIndependent,
       [switch]$CrossplayRoomLobbyLab, [switch]$CrossplayRoomWorldLab, [switch]$CrossplayRoom,
-      [switch]$GoldBotLab)
+      [switch]$GoldBotLab, [switch]$LabNeo, [switch]$LabSources)
 $ErrorActionPreference = 'Stop'
 $nativeSource = $PSScriptRoot
 $nativeOutput = [System.IO.Path]::GetFullPath($OutputDirectory)
@@ -30,6 +30,10 @@ if ($CrossplayRoom -or $CrossplayRoomWorldLab) { $common += '/DS7_CROSSPLAY_ROOM
 if ($LocalSimulation) { $common += '/DS7_GOLD_LOCAL_SIMULATION' }
 if ($LocalLogin -or $AccountLogin) { $common += '/DS7_GOLD_LOCAL_LOGIN' }
 if ($AccountLogin) { $common += '/DS7_GOLD_ACCOUNT_LOGIN' }
+if ($LabNeo -and !$GoldBotLab) { throw 'LabNeo switches NEO logistics on in the Gold bot lab only.' }
+if ($LabSources -and !$GoldBotLab) { throw 'LabSources changes the source choice in the Gold bot lab only.' }
+if ($LabSources) { $common += '/DS7_GOLD_LAB_SOURCES' }
+if ($LabNeo) { $common += '/DS7_GOLD_LAB_NEO' }
 $standaloneSources = @()
 $productionSources = @()
 if ($GoldBotLab) {

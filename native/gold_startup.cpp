@@ -374,6 +374,28 @@ __declspec(noinline) bool __stdcall LocalAdvance(void* core_pointer) {
     local_step_active.store(0);
     return result;
 }
+#ifdef S7_GOLD_LAB_SOURCES
+void LabWeighWorkyard(void* task, unsigned int owner, unsigned int* result) {
+    static unsigned int asked = 0, stock = 0, nearer = 0;
+    std::array<unsigned int, 11> made{};
+    made[3] = made[4] = 0x7f7fffff;
+    local_choice_fallback(task, owner, made.data());
+    float stock_cost = 0, made_cost = 0;
+    memcpy(&stock_cost, result + 3, sizeof(float));
+    memcpy(&made_cost, made.data() + 3, sizeof(float));
+    ++asked;
+    if (result[2]) ++stock;
+    if (made[2] && (!result[2] || made_cost < stock_cost)) {
+        if (result[2]) ++nearer;
+        memcpy(result, made.data(), 44);
+    }
+    if (asked % 5000 == 0) {
+        char text[128];
+        snprintf(text, sizeof(text), "sources asked %u stock %u workyard nearer %u\n", asked, stock, nearer);
+        GoldAiExtensions::Report(text);
+    }
+}
+#endif
 // Gold already contains the actual transport searches. History calls these
 // locally instead of suspending CRequestTask until an old controller answers.
 // Enter only after Gold's owner lookup and preferred-parent-result checks.
@@ -399,7 +421,13 @@ __declspec(noinline) void __stdcall LocalTaskChoice(void* task, void* output, un
         memcpy(&current_cost, result + 3, sizeof(float));
         memcpy(&candidate_cost, candidate.data() + 3, sizeof(float));
         if (candidate_cost < current_cost) memcpy(output, candidate.data(), 44);
+#ifdef S7_GOLD_LAB_SOURCES
+        // The online original also weighed a workyard against finished goods
+        // that lie far away. The local choice asks it only without any goods.
+        LabWeighWorkyard(task, owner, result);
+#else
         if (!result[2]) local_choice_fallback(task, owner, output);
+#endif
     }
     local_step_active.store(0);
 }
