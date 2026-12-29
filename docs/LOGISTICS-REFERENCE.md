@@ -289,9 +289,25 @@ seat plan without this switch:
 "Without" on seat plan 13 already contains rule 1. On seat plan 17 it is the
 match with `-LabTake`. The columns are single matches.
 
-Carriers are therefore used better and goods wait less. Whether this makes more
-goods is not known yet: up to turn 32,500 rules 1 to 3 gave +2.6 % (two matches,
-standard error 3.7 %) and rules 1 to 4 +3.9 % (one match, 5.2 %) over the
-unchanged game, no more than the rule of section 7 alone.
+Carriers are therefore used better and goods wait less. It does **not** make more
+goods in AI realms. All five seat plans, goods up to turn 30,000:
+
+| | matches | difference to the unchanged game | standard error |
+| --- | --- | --- | --- |
+| NEO order and the rule of section 7 | 15 | +5.0 % | 1.6 % |
+| the same with rules 1 to 3 | 11 | +5.0 % | 1.7 % |
+| the same with rules 1 to 3 or 1 to 4 | 14 | +4.8 % | 1.7 % |
+
+With help against without: -0.2 % (standard error 1.7 %). The measuring variant
+of section 6 reaches +9.4 % at the same turn, so about half of the ceiling is
+used, all of it by the rule of section 7.
+
+What keeps the rest away are empty ways. Every trip of every carrier followed in
+two matches with rules 1 to 3 (`trips.py`, about 5 % faulty records from newly
+created carriers left out): empty ways are about as long as loaded ones. For the
+same loaded trips 27 to 40 % would be enough if every carrier could go from the
+end of one trip straight to the best next one. In the game each carrier belongs
+to one storehouse and has to return there. Late in a match this does not matter,
+as 25 of 130 carriers stand idle then.
 
 Not done: History editions, rooms, checksum comparison between computers.
