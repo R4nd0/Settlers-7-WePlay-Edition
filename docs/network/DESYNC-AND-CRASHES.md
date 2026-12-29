@@ -145,7 +145,7 @@ A save without its index in the LocalData folder is refused before the resume st
 | U `Settlers7R+0x8b92c2`, about 1 s after a guest left (`0xed68f0`, then `0xed4200` or `0xca01f0`) | freed session memory; seen once, not again in 12 later leaves | open |
 | U `0x00cb92be`, about 48 s after a room failed | guest left alone after a rejected setup | cured: the room ends with a message |
 | Null pointer in both clients after 17,987 equal turns | request with a priority entry that no longer exists | cured, the query skips it |
-| Jump to address 0 from `0x94a145` in Gold, any match with computer players, seen between turns 10,000 and 41,000 | a transport order takes the workplace of an order it belongs to; the reset of that order deletes the asking one inside its own update. Ubisoft has the same code (`0x7a8830`) | guarded in all three editions, `request_task_guard.h`; the Steam addresses are derived from Ubisoft |
+| Jump to address 0 from `0x94a145` in Gold, any match with computer players, seen between turns 10,000 and 41,000 | a transport order takes the workplace of an order it belongs to; the reset of that order deletes the asking one inside its own update. Ubisoft has the same code (`0x7a8830`) | guarded in all three editions, `request_task_guard.h`; its calls were found in running Steam, Ubisoft and Gold copies |
 | A multiplayer save cannot be loaded | an open seat at the start was saved as open | cured, it is recorded as closed |
 
 ## Limits
