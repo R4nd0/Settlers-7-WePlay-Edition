@@ -776,7 +776,6 @@ offsets over.** The Steam executable is encrypted on disk and is not mapped.
 
 * The case that the host leaves a crossplay room (section 13): somebody else would have to run
   the broker.
-* The changed packs of section 4 have not been played in a crossplay room.
 * Steam addresses: the executable is encrypted on disk.
-* Whether the packs get stronger without the doubled goals (section 4): needs a series.
+* How much of the gain of the play styles (WEPLAY-AIS.md) comes from the removed doubled goals (section 4).
 * Everything not marked as seen in game still needs a match.

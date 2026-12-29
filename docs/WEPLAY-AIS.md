@@ -869,8 +869,8 @@ order that takes a reservation and its deletion through nested resets
 (`0x946dbf` -> `0x946d52` -> `0x909c58`, seven levels recorded, the first one cut off).
 
 **The other editions.** Ubisoft has the same functions without the check (`0x7a8830`, `0x794800`,
-`0x77f6e0`). Steam has the same code 0x230 bytes earlier in the places compared so far. A crash there
-was not observed.
+`0x77f6e0`). Steam has the same code 0x230 bytes earlier: all five calls were found there in the running
+game. A crash was not observed in either.
 
 **Guard:** `native/request_task_guard.h`, for all three editions. The four functions that take a
 reservation also refuse a parent of the asking order; the order tries again later, as after every
@@ -932,6 +932,18 @@ within the hour. One match says nothing, the difference between two equal line-u
 | Highpriest Fab | soldiers 20 -> 25, prestige 37 -> 46 | |
 | Lord George II | garments 25 -> 52, merchants 18 -> 28, prestige 26 -> 43 | coins 100 -> 68 |
 | Lady Ute | no clerics, soldiers 25 -> 29, prestige 42 -> 47 | sectors 6.0 -> 5.3 |
+
+**Mixed rooms (December 29, 2026).** Lab rooms over loopback on Twin Peaks, with the guard, the
+play styles in every copy and the rounding fix of branch `claude/room-leaver`. All replays held equal
+turn checksums; every player gave commands at the start.
+
+| Host and guests | WePlay AIs | Equal turns |
+| --- | --- | --- |
+| Steam, Ubisoft, Gold | Lord George II | 4,044 |
+| Ubisoft, Gold | Kingfredo, Queen Marry X | 8,050 |
+| Gold, Steam | Highpriest Fab, Lady Ute | 8,039 |
+
+Not covered: longer matches, a reload with these packs, and rooms over the Internet.
 
 Builders grew from 3 to 4 to about 7 for Kingfredo, Lord George II and to 6 for Fab. The goal asks for
 that: its sets for `ConstructorCount` name six as normal (`constructor_goal` in `build_kingfredo.py`).
