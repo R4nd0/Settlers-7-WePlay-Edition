@@ -15,6 +15,7 @@
 #include "gold_startup.h"
 #include "gold_profile.h"
 #include "gold_graphics.h"
+#include "request_task_guard.h"
 #include "ai_catalog_unlock.h"
 #include "crossplay_diag.h"
 #ifdef S7_PLATFORM_INDEPENDENT
@@ -736,6 +737,10 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void* opaque) {
     if (!WePlayAICatalog::Install(1)) return 0;
 #ifdef S7_PLATFORM_INDEPENDENT
     UiRotationEngine::Install();
+#endif
+#ifndef S7_GOLD_BOT_LAB  // the lab installs it in GoldAiExtensions, with a report
+    // Not fatal: the game runs without the guard as it always did.
+    (void)RequestTaskGuard::Install(RequestTaskGuard::Edition::Gold, image);
 #endif
 #ifdef S7_GOLD_BOT_LAB
     // Lab-only native AI classes; a mismatch leaves the original factory untouched.

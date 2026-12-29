@@ -93,6 +93,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Gold logistics binding fixture build failed.' }
     & (Join-Path $nativeOutput 'gold_logistics_binding_tests.exe')
     if ($LASTEXITCODE -ne 0) { throw "Gold logistics binding fixtures failed ($LASTEXITCODE)." }
+    & cl.exe @common (Join-Path $nativeSource 'request_task_guard_tests.cpp') /Fe:request_task_guard_tests.exe /link /DYNAMICBASE /NXCOMPAT "/MANIFESTUAC:level='asInvoker' uiAccess='false'"
+    if ($LASTEXITCODE -ne 0) { throw 'Gold request task guard fixture build failed.' }
+    & (Join-Path $nativeOutput 'request_task_guard_tests.exe')
+    if ($LASTEXITCODE -ne 0) { throw "Gold request task guard fixtures failed ($LASTEXITCODE)." }
     & cl.exe @common (Join-Path $nativeSource 'crossplay_neo_agreement_tests.cpp') /Fe:crossplay_neo_agreement_tests.exe /link /DYNAMICBASE /NXCOMPAT "/MANIFESTUAC:level='asInvoker' uiAccess='false'"
     if ($LASTEXITCODE -ne 0) { throw 'Crossplay NEO agreement fixture build failed.' }
     & (Join-Path $nativeOutput 'crossplay_neo_agreement_tests.exe')
