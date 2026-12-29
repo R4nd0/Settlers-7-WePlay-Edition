@@ -30,6 +30,9 @@
 #ifdef S7_GOLD_LAB_NEO
 #include "gold_lab_neo.h"
 #endif
+#ifdef S7_GOLD_LAB_BOUND
+#include "gold_lab_bound.h"
+#endif
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
@@ -536,6 +539,9 @@ inline bool Install(uintptr_t base) {
 #ifdef S7_GOLD_LAB_HELP
     Report(GoldLabHelp::Install(base, &Report) ? "carrier help installed\n" : "carrier help failed\n");
 #endif
+#endif
+#ifdef S7_GOLD_LAB_BOUND
+    Report(GoldLabBound::Install(base) ? "MEASUREMENT ONLY: empty carriers walk fast\n" : "fast empty carriers failed\n");
 #endif
     Report(PatchStaleEntityLookups(base) ? "stale entity guard installed\n" : "stale entity guard failed\n");
     Report(WatchDeletions(base) ? "deletion watch installed\n" : "deletion watch failed\n");

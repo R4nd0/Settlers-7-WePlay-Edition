@@ -157,10 +157,33 @@ to be shipped) show what is lost by transport as a whole. Goods made up to turn
 | NEO order | 7 | 6,378 | +1.6 % | 2.3 % |
 | NEO order and the rule of section 7 | 15 | 6,593 | +5.0 % | 1.7 % |
 
-So better choices alone can win at most about 14 % in AI realms of this size, as
-no choice brings a good to its goal faster than that. The rule of section 7 also
-changes who gets a good, not only how it travels, so the two are not strictly
-parts of each other.
+The +14.2 % do not say what better choices could reach,
+as faster loaded ways are no choice. A second measuring variant
+(`-LabBound`, never for players) lets only carriers **without goods** walk twenty
+times as fast. Empty ways then cost almost nothing, loaded ways stay real:
+
+| Turn 32,500, difference to the unchanged game | matches | difference | standard error |
+| --- | --- | --- | --- |
+| empty ways almost free | 5 | 0.0 % | 2.6 % |
+| the same with NEO order and the rule of section 7 | 5 | +3.8 % | 2.6 % |
+| the same with the carrier help of section 8 as well | 4 | +9.7 % | 2.8 % |
+| for comparison: rule of section 7 alone, normal carriers | 15 | +5.0 % | 1.8 % |
+
+Empty ways alone are therefore not the loss. Only when carriers may also step in
+wherever goods wait does the free time turn into goods. About +10 % is the best
+estimate for the ceiling of all rules that only choose better, and 4 to 5 points
+of it lie above the rule of section 7 (difference 3.9 %, standard error 3.1 %, so
+not certain). One seat plan is missing in that row: its match failed to start
+three times.
+
+Two other reserves were counted in running matches and are small:
+
+- Exchanging booked goods between requests of the same player so that all ways
+  together are shortest would save 3.9 % of the distance (one match, straight
+  distances).
+- Of about 220 goods at their goal, 111 belong to complete jobs and wait only for
+  the workyard; 6 are locked for an incomplete job although another job asks for
+  the same good in vain (one match).
 
 ### What the carriers do
 

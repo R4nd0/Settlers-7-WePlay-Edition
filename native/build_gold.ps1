@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$OutputDirectory,
       [string]$IsolatedLabExecutable,
       [switch]$LocalSimulation, [switch]$LocalLogin, [switch]$AccountLogin, [switch]$PlatformIndependent,
       [switch]$CrossplayRoomLobbyLab, [switch]$CrossplayRoomWorldLab, [switch]$CrossplayRoom,
-      [switch]$GoldBotLab, [switch]$LabNeo, [switch]$LabSources, [switch]$LabComplete, [switch]$LabTake, [switch]$LabHelp)
+      [switch]$GoldBotLab, [switch]$LabNeo, [switch]$LabSources, [switch]$LabComplete, [switch]$LabTake, [switch]$LabHelp, [switch]$LabBound)
 $ErrorActionPreference = 'Stop'
 $nativeSource = $PSScriptRoot
 $nativeOutput = [System.IO.Path]::GetFullPath($OutputDirectory)
@@ -37,6 +37,8 @@ if ($LabComplete -and !$GoldBotLab) { throw 'LabComplete changes who gets a scar
 if ($LabComplete) { $common += '/DS7_GOLD_LAB_COMPLETE' }
 if ($LabTake -and !$GoldBotLab) { throw 'LabTake changes who may take a booked good in the Gold bot lab only.' }
 if ($LabTake) { $common += '/DS7_GOLD_LAB_TAKE' }
+if ($LabBound -and !$GoldBotLab) { throw 'LabBound is a measurement with fast empty carriers; Gold bot lab only, never for players.' }
+if ($LabBound) { $common += '/DS7_GOLD_LAB_BOUND' }
 if ($LabHelp -and !($GoldBotLab -and $LabNeo)) { throw 'LabHelp changes what carriers load; Gold bot lab with LabNeo only.' }
 if ($LabHelp) { $common += '/DS7_GOLD_LAB_HELP' }
 if ($LabNeo) { $common += '/DS7_GOLD_LAB_NEO' }
