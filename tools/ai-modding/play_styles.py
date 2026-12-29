@@ -14,10 +14,10 @@ their style (docs/AI-NATIVE-REFERENCE.md, sections 4 and 5):
   build_kingfredo.replace_shared_goals makes equal names replace each other.
 
 Lab, 2026-12-29: three builders until turn 16,000 to 27,000 left 2 to 4 sites waiting per builder,
-housing among them, and the ten places for soldier orders were full of musketeers without weapons.
+housing among them, and most open soldier orders missed coins, then weapons.
 An earlier unlock of the builders' lodge did not help, material was short. Therefore the own
 builders' goal replaces the shared one instead of running beside it, and Lord George II, who has no
-weapons, orders no musketeers (`no_recruits`). Lower weights do not help: while a general needs siege
+weapons and pays four coins for a musketeer, orders none (`no_recruits`). Lower weights do not help: while a general needs siege
 power, the plan gives every new order to the obtainable type that has some.
 
 Goals with the decision variable `DefaultONE` (research, expeditions, generals) ignore
@@ -114,7 +114,7 @@ STYLES = {
         drop_goods=CLERIC_GOODS,
         preferences={'MerchantPrefValue': '5.0f', 'TradePref': '2.0f', 'SciencePref': '0.0f'},
         ornaments=True,  # prestige level 5 opens the branch office upgrade
-        no_recruits=('Musketeer',), coin_quests=False),  # he never has weapons
+        no_recruits=('Musketeer',), coin_quests=False),  # no weapons: four coins each
     # Entrenches, retakes the land she needs, trades and does quests. No church.
     'LadyUte': Style(
         'LadyUte',

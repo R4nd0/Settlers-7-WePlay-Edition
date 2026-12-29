@@ -943,7 +943,8 @@ strength series above, so its numbers do not cover these rules:
 - Housing is wanted from about 28 free places down (`FREE_PLACES`), not from 16.
 - Upgrades that bind ten planks and ten stone wait while many planks are on order; more sawmills and
   woodcutters. Lord George II is exempt.
-- One builders' goal per AI. Lord George II orders no musketeers, he has no weapons.
+- One builders' goal per AI. Lord George II orders no musketeers. He makes no weapons, so each would
+  cost him four coins and a fancy food, and coins are what his army lacks.
 - The coin goal of Queen Marry X and Lord George II no longer waits for a delivery quest.
 
 Observed in five matches with `style-7`: first house upgrade at turn 6,000 to 21,000 (before: 12,000 to
@@ -957,9 +958,16 @@ matches with `style-4`.
 | Highpriest Fab | 141 | 166 |
 | Lord George II | 146 | 153 |
 
-**No gain in victory points is shown.** On the same five line-ups: `style-2` +0.76 (17 matches, standard
-deviation 2.6), `style-7` +0.40 (5 matches, 2.2). Five matches cannot show a difference below about two
-points. With free housing the AIs still train only about one soldier per 1,000 turns.
+**No gain in victory points is shown.** Our team minus the original AIs on the same five line-ups:
+
+| Pack | Matches | Mean | Standard deviation |
+| --- | --- | --- | --- |
+| `style-2` | 17 | +0.76 | 2.6 |
+| `style-7` | 12 | -0.17 | 2.7 |
+| `style-8` (gold and coal mines without waiting for a first one, both goals `High`; not kept) | 5 | 0.00 | 1.9 |
+
+The differences are inside the noise. With free housing the AIs still train only about one soldier per
+1,000 turns, because coins are short.
 
 **Mixed rooms (December 29, 2026).** Lab rooms over loopback on Twin Peaks, with the guard, the
 play styles in every copy and the rounding fix of branch `claude/room-leaver`. All replays held equal
