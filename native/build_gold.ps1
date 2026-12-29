@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$OutputDirectory,
       [string]$IsolatedLabExecutable,
       [switch]$LocalSimulation, [switch]$LocalLogin, [switch]$AccountLogin, [switch]$PlatformIndependent,
       [switch]$CrossplayRoomLobbyLab, [switch]$CrossplayRoomWorldLab, [switch]$CrossplayRoom,
-      [switch]$GoldBotLab, [switch]$LabNeo, [switch]$LabSources)
+      [switch]$GoldBotLab, [switch]$LabNeo, [switch]$LabSources, [switch]$LabComplete)
 $ErrorActionPreference = 'Stop'
 $nativeSource = $PSScriptRoot
 $nativeOutput = [System.IO.Path]::GetFullPath($OutputDirectory)
@@ -33,6 +33,8 @@ if ($AccountLogin) { $common += '/DS7_GOLD_ACCOUNT_LOGIN' }
 if ($LabNeo -and !$GoldBotLab) { throw 'LabNeo switches NEO logistics on in the Gold bot lab only.' }
 if ($LabSources -and !$GoldBotLab) { throw 'LabSources changes the source choice in the Gold bot lab only.' }
 if ($LabSources) { $common += '/DS7_GOLD_LAB_SOURCES' }
+if ($LabComplete -and !$GoldBotLab) { throw 'LabComplete changes who gets a scarce good in the Gold bot lab only.' }
+if ($LabComplete) { $common += '/DS7_GOLD_LAB_COMPLETE' }
 if ($LabNeo) { $common += '/DS7_GOLD_LAB_NEO' }
 $standaloneSources = @()
 $productionSources = @()

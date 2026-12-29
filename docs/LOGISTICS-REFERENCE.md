@@ -103,3 +103,63 @@ every 2,000 turns. `kept` counts comparisons it had to leave to the game.
 `-LabSources` brings back the comparison of section 2 and writes
 `sources asked N stock X workyard nearer Y`. Neither switch exists outside the
 lab build.
+
+## 6. What the measurements say
+
+Gold bot lab, 2026-12-29, matches of four AIs over at most 36,000 turns (one
+hour of game time). A turn is 100 ms of game time.
+
+Every delivery followed in six matches, two per rule set, on two maps:
+
+| | as the game is | NEO order | shorter chains |
+| --- | --- | --- | --- |
+| time from booking to the goal | 249 | 246 | 252 |
+| of it waiting for the first carrier | 85 | 85 | 91 |
+| of it waiting at stops | 18 | 16 | 15 |
+| of it carried | 146 | 145 | 146 |
+| legs per delivery | 1.15 | 1.15 | 1.12 |
+| then lying at the goal until fetched | 488 | 417 | 509 |
+
+Shorter chains means `DirectPathLengthThreshold` 20000 and
+`HopPathLengthTolerance` 1000. 88 % of the deliveries need one leg at most, so
+there is little to win from routes in these matches.
+
+Five matches with NEO order against five without (same maps and seats) made
+about the same number of goods: 7,196 against about 7,100 per match. Matches of
+the same setting differ by some hundred goods, so this is no measurable gain.
+
+Average number of open jobs in the matches without NEO, all four players:
+
+| Job | Number |
+| --- | --- |
+| nothing there, something not available | 167 |
+| part there, the rest not available | 94 |
+| everything there, waiting for the workyard | 63 |
+| nothing there, everything on its way | 45 |
+| part there, the rest on its way | 30 |
+
+AI realms are therefore held back by goods that do not exist yet and by busy
+workyards, not by carriers. The second row is a choice the game makes: goods
+stay booked for jobs that cannot start. On average 18 coal, 18 plain food and
+11 gold lay there while other jobs asked in vain for 38, 48 and 23.
+
+Limits: only AI realms of the first hour. A large realm of a human player with
+long roads can behave differently and has not been measured this way.
+
+## 7. Who gets a scarce good
+
+The transport order (and so NEO logistics) decides which **booked** good a
+carrier takes first. It does not decide who may book. A request without a good
+asks again on its own schedule, and the first one that asks while a good is
+free gets it. Only a request of a higher group may take over a booking whose
+good has not been picked up (0x920570, 0x907d90).
+
+Lab switch `-LabComplete` (`LabStepsBack` in `gold_startup.cpp`): a request
+whose job lacks other goods too steps back while another request of the same
+player for the same good belongs to a job that lacks fewer. After 3,000 turns
+it no longer steps back. The rule only reads the state of the match and uses no
+random numbers, so every computer would come to the same answer.
+
+First round, 2026-12-29, five matches with NEO order and this rule: 7,424 goods
+per match against 7,122 for the same maps and seats without either (13 matches).
+Each of the five was above the mean of its map. It is one round, not proof.

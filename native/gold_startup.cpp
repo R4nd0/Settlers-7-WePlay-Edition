@@ -396,6 +396,82 @@ void LabWeighWorkyard(void* task, unsigned int owner, unsigned int* result) {
     }
 }
 #endif
+#ifdef S7_GOLD_LAB_COMPLETE
+// Who gets a scarce good? The game gives it to the request that happens to ask
+// next. Lab rule: a request whose job lacks other goods as well steps back
+// while a request of the same player for the same good would make its job more
+// complete. After 3000 turns it no longer steps back. Reads only.
+unsigned int LabMissing(uintptr_t task) {  // other goods its job still lacks
+    const uintptr_t job = *reinterpret_cast<uintptr_t*>(task + 0x38);
+    if (!job) return 0;
+    const uintptr_t first = *reinterpret_cast<uintptr_t*>(job + 0x40), last = *reinterpret_cast<uintptr_t*>(job + 0x44);
+    if (last < first || last - first > 256) return 0;
+    unsigned int missing = 0;
+    for (uintptr_t at = first; at < last; at += 4) {
+        const uintptr_t other = *reinterpret_cast<uintptr_t*>(at);
+        if (!other || other == task || *reinterpret_cast<uintptr_t*>(other) != image + 0xb4c684) continue;
+        const unsigned int state = *reinterpret_cast<unsigned int*>(other + 4);
+        if (state == 0 || state == 4) ++missing;
+    }
+    return missing;
+}
+bool LabStepsBack(uintptr_t task) {
+    static unsigned int asked = 0, stepped = 0;
+    __try {
+        const unsigned int state = *reinterpret_cast<unsigned int*>(task + 4);
+        if (state != 0 && state != 4) return false;
+        const uintptr_t logic = *reinterpret_cast<uintptr_t*>(image + 0xcf8354);
+        const uintptr_t replay = *reinterpret_cast<uintptr_t*>(image + 0xcf83f0);
+        const unsigned int turn = *reinterpret_cast<unsigned int*>(replay + 0x2c);
+        ++asked;
+        const unsigned int missing = LabMissing(task);
+        bool back = false;
+        if (missing && turn - *reinterpret_cast<unsigned int*>(task + 0x2c) < 3000) {
+            const uintptr_t tasks = *reinterpret_cast<uintptr_t*>(*reinterpret_cast<uintptr_t*>(logic + 0x14c) + 4);
+            const uintptr_t last = *reinterpret_cast<uintptr_t*>(tasks + 0x1650);
+            for (uintptr_t at = *reinterpret_cast<uintptr_t*>(tasks + 0x164c); at < last && !back; at += 8) {
+                const uintptr_t other = *reinterpret_cast<uintptr_t*>(at + 4);
+                if (!*reinterpret_cast<uintptr_t*>(at) || !other || other == task
+                    || *reinterpret_cast<uintptr_t*>(other) != image + 0xb4c684
+                    || *reinterpret_cast<unsigned int*>(other + 0x4c) != *reinterpret_cast<unsigned int*>(task + 0x4c)
+                    || *reinterpret_cast<unsigned char*>(other + 0x34) != *reinterpret_cast<unsigned char*>(task + 0x34)) continue;
+                const unsigned int waiting = *reinterpret_cast<unsigned int*>(other + 4);
+                if ((waiting == 0 || waiting == 4) && *reinterpret_cast<uintptr_t*>(other + 0x38)
+                    && LabMissing(other) < missing) back = true;
+            }
+        }
+        if (back) ++stepped;
+        if (asked % 5000 == 0) {
+            char text[128];
+            snprintf(text, sizeof(text), "complete first turn %u found goods %u stepped back %u\n", turn, asked, stepped);
+            GoldAiExtensions::Report(text);
+        }
+        return back;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        GoldAiExtensions::Report("complete first: read fault\n");
+        return false;
+    }
+}
+void LabNoSource(unsigned int* result) {
+    memset(result, 0, 44);
+    result[3] = result[4] = 0x7f7fffff;
+}
+void __stdcall LabOwnStock(uintptr_t task, unsigned int* result) {
+    if (result[2] && LabStepsBack(task)) LabNoSource(result);
+}
+uintptr_t lab_own_stock = 0;
+__declspec(naked) void LabOwnStockBridge() {  // esi: result, stack: task
+    __asm {
+        push dword ptr [esp + 4]
+        call dword ptr [lab_own_stock]
+        mov eax, [esp + 4]
+        push esi
+        push eax
+        call LabOwnStock
+        ret 4
+    }
+}
+#endif
 // Gold already contains the actual transport searches. History calls these
 // locally instead of suspending CRequestTask until an old controller answers.
 // Enter only after Gold's owner lookup and preferred-parent-result checks.
@@ -421,6 +497,9 @@ __declspec(noinline) void __stdcall LocalTaskChoice(void* task, void* output, un
         memcpy(&current_cost, result + 3, sizeof(float));
         memcpy(&candidate_cost, candidate.data() + 3, sizeof(float));
         if (candidate_cost < current_cost) memcpy(output, candidate.data(), 44);
+#ifdef S7_GOLD_LAB_COMPLETE
+        if (result[2] && LabStepsBack(address)) LabNoSource(result);
+#endif
 #ifdef S7_GOLD_LAB_SOURCES
         // The online original also weighed a workyard against finished goods
         // that lie far away. The local choice asks it only without any goods.
@@ -470,6 +549,14 @@ bool LocalSimulationPatches(std::vector<Patch>& patches) {
     const uint32_t return_offset = 0x54969a - 0x549449;
     memcpy(task_after + 6, &return_offset, 4);
     if (!AddBytes(patches, 0x54943f, task_before, task_after, sizeof(task_before))) return false;
+#ifdef S7_GOLD_LAB_COMPLETE
+    const unsigned char own_before[] = {0xe8, 0x0d, 0xf5, 0xff, 0xff};
+    unsigned char own_after[] = {0xe8, 0, 0, 0, 0};
+    const uint32_t own_offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(LabOwnStockBridge) - (image + 0x549433));
+    memcpy(own_after + 1, &own_offset, 4);
+    if (!AddBytes(patches, 0x54942e, own_before, own_after, sizeof(own_before))) return false;
+    lab_own_stock = image + 0x548940;
+#endif
     local_choice_transport = reinterpret_cast<NativeTaskChoice>(image + 0x548a50);
     local_choice_alternative = reinterpret_cast<NativeTaskChoice>(image + 0x548d60);
     local_choice_fallback = reinterpret_cast<NativeTaskChoice>(image + 0x548250);
