@@ -104,15 +104,16 @@ int main(){
  report=CreateFileA(report_path,FILE_APPEND_DATA,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);if(report==INVALID_HANDLE_VALUE)return 11;
  enabled=true;if(!Run(45) || applied!=1 || excluded || records!=1 || memcmp(animal,initial,sizeof(animal)))return 2;
  owner^=1;if(!Run(44) || applied!=1 || excluded)return 3;owner=GetCurrentThreadId();
- W(animal,0,0xf3f458);if(!Run(44) || applied!=1 || excluded!=1)return 4;W(animal,0,0xf3f454);
- registry[0]^=1;if(!Run(44) || applied!=1 || excluded!=2)return 5;registry[0]^=1;
- registry[1]+=4;if(!Run(44) || applied!=1 || excluded!=3)return 6;registry[1]-=4;
- observed_multiplier=0;if(!Run(44) || applied!=1 || excluded!=4)return 7;observed_multiplier=multiplier;
- observed_distance=INFINITY;if(!Run(44) || applied!=1 || excluded!=5)return 8;observed_distance=distance;
- W(animal,0x2c,0xf404b4);if(!Run(44) || applied!=1 || excluded!=6)return 9;W(animal,0x2c,0xf404b0);
+ // a settler: CSettler with its CGridMovement at +0x88, not in the animal registry
+ W(animal,0,0xf3b734);W(animal,0x88,0xf404b0);movement=reinterpret_cast<uintptr_t>(animal+0x88);if(!Run(45) || applied!=2 || excluded)return 4;
+ W(animal,0,0xf3f454);W(animal,0x88,0);if(!Run(44) || applied!=2 || excluded!=1)return 5;
+ movement=4;if(!Run(44) || applied!=2 || excluded!=2)return 6;movement=reinterpret_cast<uintptr_t>(animal+0x2c);
+ observed_multiplier=0;if(!Run(44) || applied!=2 || excluded!=3)return 7;observed_multiplier=multiplier;
+ observed_distance=INFINITY;if(!Run(44) || applied!=2 || excluded!=4)return 8;observed_distance=distance;
+ W(animal,0x2c,0xf404b4);if(!Run(44) || applied!=2 || excluded!=5)return 9;W(animal,0x2c,0xf404b0);
  if(memcmp(original_animal,initial,sizeof(animal)))return 10;
  for(unsigned i=0;i<40;++i)if(!Run(45))return 12;
- if(applied!=41 || records!=32 || excluded!=6 || memcmp(animal,initial,sizeof(animal)))return 13;
+ if(applied!=42 || records!=32 || excluded!=5 || memcmp(animal,initial,sizeof(animal)))return 13;
  CloseHandle(report);report=INVALID_HANDLE_VALUE;
- puts("PASS compiled movement quotient bridge: 44->45 only for owned authenticated typed registered animal; native original conversion forwarding and EAX/ECX/EDX inputs, ESP, nonvolatile registers, flags, remaining x87 stack, XMM result, FP controls and LastError preserved; disabled/foreign-owner/class/registry/nonfinite/zero-speed exclusions; no animal/RNG/state writes.");return 0;
+ puts("PASS compiled movement quotient bridge: 44->45 for every owned authenticated CGridMovement (animal and settler); native original conversion forwarding and EAX/ECX/EDX inputs, ESP, nonvolatile registers, flags, remaining x87 stack, XMM result, FP controls and LastError preserved; disabled/foreign-owner/class/address/nonfinite/zero-speed exclusions; no animal/RNG/state writes.");return 0;
 }

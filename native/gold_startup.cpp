@@ -619,6 +619,21 @@ bool CloudSavePatches(std::vector<Patch>& patches) {
     return Add(patches,0x185b,{0xe8,0xd0,0x86,0x04,0x00},UnavailableCloudSave)
         && Add(patches,0x40f58,{0xe8,0xd3,0x8f,0x00,0x00},UnavailableCloudSave);
 }
+// A settler's search for goods (0x920130) looks up the order of every transfer of a building. When the order no
+// longer exists the original reads from address 0. Both History adapters go on with the next transfer
+// (MissingPriorityBounds, MissingPriorityGeneration); without the same here only the Gold copies of a room crash.
+bool MissingOrderPatches(std::vector<Patch>& patches) {
+#ifdef S7_GOLD_BOT_LAB
+    (void)patches; return true;  // the lab installs it in GoldAiExtensions, with a report
+#else
+    static constexpr unsigned char next[] = {0x8b,0x3f,0x3b,0x7d,0xf8};              // 0x920441, the loop's next entry
+    static constexpr unsigned char before[] = {0x33,0xc9,0x8b,0x01};                 // xor ecx,ecx; mov eax,[ecx]
+    static constexpr unsigned char after[] = {0xeb,0x20,0x8b,0x01};                  // jmp 0x920441
+    if (!ValidRange(reinterpret_cast<const void*>(image + 0x520441), sizeof(next))
+        || memcmp(reinterpret_cast<const void*>(image + 0x520441), next, sizeof(next))) return false;
+    return AddBytes(patches, 0x52041f, before, after, sizeof(before));
+#endif
+}
 bool StartupOptionsPatches(std::vector<Patch>& patches) {
     // Gold's own reset question at 40DEF8 -> 41C400 returns a bool in AL and
     // cleans one stack argument (RET 4). Follow its original No continuation.
@@ -709,7 +724,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void* opaque) {
     if (!ProfileNames()) return 0;
     trace(6);
     if (!ProfilePatches(patches) || !GoldVisualPatches(patches) || !gold_render::AppendTo(patches)
-        || !CloudSavePatches(patches) || !StartupOptionsPatches(patches)
+        || !CloudSavePatches(patches) || !StartupOptionsPatches(patches) || !MissingOrderPatches(patches)
         || !GoldBackgroundPacingPatches(patches)) return 0;
 #ifdef S7_GOLD_LOCAL_SIMULATION
     trace(7);

@@ -34,7 +34,7 @@ try{
     if($LASTEXITCODE){throw 'Ordered world event fixture did not compile'}
     & (Join-Path $out 'crossplay_world_event_queue_tests.exe')
     if($LASTEXITCODE){throw 'Ordered world event fixture failed'}
-    foreach($fixture in @('crossplay_gold_animal_movement_time','crossplay_gold_animal_path_points','crossplay_gold_workshop_angles','crossplay_gold_combat_rounding')){
+    foreach($fixture in @('crossplay_gold_animal_movement_time','crossplay_gold_animal_path_points','crossplay_gold_workshop_angles','crossplay_gold_combat_rounding','crossplay_gold_walk_rounding','crossplay_gold_action_point_rounding')){
         & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot ($fixture+'_tests.cpp')) ('/Fe:'+ $fixture+'_tests.exe') /link /DYNAMICBASE /NXCOMPAT
         if($LASTEXITCODE){throw "Gold parity bridge did not compile: $fixture"}
         & (Join-Path $out ($fixture+'_tests.exe'))

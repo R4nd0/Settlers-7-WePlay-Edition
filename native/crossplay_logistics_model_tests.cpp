@@ -64,7 +64,7 @@ int Scenario(Crossplay::Edition edition) {
  unsigned char before[sizeof(tasks)]{};memcpy(before,tasks,sizeof(tasks));REQUIRE(ledger.Snapshot(world,400,after));REQUIRE(!memcmp(before,tasks,sizeof(tasks)));
  REQUIRE(restored.Restore(world,400,"NEO0\n"));REQUIRE(!restored.enabled&&restored.Compare(world,left,right)==2);
  // Actual Gold request group9 and reservation+70, not the goods field+4c.
- REQUIRE(capture()&&left.ordinary_request&&left.group==9);tasks[0][0x70/4]^=65536;REQUIRE(CaptureRequest(world,196608,left)==(pin.inverse==0));tasks[0][0x70/4]^=65536;REQUIRE(capture());
+ REQUIRE(capture()&&left.ordinary_request&&left.group==9);tasks[0][0x70/4]^=65536;REQUIRE(pin.inverse==0 && CaptureRequest(world,196608,left));tasks[0][0x70/4]=0;REQUIRE(CaptureRequest(world,196608,left));tasks[0][0x70/4]=196608;REQUIRE(capture());
  tasks[0][0x1c/4]=11;REQUIRE(!CaptureRequest(world,196608,left));tasks[0][0x1c/4]=9;
  tasks[0][0x20/4]=11;REQUIRE(!CaptureRequest(world,196608,left));tasks[0][0x20/4]=0;REQUIRE(capture());
  // A registered production task can legitimately own multiple transfer records.

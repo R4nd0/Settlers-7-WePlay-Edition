@@ -126,16 +126,22 @@ int main(){
  enabled=true;if(!Run(true) || applied!=1 || excluded || records!=1 || memcmp(animal,initial,sizeof(animal)))return 2;
  plus=true;if(!Run(true) || applied!=2)return 3;plus=false;
  owner^=1;if(!Run(false) || applied!=2 || excluded)return 4;owner=GetCurrentThreadId();
- W(animal,0,0xf3f458);if(!Run(false) || excluded!=1)return 5;W(animal,0,0xf3f454);
- registry[0]^=1;if(!Run(false) || excluded!=2)return 6;registry[0]^=1;
- registry[1]+=4;if(!Run(false) || excluded!=3)return 7;registry[1]-=4;
+ // malformed output vectors: end before begin, capacity before end, broken stride
+ W(animal,0x38,0x1008);W(animal,0x3c,0x1000);W(animal,0x40,0x1010);if(!Run(false) || excluded!=1)return 5;
+ W(animal,0x38,0x1000);W(animal,0x3c,0x1010);W(animal,0x40,0x1008);if(!Run(false) || excluded!=2)return 6;
+ W(animal,0x38,0x1000);W(animal,0x3c,0x1004);W(animal,0x40,0x1010);if(!Run(false) || excluded!=3)return 7;
+ W(animal,0x38,0);W(animal,0x3c,0);W(animal,0x40,0);
  ratio=INFINITY;if(!Run(false) || excluded!=4)return 8;ratio=1.f/3.f;
  ratio=-1;if(!Run(false) || excluded!=5)return 9;ratio=1.f/3.f;
- W(animal,0x2c,0xf404b4);if(!Run(false) || excluded!=6)return 10;W(animal,0x2c,0xf404b0);
+ // no actor filter: a settler's vector (+0x88+8), and a bare vector on the stack
+ W(animal,0,0xf3b734);W(animal,0x2c,0);W(animal,0x88,0xf404b0);vector_pointer=reinterpret_cast<uintptr_t>(animal+0x90);if(!Run(true) || applied!=3)return 10;
+ {uint32_t bare[4]={0,0x1000,0x1010,0x1020};vector_pointer=reinterpret_cast<uintptr_t>(bare);if(!Run(true) || applied!=4 || bare[2]!=0x1010)return 16;}
+ vector_pointer=4;if(!Run(false) || excluded!=6)return 17;
+ W(animal,0,0xf3f454);W(animal,0x2c,0xf404b0);W(animal,0x88,0);vector_pointer=reinterpret_cast<uintptr_t>(animal+0x34);
  W(logic,0x24,system_pointer+4);if(!Run(false) || excluded!=7)return 12;W(logic,0x24,system_pointer);
  bad_return=true;if(!Run(false) || excluded!=8)return 13;bad_return=false;
  for(unsigned i=0;i<40;++i){plus=(i%2)!=0;if(!Run(true))return 14;}
- if(applied!=42 || records!=32 || excluded!=8 || memcmp(animal,initial,sizeof(animal)))return 15;
+ if(applied!=44 || records!=32 || excluded!=8 || memcmp(animal,initial,sizeof(animal)))return 15;
  CloseHandle(report);report=INVALID_HANDLE_VALUE;
- puts("PASS compiled native path append bridge, both original CALL contexts, exact temporary stack point, original append forwarded once; EAX/ECX/EDX inputs, ESP/EBP/nonvolatiles, flags, x87, XMM, FP controls and LastError preserved. Authenticated owner, typed registry/class/Grid/root/caller and finite ratio exclusions,32diagnostic bound. No game object/RNG/CRC writes.");return 0;
+ puts("PASS compiled native path append bridge, both original CALL contexts, exact temporary stack point, original append forwarded once; EAX/ECX/EDX inputs, ESP/EBP/nonvolatiles, flags, x87, XMM, FP controls and LastError preserved. Authenticated owner, output vector/root/caller and finite ratio exclusions, animals, settlers and stack vectors accepted,32diagnostic bound. No game object/RNG/CRC writes.");return 0;
 }

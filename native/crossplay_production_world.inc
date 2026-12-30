@@ -92,6 +92,8 @@
             const bool resource=GoldResourceMath::installed && GoldResourceMath::owner==owner && GoldResourceMath::ready==&WorldMathReady;
             const bool movement=GoldMovementWrapper::installed && GoldMovementWrapper::owner==owner && GoldMovementPrecision::ready==&NeoWorldReady;
             const bool points=GoldAnimalPathPoints::installed && GoldAnimalPathPoints::owner==owner && GoldAnimalPathPoints::ready==&NeoWorldReady;
+            const bool walk=GoldWalkRounding::installed && rounding;
+            const bool action=GoldActionPointRounding::installed && rounding;
             const bool time=GoldAnimalMovementTime::installed && GoldAnimalMovementTime::owner==owner && GoldAnimalMovementTime::ready==&NeoWorldReady;
             if((!angles && !GoldWorkshopAngles::Install(owner,&WorldMathReady))
                 || (!rounding && !GoldCombatRounding::Install(owner,&WorldMathReady))
@@ -100,7 +102,10 @@
                 || (!movement && !GoldMovementWrapper::Install(owner,&NeoWorldReady))
                 // Path-point guards include the original movement-time routine.
                 || (!points && !GoldAnimalPathPoints::Install(owner,&NeoWorldReady))
-                || (!time && !GoldAnimalMovementTime::Install(owner,&NeoWorldReady)))return false;
+                || (!time && !GoldAnimalMovementTime::Install(owner,&NeoWorldReady))
+                // last: path points and movement time compare the heading's function with the original
+                || (!walk && !GoldWalkRounding::Install(owner,&WorldMathReady))
+                || (!action && !GoldActionPointRounding::Install(owner,&WorldMathReady)))return false;
         }
         world_math_installed=true;
         return true;

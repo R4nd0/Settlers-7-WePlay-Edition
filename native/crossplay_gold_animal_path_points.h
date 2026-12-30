@@ -1,7 +1,8 @@
 // Opt-in Gold/History candidate; ordinary adapters do not include this module.
 // Caller binds the exact executable and authenticated fresh-world owner.
 // Install before GoldAnimalMovementTime while its original byte guards match.
-// Only a typed registered animal may replace its temporary native stack point;
+// Every caller of the path builder gets History's temporary stack point (animals,
+// settlers, soldiers, AI and quest code with a vector on the stack);
 // original path search, smoothing, append/allocation, RNG and CRC remain active.
 // Diagnostics are a caller-owned handle with32 changed-point records maximum.
 #pragma once
@@ -13,6 +14,12 @@ inline uintptr_t original=0x4efe60,first=0x746fef,second=0x747028;
 inline DWORD owner=0;inline bool (*ready)()=nullptr;inline bool installed=false;
 inline HANDLE report=INVALID_HANDLE_VALUE;inline unsigned applied=0,excluded=0,records=0;
 inline bool Guard();
+// Native output vector {proxy,begin,end,capacity} in EDI: empty or well formed.
+inline bool Output(uintptr_t vector) {
+ uint32_t begin=0,end=0,capacity=0;
+ return GoldAnimalMovementTime::Word(vector+4,begin) && GoldAnimalMovementTime::Word(vector+8,end) && GoldAnimalMovementTime::Word(vector+12,capacity)
+  && begin<=end && end<=capacity && (end-begin)%8==0 && (capacity-begin)%8==0 && (begin || !capacity);
+}
 inline bool __stdcall Prepare(const uint32_t* frame) {
  const DWORD error=GetLastError();bool accepted=false;
  if(owner==GetCurrentThreadId() && ready && ready()) {
@@ -20,8 +27,7 @@ inline bool __stdcall Prepare(const uint32_t* frame) {
   const uintptr_t native=frame?frame[2]:0,base=reinterpret_cast<uintptr_t>(frame)+40;
   const bool plus=frame && frame[9]==second+5;
   if(frame && (frame[9]==first+5 || plus) && native>=low+0x60 && native<=high-16
-   && base==native-0x30 && frame[5]==native-0x24 && frame[0]>=8
-   && GoldAnimalMovementTime::AnimalMovement(frame[0]-8)) {
+   && base==native-0x30 && frame[5]==native-0x24 && Output(frame[0])) {
    uint32_t logic=0,system=0,bound=0;
    if(GoldAnimalMovementTime::Word(GoldAnimalMovementTime::logic_global,logic)
     && GoldAnimalMovementTime::Word(logic+0x24,system)

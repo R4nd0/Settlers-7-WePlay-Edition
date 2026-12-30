@@ -20,19 +20,20 @@ inline bool Fingerprint() {
 #endif
  return Guard();
 }
-inline bool TaskRequest(const GoldLogisticsBinding::World& world,uint32_t task,GoldLogisticsBinding::Request& out) {
- uint32_t reservation=0;
- return task && GoldLogisticsBinding::Word(task+0x70,reservation)
-  && GoldLogisticsBinding::CaptureRequest(world,reservation,out) && out.ordinary_request && out.task==task;
+// At the site EDI holds the right booking and [esp+0x20] the left one; EAX and EBX are the tasks the original code
+// found through them. History's comparator starts from the same two bookings.
+inline bool TaskRequest(const GoldLogisticsBinding::World& world,uint32_t record,uint32_t task,GoldLogisticsBinding::Request& out) {
+ return record && task && GoldLogisticsBinding::CaptureRecord(world,record,out) && out.task==task;
 }
 inline uint32_t __stdcall Prepare(const uint32_t* frame) {
  GoldLogisticsBinding::ErrorScope error;
  if(!frame || owner!=GetCurrentThreadId() || !ready || !ready())return 2;
  ULONG_PTR low=0,high=0;GetCurrentThreadStackLimits(&low,&high);
  const auto at=reinterpret_cast<uintptr_t>(frame);
- if(at<low || at>high-36 || frame[3]!=at+32)return 2;
+ if(at<low || at>high-36-0x24 || frame[3]!=at+32)return 2;
  GoldLogisticsBinding::World world{};GoldLogisticsBinding::Request left{},right{};
- if(!GoldLogisticsBinding::CaptureWorld(world) || !TaskRequest(world,frame[4],left) || !TaskRequest(world,frame[7],right)) {++excluded;return 2;}
+ // frame: pushad below one pushfd; the native ESP is at+36.
+ if(!GoldLogisticsBinding::CaptureWorld(world) || !TaskRequest(world,frame[(36+0x20)/4],frame[4],left) || !TaskRequest(world,frame[0],frame[7],right)) {++excluded;return 2;}
  ++observed;if(!policy)return 2;
  const uint32_t value=policy(world,left,right);return value<=1?value:2;
 }
