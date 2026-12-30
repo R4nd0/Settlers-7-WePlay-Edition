@@ -407,11 +407,27 @@ the rule +14.2 % (2.0 %, 6 windows), the rule without NEO +2.0 % (0.7 %, 7
 windows). A control whose rule practically never acts gives -0.1 %. Windows of one
 match are not independent of each other, and this is one match.
 
-- Human realms gain more from NEO than AI realms do (section 9: +4.8 %).
+A second recording (6 November) leaves the real match at turn 985: from there on
+the recorded commands act on a different world. It shows badly led realms, not
+realms as humans led them, but it can still compare rules with each other. The
+base is its own replay:
+
+| Rule on at turn | NEO as in rc4.22 | NEO and the rule of section 7 |
+| --- | --- | --- |
+| 40,000 | -0.5 % | -4.6 % |
+| 60,000 | +1.9 % | -0.4 % |
+| 100,000 | +3.2 % | +1.0 % |
+
+There NEO helps little and the rule makes it slightly worse in all three windows.
+The benefit of the rule for humans therefore rests on one match and is not
+settled. The benefit of NEO itself is large in the first match and small here.
+
+- In the first match human realms gain more from NEO than AI realms do (section 9:
+  +4.8 %).
 - The last column is a measuring variant and never ships. In the three windows
   measured with both, it gives +13.6 % against +14.5 % for the rule with normal
-  carriers. With NEO and the rule on, the ways are no longer what limits a human
-  realm; other orders, routes or carrier help cannot add much there. What remains
+  carriers. In that match the ways are no longer what limits a human realm once NEO
+  and the rule are on; other orders, routes or carrier help cannot add much there. What remains
   is goods that do not exist yet.
 
 ## 11. The rule in the product (NEO7)
@@ -432,5 +448,10 @@ Observed in running games, 2026-12-30:
   same number in each copy.
 - Gold and Ubisoft with two AIs: 20,104 turns, 311 decisions, save, reload, 1,512
   turns more, all checksums equal.
+
+One of the recording runs with the new adapter ended with an access violation near
+turn 70,000; two repeats of the same run did not. A run with the rc4.22 adapter
+and NEO still off also crashed once. In 74 runs these are the only two. The cause
+is open.
 
 Not tested: two PCs, matches over the Internet, long matches of several humans.
