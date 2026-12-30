@@ -16,10 +16,12 @@ import build_package
 import compatibility as content
 import install
 
-RELEASE_GUIDE = REPO/'docs/RC4.22-RELEASE-NOTES.md'
-RELEASE_TAG = 'rc4.22'
-UPDATE_SEQUENCE = 89
-UPDATE_CHANNEL = 'stable'
+RELEASE_GUIDE = REPO/'docs/RC4.23-DEV.1-RELEASE-NOTES.md'
+RELEASE_TAG = 'rc4.23-dev.1'
+UPDATE_SEQUENCE = 91
+UPDATE_CHANNEL = 'preview'
+# Version of NEO logistics in History-only rooms: NeoWireVersion in native/neo_logistics_wire.inc (NEO7).
+NEO_WIRE_REVISION = 7
 
 
 def public_document(source,*,revision=None):
@@ -178,7 +180,7 @@ def build(stage,output,desktop_publish,dotnet,probe,compiler,*,base_package=None
     release={'format':'s7-desktop-release-v1','release':'RC4.13 History board recovery','network_revision':9,'game_bits':32,
              'version':RELEASE_TAG,'display_version':RELEASE_TAG,'update_sequence':update_sequence,'update_channel':update_channel,'midsummer_profile':midsummer_profile,
              'platform_isolation':release_policy.CONTRACT,'gold_standalone':True,'main_package':True,
-             'neo_logistics':neo_logistics,'neo_wire_revision':6 if neo_logistics else None,'platform_independent':platform_runtime is not None,
+             'neo_logistics':neo_logistics,'neo_wire_revision':NEO_WIRE_REVISION if neo_logistics else None,'platform_independent':platform_runtime is not None,
              'internet_transport':'EasyTier 2.6.4-weplay-npcap-free-acl1' if easytier_runtime is not None else None,
              'internet_gameplay_verified':False,
              'project':'Settlers-7-WePlay-Edition',
@@ -248,6 +250,10 @@ def enable_weplay_ais(package):
     return digest
 
 
+# NEO feature masks of published packages; their catalog is carried over with the current mask.
+PREVIOUS_NEO_FEATURES = (19,)
+
+
 def update_interface_chain(package):
     """Carry a recomputed History Interface.bba pin chain into an incrementally staged package.
 
@@ -264,6 +270,8 @@ def update_interface_chain(package):
     ai-pack-pins.json (still in its Tools before refresh_stage) maps each old
     output to the new output of the same input, for the Gold and History
     Interface.bba and Shr.bba rows of the catalog.
+
+    A new NEO rule (crossplay_content.NEO_FEATURES) also gives a new catalog.
     """
     import crossplay_content
     package = Path(package)
@@ -293,12 +301,17 @@ def update_interface_chain(package):
                     new_first = next(iter(all_pins[edition][kind].values()))
                     if old_first != new_first:
                         renamed[old_first] = new_first
-    if previous == current and not renamed:
+    path = package / crossplay_content.PACKAGE_CATALOG
+    data = json.loads(path.read_bytes().decode('utf-8'), object_pairs_hook=crossplay_content.unique)
+    features = data.get('neo_features')
+    if features != crossplay_content.NEO_FEATURES:
+        if features not in PREVIOUS_NEO_FEATURES:
+            raise ValueError('crossplay_catalog_invalid')
+        data['neo_features'] = crossplay_content.NEO_FEATURES
+    elif previous == current and not renamed:
         return None
     if previous != current and previous not in pins['interface'].values() and renamed.get(previous) != current:
         raise ValueError('weplay_ais_package_source_changed')
-    path = package / crossplay_content.PACKAGE_CATALOG
-    data = json.loads(crossplay_content.read(path).canonical)
     for profile in data['editions'][1:]:
         rows = [row for row in profile['files'] if row['id'] == 'Base/BBA/Interface.bba']
         if len(rows) != 1 or rows[0]['sha256'] != previous:
@@ -411,6 +424,8 @@ def refresh_stage(app,desktop_publish):
     if release_path.is_file():
         release=json.loads(release_path.read_text(encoding='utf-8'))
         release.update(source_state(),package_id=content.fingerprint(manifest['files']))
+        if release.get('neo_logistics'):
+            release['neo_wire_revision']=NEO_WIRE_REVISION
         release_path.write_text(json.dumps(release,indent=2)+'\n',encoding='utf-8')
     copy_documents(app,platform_independent=manifest.get('platform_independent',False))
     for name in ('LIESMICH.txt','START-HIER.txt'):(package/name).unlink(missing_ok=True)

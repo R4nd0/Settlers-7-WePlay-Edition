@@ -175,7 +175,7 @@ class PlatformStandaloneTests(unittest.TestCase):
             def chain(self,callback):return callback
             def start(self,game):pass
             def close(self):pass
-        for edition,pin in (('gold',platform.GOLD),('ubisoft',platform.HISTORY_SMOOTH_LOD),('steam',platform.HISTORY_SMOOTH_LOD)):
+        for edition,pin in (('gold',platform.GOLD),('ubisoft',platform.HISTORY_SCARCE_GOODS),('steam',platform.HISTORY_SCARCE_GOODS)):
             record=dict(value,edition=edition,files=dict(value['files'],**{name:pin}))
             for listed in (False,True):
                 session=Session()
@@ -191,13 +191,15 @@ class PlatformStandaloneTests(unittest.TestCase):
                     self.assertEqual('S7_LOD_DISSOLVE' in repr(launch.call_args),listed)
 
     def test_smooth_detail_is_on_for_the_shipped_adapters_only(self):
-        self.assertEqual(platform.SMOOTH_LOD_ADAPTERS,{platform.GOLD,platform.GOLD_SAVED_TASKS,platform.GOLD_SMOOTH_LOD,platform.HISTORY_SMOOTH_LOD})
+        self.assertEqual(platform.SMOOTH_LOD_ADAPTERS,{platform.GOLD,platform.GOLD_TURN_START,platform.GOLD_SAVED_TASKS,platform.GOLD_SMOOTH_LOD,platform.HISTORY_SCARCE_GOODS,platform.HISTORY_SMOOTH_LOD})
         for old in (platform.HISTORY_SAVED_ROOM,platform.GOLD_SAVED_ROOM):
             self.assertNotIn(old,platform.SMOOTH_LOD_ADAPTERS)
         self.assertIn(platform.HISTORY_SAVED_ROOM,platform.adapter_pins())
         self.assertIn(platform.GOLD_SAVED_ROOM,platform.adapter_pins(gold=True))
         self.assertIn(platform.GOLD_SMOOTH_LOD,platform.adapter_pins(gold=True))
         self.assertIn(platform.GOLD_SAVED_TASKS,platform.adapter_pins(gold=True))
+        self.assertIn(platform.GOLD_TURN_START,platform.adapter_pins(gold=True))
+        self.assertIn(platform.HISTORY_SMOOTH_LOD,platform.adapter_pins())
 
     def test_unrelated_native_start_error_does_not_refresh_the_policy(self):
         from standalone_entry import FAILURE_EXIT_BASE,NativeStartupError
@@ -442,13 +444,27 @@ class PlatformStandaloneTests(unittest.TestCase):
         session.ready.write_bytes(f'{session.nonce}\n'.encode('ascii'))
         child = session.process = Mock(wait=Mock(return_value=0))
         session._publish = Mock(side_effect=PermissionError())
-        with self.assertRaises(PermissionError):
-            session.close()
+        session.close()  # the helper ended by the short expiry and nothing is left: no error after a finished match
         child.wait.assert_called_once_with(timeout=10)
         child.close.assert_called_once()
         self.assertIsNone(session.process)
         self.assertFalse(session.path.exists())
         self.assertFalse(session.ready.exists())
+
+    def test_peer_policy_still_reports_a_lease_that_was_not_closed(self):
+        for error, process, nonce in ((PermissionError(), None, 'own'), (PermissionError(), 0, 'foreign'),
+                                      (ValueError(), 0, 'own'), (OSError(28, 'full'), 0, 'own')):
+            with self.subTest(error=type(error).__name__, process=process, nonce=nonce):
+                session = self.make_peer_policy()
+                session.path.write_bytes(f'nonce={session.nonce}\n'.encode('ascii'))
+                session.process = None if process is None else Mock(wait=Mock(return_value=process))
+                def publish(expired, error=error, session=session, nonce=nonce):
+                    if nonce == 'foreign': session.path.write_bytes(b'nonce=another\n')
+                    raise error
+                session._publish = publish
+                with self.assertRaises(type(error)):
+                    session.close()
+                session.path.unlink(missing_ok=True)
 
     def test_desktop_repair_preserves_portable_progress_and_refuses_to_replace_a_newer_target_save(self):
         import desktop_backend

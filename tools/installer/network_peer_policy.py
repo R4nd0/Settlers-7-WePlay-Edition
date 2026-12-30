@@ -208,16 +208,21 @@ class Session:
         except (OSError, ValueError) as error:
             # A failed write leaves the existing short expiry in force.
             expire_error = error
-        code = 0
+        code = 0; ended = False
         if self.process:
             code = self.process.wait(timeout=10)
             self.process.close()
             self.process = None
+            ended = True
         if self.ready.exists() and self.ready.read_bytes()==(self.nonce+'\n').encode('ascii'):
             self.ready.unlink()
         if self.path.exists() and ('nonce='+self.nonce+'\n').encode('ascii') in self.path.read_bytes():
             self.path.unlink()
         if code:
             raise RuntimeError('Der Windows-Netzhelfer meldet einen Fehler beim Schließen.')
+        # Another program held the file for a moment. The helper has ended by the short expiry and the
+        # lease is removed, so nothing is open and the player needs no error after a finished match.
+        if isinstance(expire_error, PermissionError) and ended and not self.path.exists():
+            expire_error = None
         if expire_error is not None:
             raise expire_error

@@ -60,6 +60,30 @@ class CrossplayContentTests(unittest.TestCase):
         catalog = self.catalog()
         with self.assertRaisesRegex(ValueError, 'catalog_unapproved'): catalog.verify(self.roots[1], 1)
 
+    def test_a_stage_of_an_older_release_gets_the_catalog_of_the_current_neo_rules(self):
+        sys.path.insert(0, str(ROOT / 'tools/desktop')); self.addCleanup(sys.path.remove, str(ROOT / 'tools/desktop'))
+        import build_rc2 as builder
+        pins=json.loads((ROOT/'tools/ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))['editions']['history']['interface']
+        menu=pins[builder.install.BOARD_RECOVERY_ARCHIVE]
+        for profile in self.data['editions'][1:]:
+            profile['files']=sorted((*profile['files'],{'id':'Base/BBA/Interface.bba','sha256':menu}),key=lambda row:row['id'])
+        expected=encode(self.data)
+        def stage(features):
+            package=self.root/('package-'+str(features));path=package/content.PACKAGE_CATALOG;path.parent.mkdir(parents=True)
+            for name in ('Payload','Runtime','Tools'):(package/name).mkdir(exist_ok=True)
+            path.write_bytes(encode({**self.data,'neo_features':features}))
+            (package/'package.json').write_text(json.dumps({'weplay_ais':True,'crossplay_mixed':True,'patched_archive_sha256':menu}),encoding='utf-8')
+            return package,path
+        package,path=stage(19)
+        self.assertEqual(builder.update_interface_chain(package),sha(expected))
+        self.assertEqual(path.read_bytes(),expected)
+        self.assertEqual(json.loads((package/'package.json').read_text(encoding='utf-8'))['files'][content.PACKAGE_CATALOG.casefold()],sha(expected))
+        # Nothing to do the second time, and an unknown mask is never carried over.
+        self.assertIsNone(builder.update_interface_chain(package))
+        package,path=stage(5);before=path.read_bytes()
+        with self.assertRaisesRegex(ValueError,'catalog_invalid'):builder.update_interface_chain(package)
+        self.assertEqual(path.read_bytes(),before)
+
     def test_package_flag_requires_approved_catalog_and_both_shipped_adapters(self):
         catalog=self.catalog();path=self.root/content.PACKAGE_CATALOG
         path.parent.mkdir(parents=True);path.write_bytes(catalog.canonical)

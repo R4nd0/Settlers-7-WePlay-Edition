@@ -119,7 +119,7 @@ def check(setup,build,*,version,sequence,tag,approved_candidate7=False):
                            ('shared_crc_blocks_before_save','shared_crc_blocks_after_reload','post_reload_duration_ms'))
                     or any(type(case[key]) is not int or case[key]!=0 for key in
                            ('crc_mismatches','synthetic_turns'))
-                    or type(case['neo_features']) is not int or case['neo_features']!=51
+                    or type(case['neo_features']) is not int or case['neo_features']!=crossplay_content.NEO_FEATURES
                     or case['neo_enabled'] is not True or case['forced_termination'] is not False
                     or case['native_lab_features'] is not False or not digest(case['reviewed_evidence_sha256'])):
                 raise ValueError(ERROR)
