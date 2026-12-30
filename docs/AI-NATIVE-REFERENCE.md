@@ -608,6 +608,22 @@ the plan by the type of the victory point:
 | Stock | sets the good's `Need` to 0.5 until the gap is about 10% |
 | Technologies | research, only when at most 2 are missing |
 
+**Quest goals wait for the end of the match.** The significance of every victory point goal is the
+variable named in `VPRatio` of `CAnalyzeVPStatus`. That entry is an *output*: `0xb71fe0` writes a
+value from the victory point standings into it on every run, just before `0xb71dd0` hands the same
+variable to the goals. **Seen in game** (hidden matches c1, December 30, 2026): with 7 points needed it
+stood at 0, 0.14, 0.43 and 0.57 at turns 1,500 to 28,500, with 8 needed at 0.25 to 0.38. A quest goal needs
+0.75, so its plan was never even asked (`FullfillQuest 0 Unknown`). Naming another variable there does not
+raise the value, it overwrites that variable; with `DefaultONE` it spoils the constant that other goals use.
+
+What works is a goal that only calculates: decision variable `VPRatio`, a rule set that always answers
+"high" (0.92) and `MinValidity` 2, so that the goal itself never runs. One each in `High`, `Normal` and
+`Low`, because a group with all places taken is not evaluated. The analyzer and these goals write in turn,
+so a quest goal sees 0.92 only part of the time. **Seen in game** (lab pack vp-2, two hidden matches with
+NEO): `FullfillQuest` became valid, and Queen Marry X took Field of Mandrakes at turns 31,241 and 31,848. No
+AI held a quest victory point in 147 earlier matches with style-9. Two matches do not show yet whether the AIs
+become stronger; `VPRatio` also steers research, expeditions and the generals.
+
 **Hook without code:** the factory looks for
 `Config\AI\<folder>\VPGoals\<name of the victory point>.xml` (root `VPGoal`, with
 `Config` → `MinValidity` and `PlanConfig`). The stock strategies ship no such

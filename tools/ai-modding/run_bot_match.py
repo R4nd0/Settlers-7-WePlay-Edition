@@ -67,7 +67,8 @@ def close_hung_window(owned, window):
 
 def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False,
         telemetry=True, policies=True, roster=DEFAULT_ROSTER, max_minutes=None, map_name=MAP,
-        stalemate_turns=None, town_focus=None, teams=None, global_script=None, max_turns=None):
+        stalemate_turns=None, town_focus=None, teams=None, global_script=None, max_turns=None,
+        buyers=None):
     roster = tuple(roster)
     source = hidden_lab.game_copy(source)
     case = game.lab_path(case)
@@ -89,7 +90,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     telemetry_name = 'telemetry' if telemetry else None
     receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed,
                       telemetry=telemetry_name, policies=policies, roster=roster, map_name=map_name, teams=teams,
-                      global_script=global_script,
+                      global_script=global_script, buyers=buyers,
                       town_focus=(town_sectors((source / 'Data/Base/BBA/Maps.bba').read_bytes(), map_name), town_focus)
                       if town_focus else None)
     variant = receipt.get('strategy')
@@ -373,6 +374,8 @@ def main():
                         help='Lab only: multiply the value of the town sectors for every AI by this factor')
     parser.add_argument('--roster', default=','.join(DEFAULT_ROSTER),
                         help='Four AI display names in slot order, separated by commas')
+    parser.add_argument('--sector-buyers', type=json.loads,
+                        help='JSON {player name: bribe|clerics|both}: these computer players also take neutral sectors without soldiers')
     parser.add_argument('--global-script', help='Lua module under tools/ai-modding run each turn in the global state')
     parser.add_argument('--hidden', action='store_true',
                         help='Run on a desktop that is never shown; the copy must lie in a permitted lab folder')
@@ -390,7 +393,8 @@ def main():
         roster=[name.strip() for name in args.roster.split(',')], max_minutes=args.max_minutes,
         map_name=args.map, stalemate_turns=args.stalemate_turns, town_focus=args.town_focus,
         teams=[int(team) for team in args.teams.split(',')] if args.teams else None,
-        global_script=args.global_script, max_turns=args.max_turns)
+        global_script=args.global_script, max_turns=args.max_turns,
+        buyers=args.sector_buyers)
 
 
 if __name__ == '__main__':
