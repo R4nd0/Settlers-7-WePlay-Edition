@@ -6,7 +6,7 @@ int main(){
     namespace R=CrossplayResumeTransfer;
     Crossplay::Peer a{},b{};a.local_id[0]=1;a.remote_id[0]=2;b.local_id=a.remote_id;b.remote_id=a.local_id;
     R::Checkpoint checkpoint{};checkpoint.content[0]=3;checkpoint.setup[0]=4;checkpoint.file[0]=5;checkpoint.neo[0]=6;
-    checkpoint.logic_turn=300;checkpoint.replay_turn=301;checkpoint.bytes=16385;checkpoint.features=19;checkpoint.enabled=true;
+    checkpoint.logic_turn=300;checkpoint.replay_turn=301;checkpoint.bytes=16385;checkpoint.features=51;checkpoint.enabled=true;
     auto make=[&](uint32_t length){
         std::vector<unsigned char> wire(R::NativeHeader+length,0);
         CrossplayChat::Put(wire.data(),R::Class);CrossplayChat::Put(wire.data()+4,R::Type);
@@ -31,7 +31,7 @@ int main(){
     auto extra=frame;extra.push_back(0);REQUIRE(!R::Decode(b,checkpoint,1,42,81,extra,decoded));
     auto invalid=checkpoint;invalid.replay_turn++;REQUIRE(!R::Valid(invalid));invalid=checkpoint;invalid.logic_turn=UINT32_MAX;invalid.replay_turn=0;REQUIRE(!R::Valid(invalid));
     for(uint32_t bytes:{0u,79u,R::MaximumFileBytes+1}){invalid=checkpoint;invalid.bytes=bytes;REQUIRE(!R::Valid(invalid));}
-    for(uint32_t features:{0u,1u,3u,17u,0x80000013u}){invalid=checkpoint;invalid.features=features;REQUIRE(!R::Valid(invalid));}
+    for(uint32_t features:{0u,1u,3u,17u,19u,0x80000033u}){invalid=checkpoint;invalid.features=features;REQUIRE(!R::Valid(invalid));}
     invalid=checkpoint;invalid.file={};REQUIRE(!R::Valid(invalid));invalid=checkpoint;invalid.neo={};REQUIRE(!R::Valid(invalid));
     REQUIRE(!R::Encode(a,checkpoint,0,42,wire,frame));REQUIRE(frame.empty());REQUIRE(!R::Inspect(make(8193),42,checkpoint.bytes));
     auto wrong_type=make(17);CrossplayChat::Put(wrong_type.data()+4,0x24);REQUIRE(!R::Inspect(wrong_type,42,checkpoint.bytes));

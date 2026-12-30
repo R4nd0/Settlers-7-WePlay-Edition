@@ -23,10 +23,10 @@ using Crossplay::Edition;using CrossplayRoomHooks::Step;using CrossplayGuardRegi
 using CrossplayGuardRegions::Overlaps;
 unsigned checks=0;
 #define REQUIRE(x) do{++checks;if(!(x)){std::printf("FAIL line %u check %u\n",__LINE__,checks);return 1;}}while(0)
-constexpr Step AllSteps[]={Step::Edition,Step::Runtime,Step::Active,Step::Intent,Step::EngineMode,Step::GoldResume};
+constexpr Step AllSteps[]={Step::Edition,Step::Runtime,Step::Active,Step::Intent,Step::Scarce,Step::EngineMode,Step::GoldResume};
 const char* Name(Step step){
     switch(step){case Step::Edition:return "Edition";case Step::Runtime:return "Runtime";case Step::Active:return "Active";
-    case Step::Intent:return "Intent";case Step::EngineMode:return "EngineMode";default:return "GoldResume";}
+    case Step::Intent:return "Intent";case Step::Scarce:return "Scarce";case Step::EngineMode:return "EngineMode";default:return "GoldResume";}
 }
 const char* Name(Edition edition){return edition==Edition::Gold?"Gold":edition==Edition::UbisoftHistory?"Ubisoft":"Steam";}
 // Code and table slots the runtime object patches for a room (CloseRuntime releases them).
@@ -188,16 +188,17 @@ int main(){
         REQUIRE(expected_only && crossing==(gold?1u:0u));known+=crossing;
         // Steps of the room own something for this edition.
         REQUIRE(SitesOf(edition,Step::Intent).size()==1 && SitesOf(edition,Step::Active).size()==(gold?2u:1u));
+        REQUIRE(SitesOf(edition,Step::Scarce).size()==(gold?1u:2u));
         REQUIRE(SitesOf(edition,Step::GoldResume).size()==(gold?4u:0u) && !GuardsOf(edition,Step::Intent).empty() && !GuardsOf(edition,Step::Active).empty());
         // Both orders keep every fingerprint over original bytes.
         REQUIRE(Walk(edition,install,install_count,release,release_count,true)==0);
         // The order rc4.18-dev.13 shipped (logistics before the resume hooks) is found: the Gold inline fingerprint
         // would have read the reset hook after its rollback and stopped the process.
-        const Step shipped[]={Step::Runtime,Step::Intent,Step::Active,Step::GoldResume,Step::EngineMode,Step::Edition};
-        REQUIRE(Walk(edition,install,install_count,shipped,6,false)==(gold?1u:0u));
+        const Step shipped[]={Step::Runtime,Step::Scarce,Step::Intent,Step::Active,Step::GoldResume,Step::EngineMode,Step::Edition};
+        REQUIRE(Walk(edition,install,install_count,shipped,7,false)==(gold?1u:0u));
         // Installing the resume hooks before the logistics hooks is found as well.
-        const Step early[]={Step::Edition,Step::Runtime,Step::GoldResume,Step::Active,Step::Intent,Step::EngineMode};
-        REQUIRE(Walk(edition,early,6,release,release_count,false)==(gold?1u:0u));
+        const Step early[]={Step::Edition,Step::Runtime,Step::GoldResume,Step::Active,Step::Intent,Step::Scarce,Step::EngineMode};
+        REQUIRE(Walk(edition,early,7,release,release_count,false)==(gold?1u:0u));
     }
     // The two History sites the LAN patches share with the room are inside the History fingerprints, which is why
     // the edition step comes last (LateUnbindRoom hands them to the edition as pending).
@@ -209,7 +210,7 @@ int main(){
     }
 
     // Part two: Gold hooks of a saved-game room over modeled code.
-    for(const uintptr_t at:{uintptr_t{0x900000},uintptr_t{0x910000}}){
+    for(const uintptr_t at:{uintptr_t{0x900000},uintptr_t{0x910000},uintptr_t{0x940000}}){
         if(!VirtualAlloc(reinterpret_cast<void*>(at),0x10000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE)){
             std::puts("SKIP Windows fixture: modeled address occupied; use offline fixture.");return 77;
         }
@@ -223,6 +224,9 @@ int main(){
     memcpy(reinterpret_cast<void*>(GoldLogisticsSort::Entry),GoldLogisticsSort::OriginalEntry,5);
     unsigned char prefix[6]{};CrossplayLogisticsIntent::OriginalPrefix(edition,prefix);
     memcpy(reinterpret_cast<void*>(CrossplayLogisticsIntent::Pin(edition).entry),prefix,6);
+    const auto scarce=CrossplayLogisticsScarce::Pin(edition);const unsigned char stock[]={0x55,0x8b,0xec,0x83,0xec,0x0c};unsigned char call[5];
+    CrossplayLogisticsScarce::Branch(call,0xe8,scarce.call,scarce.stock);
+    memcpy(reinterpret_cast<void*>(scarce.stock),stock,6);memcpy(reinterpret_cast<void*>(scarce.call),call,5);
     modeled_hash=Fnv(InlineRange,InlineBytes);
     CrossplayLogisticsActive::test_guards=&ActiveGuard;CrossplayLogisticsIntent::test_guards=&IntentGuard;
     GoldLogisticsSort::test_guard=&SortGuard;GoldLogisticsInline::test_guard=&InlineGuard;
@@ -230,13 +234,14 @@ int main(){
     REQUIRE(AllOriginal());
     for(unsigned round=0;round<2;++round){
         // A second room after a release is installed like the first: logistics in the lobby, resume at the saved start.
-        REQUIRE(CrossplayLogisticsActive::Install(edition,thread,&Ready) && CrossplayLogisticsIntent::Install(edition,thread));
+        REQUIRE(CrossplayLogisticsActive::Install(edition,thread,&Ready) && CrossplayLogisticsIntent::Install(edition,thread)
+            && CrossplayLogisticsScarce::Install(edition,thread) && neo_scarce_goods::chooser && !Same(scarce.call,call,5));
         REQUIRE(!InlineGuard() && CrossplayRoomHooks::ReleaseFingerprints(edition));
         CrossplayRoomHooks::Restores restores{};
-        REQUIRE(CrossplayRoomHooks::PendingRestores(edition,restores)==3);
+        REQUIRE(CrossplayRoomHooks::PendingRestores(edition,restores)==4);
         InstallResume(thread);
         REQUIRE(CrossplayGoldResume::OwnsHooks() && CrossplayGoldResume::HookCount()==4);
-        REQUIRE(CrossplayRoomHooks::PendingRestores(edition,restores)==7 && restores[3].at==CrossplayGoldResume::HookSites[3].at
+        REQUIRE(CrossplayRoomHooks::PendingRestores(edition,restores)==8 && restores[3].at==CrossplayGoldResume::HookSites[3].at
             && restores[3].size==7 && !memcmp(restores[3].bytes,reset,7));
         // Taken over the bytes the releases will write back, it holds.
         REQUIRE(CrossplayRoomHooks::ReleaseFingerprints(edition));
@@ -250,10 +255,12 @@ int main(){
         // Release as LateUnbindRoom does, in the release order. A wrong order stops this process at the inline rollback.
         for(const auto step:CrossplayRoomHooks::ReleaseOrder)switch(step){
         case Step::GoldResume:REQUIRE(CrossplayGoldResume::Release() && CrossplayLogisticsActive::installed);break;
+        case Step::Scarce:REQUIRE(CrossplayLogisticsScarce::Releasable() && CrossplayLogisticsScarce::Release());break;
         case Step::Intent:REQUIRE(CrossplayLogisticsIntent::Release());break;
         case Step::Active:REQUIRE(CrossplayLogisticsActive::Release());break;
         default:break;
         }
+        REQUIRE(Same(scarce.call,call,5) && !CrossplayLogisticsScarce::installed && !neo_scarce_goods::chooser);
         REQUIRE(AllOriginal() && !CrossplayGoldResume::installed && !CrossplayLogisticsActive::installed && !CrossplayLogisticsIntent::installed
             && !GoldLogisticsSort::installed && !GoldLogisticsInline::installed);
         REQUIRE(CrossplayRoomHooks::PendingRestores(edition,restores)==0 && CrossplayRoomHooks::ReleaseFingerprints(edition));

@@ -1248,6 +1248,8 @@ int main() {
         if((byte>=Native<unsigned char*>(0x782ee0) && byte<Native<unsigned char*>(0x782ee0)+sizeof(NeoMapTaskUbiGuard))
             || (byte>=Native<unsigned char*>(0x782280) && byte<Native<unsigned char*>(0x782280)+sizeof(NeoMapGroupUbiGuard))
             || (byte>=Native<unsigned char*>(0x78f380)+5 && byte<Native<unsigned char*>(0x78f380)+5+sizeof(NeoMapTailGuard))
+            || (byte>=Native<unsigned char*>(0x7a7d57)-sizeof(NeoScarceBeforeGuard) && byte<Native<unsigned char*>(0x7a7d57)+5+sizeof(NeoScarceAfterGuard))
+            || (byte>=Native<unsigned char*>(0x7a7dcd)+5 && byte<Native<unsigned char*>(0x7a7dcd)+5+sizeof(NeoScarceBranchGuard))
             || (byte>=Native<unsigned char*>(0x7e3fa8)+5 && byte<Native<unsigned char*>(0x7e3fa8)+5+sizeof(NeoWorkshopPickupGuard))
             || (byte>=Native<unsigned char*>(0x79ed92)+5 && byte<Native<unsigned char*>(0x79ed92)+5+sizeof(NeoDistanceTailGuard)))return true;
 #endif
@@ -1321,10 +1323,12 @@ int main() {
             }
             return true;
         };
-        const uintptr_t sites[3] = {reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[0])),
-            reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[1])), reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[2]))};
-        check(!neo_map_installed && originals() && LanNeoRestoreReady(nullptr, 0) && LanNeoRestoreReady(sites, 2));
-        check(!LanNeoRestoreReady(sites, 3));
+        // A room carries four hooks on these sites: mark, order and the two of the scarce goods. A fifth is none of its own.
+        const uintptr_t sites[5] = {reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[0])),
+            reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[1])), reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[2])),
+            reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[3])), reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[4]))};
+        check(!neo_map_installed && originals() && LanNeoRestoreReady(nullptr, 0) && LanNeoRestoreReady(sites, 4));
+        check(!LanNeoRestoreReady(sites, 5));
         initialization = 1; check(!LanNeoRestoreReady(nullptr, 0) && !RestoreLanNeoPatches()); initialization = 2;
         bootstrap_thread = GetCurrentThreadId() + 1; check(!LanNeoRestoreReady(nullptr, 0) && !RestoreLanNeoPatches());
         bootstrap_thread = GetCurrentThreadId();

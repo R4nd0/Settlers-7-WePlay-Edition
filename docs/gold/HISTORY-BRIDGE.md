@@ -328,7 +328,7 @@ Compared were the Gold graphics build and the two History interfaces of that tim
 | `Interface.bba` | 284 | 58 |
 | `Shr.bba` | 733 | 13 |
 
-Gold also loads the otherwise identical `global/start.lua` explicitly, so the startup order of scripts is different. No difference is treated as harmless without a check. In normal use the catalogue is the authority: `tools/installer/crossplay_content.py`, `format` = `weplay-crossplay-content-v1`, `native_protocol` 1, `neo_features` 19, `editions` 1, 2, 3 with sorted `files` (`id`, `sha256`), canonical JSON (`ensure_ascii`, `sort_keys`, separators `,` and `:`, no BOM, no newline at the end). Its SHA-256 is the shared content ID, and only values in `APPROVED_DIGESTS` are accepted.
+Gold also loads the otherwise identical `global/start.lua` explicitly, so the startup order of scripts is different. No difference is treated as harmless without a check. In normal use the catalogue is the authority: `tools/installer/crossplay_content.py`, `format` = `weplay-crossplay-content-v1`, `native_protocol` 1, `neo_features` 51 (19 before NEO7), `editions` 1, 2, 3 with sorted `files` (`id`, `sha256`), canonical JSON (`ensure_ascii`, `sort_keys`, separators `,` and `:`, no BOM, no newline at the end). Its SHA-256 is the shared content ID, and only values in `APPROVED_DIGESTS` are accepted.
 
 Request logs of the file system do not prove that a file was read: the native callback runs before the lookup. `crossplay_resource_open_bridge.h` is a forwarding part without an installed observer.
 

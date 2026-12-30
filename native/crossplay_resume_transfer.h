@@ -25,8 +25,8 @@ inline bool Valid(const Checkpoint& value) {
         && value.logic_turn<UINT32_MAX && value.replay_turn==value.logic_turn+1
         && value.bytes>=80 && value.bytes<=MaximumFileBytes
         && (value.features&~CrossplayNeo::All)==0
-        && (value.features&(CrossplayNeo::Fifo|CrossplayNeo::Intent|CrossplayNeo::PriorityCommands))
-            ==(CrossplayNeo::Fifo|CrossplayNeo::Intent|CrossplayNeo::PriorityCommands);
+        && (value.features&(CrossplayNeo::Fifo|CrossplayNeo::Intent|CrossplayNeo::PriorityCommands|CrossplayNeo::ScarceGoods))
+            ==(CrossplayNeo::Fifo|CrossplayNeo::Intent|CrossplayNeo::PriorityCommands|CrossplayNeo::ScarceGoods);
 }
 inline bool Inspect(const std::vector<unsigned char>& wire,uint32_t source,uint32_t total) {
     if(source==UINT32_MAX || total<80 || total>MaximumFileBytes || wire.size()<NativeHeader

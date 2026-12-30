@@ -295,9 +295,10 @@ The room compares the wire revision; saves use their own payload version.
 | NEO3 | host choice and saved priorities in the start data |
 | NEO4 | distance handoff |
 | NEO5 | workshop pickup fix |
-| NEO6 (current, `native/neo_logistics_wire.inc`) | read-only road handoffs and deterministic consumer preselection |
+| NEO6 (up to rc4.22) | read-only road handoffs and deterministic consumer preselection |
+| NEO7 (`native/neo_logistics_wire.inc`) | scarce goods go to the workyard that lacks least (`native/neo_scarce_goods.h`) |
 
-Mixed Gold/History rooms agree through `native/crossplay_neo_agreement.h`: magic `S7NEOA\0\1`, 152-byte frame, feature bits Fifo 1, Intent 2, Distance 4, Pickup 8, PriorityCommands 16 (needs Intent).
+Mixed Gold/History rooms agree through `native/crossplay_neo_agreement.h`: magic `S7NEOA\0\1`, 152-byte frame, feature bits Fifo 1, Intent 2, Distance 4, Pickup 8, PriorityCommands 16 (needs Intent), ScarceGoods 32.
 
 ### Saved state
 

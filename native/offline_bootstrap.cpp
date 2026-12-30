@@ -263,6 +263,7 @@ bool __cdecl AcceptLabLocalInterface(const void* address, const char** reason) {
 #include "neo_logistics_bridge.inc"
 #include "neo_distance_bridge.inc"
 #include "neo_workshop_bridge.inc"
+#include "neo_scarce_bridge.inc"
 #endif
 
 #ifdef S7_GAME_DIRECTORY
@@ -1688,7 +1689,7 @@ bool LanNeoSitesOriginal(const uintptr_t* pending, size_t count) {
 // Leaving a late-bound room (unbind-room): may the LAN/solo NEO patches go back now? Read-only.
 bool LanNeoRestoreReady(const uintptr_t* pending, size_t count) {
     return initialization == 2 && GetCurrentThreadId() == bootstrap_thread && !neo_map_installed
-        && count <= 2 && LanNeoSitesOriginal(pending, count);
+        && count <= 4 && LanNeoSitesOriginal(pending, count);
 }
 bool ReleaseLanNeoPatches() { return SetLanNeoPatches(false); }
 bool RestoreLanNeoPatches() { return LanNeoSitesOriginal(nullptr, 0) && SetLanNeoPatches(true); }

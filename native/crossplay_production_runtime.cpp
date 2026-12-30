@@ -34,6 +34,7 @@
 #include "crossplay_outgoing_observer.h"
 #include "crossplay_ready_codec.h"
 #include "crossplay_logistics_intent.h"
+#include "crossplay_logistics_scarce.h"
 #include "crossplay_neo_selection.h"
 #include "crossplay_gold_start_hold.h"
 #include "crossplay_closed_preparation.h"
@@ -388,7 +389,7 @@ struct Runtime {
             || actual.priority!=expected.priority || actual.request!=expected.request || actual.production!=expected.production
             || actual.task_registry!=expected.task_registry || actual.record_registry!=expected.record_registry
             || actual.inverse!=expected.inverse || actual.wrapper!=expected.wrapper || actual.wrapper_value!=expected.wrapper_value
-            || actual.compare!=expected.compare)return false;
+            || actual.compare!=expected.compare || !CrossplayLogisticsScarce::Installed(launch.channel.edition,owner))return false;
         if(gold){
             if(GoldLogisticsSort::entry!=0x91ad00 || GoldLogisticsSort::resume!=0x91ad05 || GoldLogisticsSort::caller!=0x93b5f3
                 || GoldLogisticsSort::owner!=owner || GoldLogisticsInline::owner!=owner
@@ -409,6 +410,7 @@ struct Runtime {
         if(CrossplayLogisticsActive::edition!=launch.channel.edition || CrossplayLogisticsActive::owner!=owner
             || CrossplayLogisticsActive::ready!=&NeoWorldReady)return false;
         if(!CrossplayLogisticsIntent::installed && !CrossplayLogisticsIntent::Install(launch.channel.edition,owner))return false;
+        if(!CrossplayLogisticsScarce::installed && !CrossplayLogisticsScarce::Install(launch.channel.edition,owner))return false;
         neo_installed=true;return NeoModules();
     }
     CrossplayGoldChoices::Observation NeoContext(Crossplay::Digest& digest,bool& guest_ready){
@@ -906,7 +908,8 @@ bool LateUnbindRoom(){
     if(!RoomIsLateBound() || !current || !current->Owned() || !current->launch.IsRoom()
         || current->SessionPresent() || !current->Releasable())return false;
     const auto edition=current->launch.channel.edition;const DWORD owner=current->owner;
-    const bool intent=CrossplayLogisticsIntent::installed,active=CrossplayLogisticsActive::installed;
+    const bool intent=CrossplayLogisticsIntent::installed,active=CrossplayLogisticsActive::installed,scarce=CrossplayLogisticsScarce::installed;
+    if(scarce && (!active || !CrossplayLogisticsScarce::Releasable()))return false;
     if((intent && (!active || !CrossplayLogisticsIntent::Releasable())) || (active && !CrossplayLogisticsActive::Releasable()))return false;
     const bool resume=edition==Crossplay::Edition::Gold && CrossplayGoldResume::installed;
     if(resume && (CrossplayGoldResume::owner!=owner || !CrossplayGoldResume::OwnsHooks()))return false;
@@ -915,10 +918,11 @@ bool LateUnbindRoom(){
     // The logistics releases stop the process when a fingerprint differs after their rollback. Take those
     // fingerprints now, over the bytes the releases below will have written back.
     if(!CrossplayRoomHooks::ReleaseFingerprints(edition))return false;
-    // The room's own NEO hooks sit on two of the sites the LAN/solo mode patches; they are released below.
-    uintptr_t pending[2]{};size_t count=0;
+    // The room's own NEO hooks sit on four of the sites the LAN/solo mode patches; they are released below.
+    uintptr_t pending[4]{};size_t count=0;
     if(intent)pending[count++]=CrossplayLogisticsIntent::pin.entry;
     if(active && edition!=Crossplay::Edition::Gold)pending[count++]=CrossplayLogisticsActive::history_entry;
+    if(scarce && edition!=Crossplay::Edition::Gold){pending[count++]=CrossplayLogisticsScarce::site.call;pending[count++]=CrossplayLogisticsScarce::site.after;}
     if(late_unbind_ready && !late_unbind_ready(pending,count))return false;
     // Point of no return: a release that fails now would leave a half-bound process, so it stops instead.
     // The order is data (crossplay_room_hooks.h): the Gold resume hooks go before the logistics hooks, whose
@@ -926,6 +930,7 @@ bool LateUnbindRoom(){
     for(const auto step:CrossplayRoomHooks::ReleaseOrder)switch(step){
     case CrossplayRoomHooks::Step::Runtime:if(!CloseRuntime())__fastfail(7);break;
     case CrossplayRoomHooks::Step::GoldResume:if(resume && !CrossplayGoldResume::Release())__fastfail(7);break;
+    case CrossplayRoomHooks::Step::Scarce:if(scarce && !CrossplayLogisticsScarce::Release())__fastfail(7);break;
     case CrossplayRoomHooks::Step::Intent:if(intent && !CrossplayLogisticsIntent::Release())__fastfail(7);break;
     case CrossplayRoomHooks::Step::Active:if(active && !CrossplayLogisticsActive::Release())__fastfail(7);break;
     case CrossplayRoomHooks::Step::EngineMode:if(engine && !SharedEngineMode::Restore(edition,owner))__fastfail(7);break;

@@ -231,7 +231,7 @@ class Catalog:
             if (not isinstance(data, dict) or set(data) != {'format', 'native_protocol', 'neo_features', 'editions'}
                     or data['format'] != FORMAT or type(data['native_protocol']) is not int
                     or data['native_protocol'] != 1 or type(data['neo_features']) is not int
-                    or data['neo_features'] != 19 or not isinstance(data['editions'], list)
+                    or data['neo_features'] != 51 or not isinstance(data['editions'], list)
                     or len(data['editions']) != 3):
                 raise ValueError('crossplay_catalog_invalid')
             profiles = []

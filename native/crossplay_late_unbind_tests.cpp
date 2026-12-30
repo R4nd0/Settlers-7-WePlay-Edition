@@ -57,8 +57,13 @@ std::vector<uintptr_t> ready_pending;
 bool ready_saw_runtime=false,restore_saw_originals=false,restore_saw_runtime=true;
 const unsigned char IntentOriginal[]={0x55,0x8b,0xec,0x6a,0xff};
 unsigned char CompareOriginal[5]={0xa1};
+// The two places of the scarce goods rule (crossplay_logistics_scarce.h), modeled as its guards want them.
+constexpr uintptr_t StockEntry=0x7a6f10,StockCall=0x7a7d57,FoundTest=0x7a7dcd;
+const unsigned char StockOriginal[]={0x55,0x8b,0xec,0x51,0xa1},CallOriginal[]={0x57,0x8b,0xce,0xe8,0xb4,0xf1,0xff,0xff,0x83,0x7f,0x08,0x00},
+    FoundOriginal[]={0x83,0x7f,0x08,0x00,0x0f,0x85,0xf3,0x01,0x00,0x00,0x57};
 bool Originals(){
-    return !memcmp(reinterpret_cast<void*>(IntentEntry),IntentOriginal,5) && !memcmp(reinterpret_cast<void*>(CompareEntry),CompareOriginal,5);
+    return !memcmp(reinterpret_cast<void*>(IntentEntry),IntentOriginal,5) && !memcmp(reinterpret_cast<void*>(CompareEntry),CompareOriginal,5)
+        && !memcmp(reinterpret_cast<void*>(StockCall-3),CallOriginal,12) && !memcmp(reinterpret_cast<void*>(FoundTest),FoundOriginal,11);
 }
 bool ObserverInstalled(){return *reinterpret_cast<const uintptr_t*>(Table+4)==reinterpret_cast<uintptr_t>(&SessionObserver::Dispatch);}
 bool ReleaseLan(){++releases;if(!release_answer || !lan_installed)return false;lan_installed=false;return true;}
@@ -94,7 +99,8 @@ unsigned ForeignThread(){
 }
 }
 int main(){
-    if(!VirtualAlloc(reinterpret_cast<void*>(0x780000),0x10000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE)){
+    if(!VirtualAlloc(reinterpret_cast<void*>(0x780000),0x10000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE)
+        || !VirtualAlloc(reinterpret_cast<void*>(0x7a0000),0x10000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE)){
         std::puts("SKIP Windows fixture: modeled address occupied; use offline fixture.");return 77;
     }
     // Original session dispatcher (History prologue) behind its table slot; original NEO entries.
@@ -102,6 +108,7 @@ int main(){
     SessionObserver::test_profile={Table,Dispatcher,0x113f2f4,0x94,0x90,false};
     const auto global=CrossplayLogisticsBinding::Pin(Edition::UbisoftHistory).global;memcpy(CompareOriginal+1,&global,4);
     memcpy(reinterpret_cast<void*>(IntentEntry),IntentOriginal,5);memcpy(reinterpret_cast<void*>(CompareEntry),CompareOriginal,5);
+    memcpy(reinterpret_cast<void*>(StockEntry),StockOriginal,5);memcpy(reinterpret_cast<void*>(StockCall-3),CallOriginal,12);memcpy(reinterpret_cast<void*>(FoundTest),FoundOriginal,11);
     CrossplayLogisticsActive::test_guards=&Guards;CrossplayLogisticsIntent::test_guards=&Guards;
     intent_range_hash=RangeHash();CrossplayRoomHooks::test_guards=&RoomGuards;
     wchar_t temp[MAX_PATH]{};CHECK(GetTempPathW(MAX_PATH,temp)>0);
@@ -142,7 +149,7 @@ int main(){
             // The room's own NEO hooks, as its map screen and roster step install them.
             std::string capability;
             CHECK(NeoCommand("capabilities",capability) && capability=="NEO-FIFO-INTENT-1" && !Originals());
-            CHECK(CrossplayLogisticsActive::installed && CrossplayLogisticsIntent::installed);
+            CHECK(CrossplayLogisticsActive::installed && CrossplayLogisticsIntent::installed && CrossplayLogisticsScarce::installed);
             CrossplayLogisticsActive::begun=CrossplayLogisticsActive::selected=true;CrossplayLogisticsActive::ledger.enabled=true;
         }
         // The room is alive: not departed. Other threads get nothing.
@@ -174,14 +181,20 @@ int main(){
             CHECK(Ask("unbind-room")=="0" && readies==asked_before && Ask("mode")==mode && ObserverInstalled()
                 && CrossplayLogisticsActive::installed && CrossplayLogisticsIntent::installed && !lan_installed && !Originals());
             entry[40]^=1;
+            // The same for the places of the scarce goods rule.
+            for(const uintptr_t at:{StockCall+1,FoundTest+2}){
+                auto* byte=reinterpret_cast<unsigned char*>(at);*byte^=1;
+                CHECK(Ask("unbind-room")=="0" && readies==asked_before && Ask("mode")==mode && CrossplayLogisticsScarce::installed && !lan_installed);
+                *byte^=1;
+            }
         }
         const unsigned before=readies;
         CHECK(Ask("unbind-room")=="1");
         CHECK(readies==before+1 && ready_saw_runtime && restores==restored+1 && lan_installed && !restore_saw_runtime);
-        CHECK(ready_pending.size()==(neo?2u:0u));
+        CHECK(ready_pending.size()==(neo?4u:0u));
         if(neo){
-            CHECK(ready_pending[0]==IntentEntry && ready_pending[1]==CompareEntry && restore_saw_originals && Originals());
-            CHECK(!CrossplayLogisticsActive::installed && !CrossplayLogisticsIntent::installed && !CrossplayLogisticsActive::begun
+            CHECK(ready_pending[0]==IntentEntry && ready_pending[1]==CompareEntry && ready_pending[2]==StockCall && ready_pending[3]==FoundTest && restore_saw_originals && Originals());
+            CHECK(!CrossplayLogisticsScarce::installed && !CrossplayLogisticsActive::installed && !CrossplayLogisticsIntent::installed && !CrossplayLogisticsActive::begun
                 && !CrossplayLogisticsActive::selected && !CrossplayLogisticsActive::ledger.enabled);
         }
         // Back in the state of the plain start.

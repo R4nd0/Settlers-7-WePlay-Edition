@@ -554,7 +554,7 @@ class DesktopTests(unittest.TestCase):
         history={name:sha(patched.get(name,raw)) for name,raw in files.items()}
         profiles=[{name:sha(name.encode()) for name in crossplay_content.REQUIRED[1]},
                   *(history if number==edition else {**history,exe:'b'*64} for number in (2,3))]
-        catalog=json.dumps({'format':crossplay_content.FORMAT,'native_protocol':1,'neo_features':19,'editions':[
+        catalog=json.dumps({'format':crossplay_content.FORMAT,'native_protocol':1,'neo_features':51,'editions':[
             {'edition':number,'files':[{'id':name,'sha256':digest} for name,digest in sorted(profile.items())]}
             for number,profile in enumerate(profiles,1)]},ensure_ascii=True,sort_keys=True,separators=(',',':')).encode()
         path=package/crossplay_content.PACKAGE_CATALOG;path.parent.mkdir(parents=True);path.write_bytes(catalog)

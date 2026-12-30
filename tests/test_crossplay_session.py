@@ -196,7 +196,7 @@ class CrossplaySessionTests(unittest.TestCase):
             exe = self.digest if edition == 1 else next(pin for pin, local in session.EXECUTABLE_EDITIONS.items() if local == edition)
             files = [{'id': name, 'sha256': pin} for name, pin in zip(content.REQUIRED[edition], (exe, digest))]
             editions.append({'edition': edition, 'files': sorted(files, key=lambda row: row['id'])})
-        catalog = content.Catalog(json.dumps({'format': content.FORMAT, 'native_protocol': 1, 'neo_features': 19,
+        catalog = content.Catalog(json.dumps({'format': content.FORMAT, 'native_protocol': 1, 'neo_features': 51,
             'editions': editions}, ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode())
         game = SimpleNamespace()
         with patch.object(platform, 'load', return_value=(descriptor, self.exe, adapter)), \

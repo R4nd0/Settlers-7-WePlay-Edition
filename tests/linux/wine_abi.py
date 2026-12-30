@@ -19,7 +19,7 @@ NAMES = ('public_key_tests', 'cpu_affinity_tests', 'local_platform_tests', 'loca
          'bootstrap_patch_tests', 'steam_profile_tests', 'network_guard_tests',
          'lan_membership_tests', 'castle_profile_tests', 'castle_wire_tests',
          'lobby_team_tests', 'logistics_priority_tests', 'neo_fifo_policy_tests',
-         'neo_logistics_state_tests', 'neo_logistics_tests', 'resume_pacing_tests',
+         'neo_logistics_state_tests', 'neo_logistics_tests', 'neo_scarce_goods_tests', 'resume_pacing_tests',
          'terrain_angle_tests', 'workshop_angles_tests', 'map_template_tests',
          'game_directory_bridge_tests')
 

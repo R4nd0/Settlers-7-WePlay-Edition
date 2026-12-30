@@ -1,5 +1,6 @@
 #pragma once
 #include "crossplay_logistics_intent.h"
+#include "crossplay_logistics_scarce.h"
 #include "crossplay_gold_resume_postload.h"
 #include <array>
 
@@ -17,21 +18,23 @@ enum class Step:unsigned char{
     Runtime,     // observers, start holds and the lobby gate of the runtime object (CloseRuntime)
     Active,      // CrossplayLogisticsActive: the History comparator or the two Gold comparator hooks
     Intent,      // CrossplayLogisticsIntent
+    Scarce,      // CrossplayLogisticsScarce: Gold one, History two places of the search for a finished good
     EngineMode,  // SharedEngineMode: a data flag, no code site
     GoldResume,  // CrossplayGoldResume: three hooks, four for a Gold guest of a History host
 };
 // Enforced where the steps are installed: LateBindRoom (Edition before PrepareRuntime), Runtime::Pump (its own hooks,
-// then InstallNeo: Active, then Intent), PrepareRoomSavedWorld (NeoModules() must hold, then PrepareEngineMode, then
+// then InstallNeo: Active, Intent, Scarce), PrepareRoomSavedWorld (NeoModules() must hold, then PrepareEngineMode, then
 // CrossplayGoldResume::Install). The Gold reset hook of GoldResume lies inside the fingerprint of Active.
-inline constexpr Step InstallOrder[]={Step::Edition,Step::Runtime,Step::Active,Step::Intent,Step::EngineMode,Step::GoldResume};
+inline constexpr Step InstallOrder[]={Step::Edition,Step::Runtime,Step::Active,Step::Intent,Step::Scarce,Step::EngineMode,Step::GoldResume};
 // LateUnbindRoom releases in exactly this order (it iterates this array).
-inline constexpr Step ReleaseOrder[]={Step::Runtime,Step::GoldResume,Step::Intent,Step::Active,Step::EngineMode,Step::Edition};
+inline constexpr Step ReleaseOrder[]={Step::Runtime,Step::GoldResume,Step::Scarce,Step::Intent,Step::Active,Step::EngineMode,Step::Edition};
 
 // Code sites a step patches for the edition, at their largest extent.
 inline size_t Sites(Crossplay::Edition edition,Step step,Site* out,size_t capacity){
     size_t count=0;const auto add=[&](uintptr_t at,unsigned size){if(at && count<capacity)out[count++]={at,size};};
     const bool gold=edition==Crossplay::Edition::Gold;
     if(step==Step::Intent){const auto pin=CrossplayLogisticsIntent::Pin(edition);add(pin.entry,pin.prefix);}
+    else if(step==Step::Scarce){const auto pin=CrossplayLogisticsScarce::Pin(edition);add(pin.call,5);add(pin.after,5);}
     else if(step==Step::Active){
         if(gold){add(GoldLogisticsSort::Entry,sizeof(GoldLogisticsSort::OriginalEntry));add(GoldLogisticsInline::Site,sizeof(GoldLogisticsInline::OriginalSite));}
         else add(CrossplayLogisticsBinding::Pin(edition).compare,5);
@@ -80,6 +83,10 @@ inline size_t PendingRestores(Crossplay::Edition edition,Restores& out){
     if(CrossplayLogisticsIntent::installed){
         unsigned char original[6]{};CrossplayLogisticsIntent::OriginalPrefix(edition,original);
         if(!add(CrossplayLogisticsIntent::pin.entry,original,CrossplayLogisticsIntent::pin.prefix))return SIZE_MAX;
+    }
+    if(CrossplayLogisticsScarce::installed){
+        unsigned char call[5],after[5];CrossplayLogisticsScarce::Original(call,after);const auto& site=CrossplayLogisticsScarce::site;
+        if(!add(site.call,call,5) || (site.after && !add(site.after,after,5)))return SIZE_MAX;
     }
     if(CrossplayLogisticsActive::installed){
         if(gold){

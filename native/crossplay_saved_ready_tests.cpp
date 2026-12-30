@@ -6,7 +6,7 @@ int main(){
     namespace S=CrossplaySavedReady;
     Crossplay::Peer host{},guest{};host.local_id[0]=1;host.remote_id[0]=2;guest.local_id=host.remote_id;guest.remote_id=host.local_id;
     CrossplayResumeTransfer::Checkpoint cp{};cp.content[0]=1;cp.setup[0]=2;cp.file[0]=3;cp.neo[0]=4;
-    cp.logic_turn=700;cp.replay_turn=701;cp.bytes=8193;cp.enabled=true;cp.features=19;
+    cp.logic_turn=700;cp.replay_turn=701;cp.bytes=8193;cp.enabled=true;cp.features=51;
     std::vector<unsigned char> wire(CrossplayReady::WireSize),frame,decoded;
     CrossplayChat::Put(wire.data(),CrossplayReady::Class);CrossplayChat::Put(wire.data()+4,CrossplayReady::Type);
     CrossplayChat::Put(wire.data()+8,82);wire[12]=1;

@@ -136,7 +136,7 @@ Only the sender and the station CIDs are translated. Ready, privacy, state and m
 
 ## Choices of the host
 
-**NEO Logistics.** The frame `S7NSEL\0\1` (120 bytes) binds the peers, the feature mask, a revision, on/off, the content digest and a hash of the configuration with CIDs and human Ready normalised. The choice is frozen after a guest is Ready. Before the world starts, `S7NEOA\0\1` (152 bytes) confirms it again. Mixed rooms use mask 19:
+**NEO Logistics.** The frame `S7NSEL\0\1` (120 bytes) binds the peers, the feature mask, a revision, on/off, the content digest and a hash of the configuration with CIDs and human Ready normalised. The choice is frozen after a guest is Ready. Before the world starts, `S7NEOA\0\1` (152 bytes) confirms it again. Mixed rooms use mask 51 (19 before NEO7); peers with different masks do not start:
 
 | Feature | Bit | Mixed room |
 | --- | ---: | --- |
@@ -145,6 +145,16 @@ Only the sender and the station CIDs are translated. Ready, privacy, state and m
 | Distance | 4 | no |
 | Pickup | 8 | no |
 | Priority commands | 16 | yes |
+| Scarce goods | 32 | yes |
+
+**Scarce goods** (`crossplay_logistics_scarce.h`, shared rule in `neo_scarce_goods.h`). When a finished good was found for a workyard that lacks other goods as well, the request steps back while a request of the same player for the same good belongs to a workyard that lacks less. After 3,000 turns it no longer steps back. A mark set by hand decides first. The rule applies to every player of the match, reads the world only and uses the marks and the turn of the shared ledger, so every edition answers the same.
+
+| Place | Gold | Ubisoft | Steam |
+| --- | --- | --- | --- |
+| after the own storehouse | call at `0x94942E` | call at `0x7A7D57` | call at `0x7A7B27` |
+| after all other finished goods | in our local choice (`gold_startup.cpp`) | `0x7A7DCD` | `0x7A7B9D` |
+
+Gold calls its first place only for requests with a parent. Requests without one are searched in `LocalTaskChoice`, which asks the rule there too. The hooks go in with the other NEO hooks of the room and are taken out when a late-bound room is left (`Step::Scarce` in `crossplay_room_hooks.h`).
 
 **Colour, team, position.** The host's native lobby is the truth. It sends `S7ROPTN\1` with 8 seats of three values; a guest sends its wish as `S7ROPTN\2`. The neutral team travels as `S7NTEAM\1`.
 
