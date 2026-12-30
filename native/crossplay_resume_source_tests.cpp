@@ -52,7 +52,7 @@ CrossplayResumeSource::ArchiveIdentity Identity(const Bytes& bytes){
     if(!CrossplayResumeNeo::Hash(bytes.data(),bytes.size(),result.sha256))throw std::runtime_error("hash failed");return result;
 }
 CrossplayResumeTransfer::Checkpoint Checkpoint(const std::string& pickle,uint32_t turn){
-    CrossplayResumeTransfer::Checkpoint cp;cp.content[0]=1;cp.file[0]=2;cp.setup[0]=3;cp.logic_turn=turn;cp.replay_turn=turn+1;cp.bytes=100;cp.features=19;cp.enabled=true;
+    CrossplayResumeTransfer::Checkpoint cp;cp.content[0]=1;cp.file[0]=2;cp.setup[0]=3;cp.logic_turn=turn;cp.replay_turn=turn+1;cp.bytes=100;cp.features=51;cp.enabled=true;
     if(!CrossplayResumeNeo::Hash(reinterpret_cast<const unsigned char*>(pickle.data()),pickle.size(),cp.neo))throw std::runtime_error("hash failed");return cp;
 }
 bool Write(const std::wstring& path,const Bytes& bytes,DWORD disposition){
@@ -93,7 +93,7 @@ int wmain(){
     S::Selected selected;Bytes world(100,0x51);const auto full=Archive(second,700,1,&world);
     CHECK(S::Describe(full.data(),full.size(),content,map,selected));
     CHECK(selected.checkpoint.logic_turn==700 && selected.checkpoint.replay_turn==701
-        && selected.checkpoint.bytes==world.size() && selected.checkpoint.features==19 && selected.checkpoint.enabled);
+        && selected.checkpoint.bytes==world.size() && selected.checkpoint.features==51 && selected.checkpoint.enabled);
     CHECK(selected.checkpoint.neo==bc.neo && selected.serialized==second && selected.payload.find("701\n700\n")!=std::string::npos);
     Crossplay::Digest world_hash{};CHECK(CrossplayResumeNeo::Hash(world.data(),world.size(),world_hash));
     CHECK(selected.checkpoint.file==world_hash && selected.archive.sha256==Identity(full).sha256);
@@ -116,7 +116,7 @@ int wmain(){
     // Restore a sufficiently sized world after the short-world negative case.
     world.resize(100,0x51);const auto disabled=Archive("return{{[\"version\"]=1,[\"payload\"]=\"NEO0\\n\",},}",700,1,&world);
     CHECK(S::Describe(disabled.data(),disabled.size(),content,map,selected));
-    CHECK(!selected.checkpoint.enabled && selected.payload=="NEO0\n" && selected.checkpoint.features==19
+    CHECK(!selected.checkpoint.enabled && selected.payload=="NEO0\n" && selected.checkpoint.features==51
         && selected.checkpoint.logic_turn==700 && selected.checkpoint.replay_turn==701);
     CHECK(Write(path,full,CREATE_NEW));SetLastError(1907);CHECK(S::CaptureSelected(path,content,map,selected) && GetLastError()==1907);
     CHECK(selected.lease && selected.lease->value!=INVALID_HANDLE_VALUE);

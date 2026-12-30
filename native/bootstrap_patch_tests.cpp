@@ -1241,6 +1241,8 @@ int main() {
         if((byte>=Native<unsigned char*>(0x782ee0) && byte<Native<unsigned char*>(0x782ee0)+sizeof(NeoMapTaskUbiGuard))
             || (byte>=Native<unsigned char*>(0x782280) && byte<Native<unsigned char*>(0x782280)+sizeof(NeoMapGroupUbiGuard))
             || (byte>=Native<unsigned char*>(0x78f380)+5 && byte<Native<unsigned char*>(0x78f380)+5+sizeof(NeoMapTailGuard))
+            || (byte>=Native<unsigned char*>(0x7a7d57)-sizeof(NeoScarceBeforeGuard) && byte<Native<unsigned char*>(0x7a7d57)+5+sizeof(NeoScarceAfterGuard))
+            || (byte>=Native<unsigned char*>(0x7a7dcd)+5 && byte<Native<unsigned char*>(0x7a7dcd)+5+sizeof(NeoScarceBranchGuard))
             || (byte>=Native<unsigned char*>(0x7e3fa8)+5 && byte<Native<unsigned char*>(0x7e3fa8)+5+sizeof(NeoWorkshopPickupGuard))
             || (byte>=Native<unsigned char*>(0x79ed92)+5 && byte<Native<unsigned char*>(0x79ed92)+5+sizeof(NeoDistanceTailGuard)))return true;
 #endif

@@ -13,6 +13,7 @@
 #include "gold_graphics.h"
 #include "request_task_guard.h"
 #include "ai_catalog_unlock.h"
+#include "neo_scarce_goods.h"
 #ifdef S7_GOLD_BOT_LAB
 #include "gold_ai_extensions.h"
 #endif
@@ -504,8 +505,11 @@ __declspec(noinline) void __stdcall LocalTaskChoice(void* task, void* output, un
         || *reinterpret_cast<unsigned int*>(address + 0xb4) != 0) Stop();
     // Native Gold has already searched the parent case. History also searches
     // existing standalone transport before allocating a new transport.
-    if (!*reinterpret_cast<uintptr_t*>(address + 0x38)) local_choice_existing(task, output);
     auto* result = static_cast<unsigned int*>(output);
+    if (!*reinterpret_cast<uintptr_t*>(address + 0x38)) {
+        local_choice_existing(task, output);
+        if (result[2] && neo_scarce_goods::chooser && neo_scarce_goods::chooser(address)) neo_scarce_goods::NoSource(result);
+    }
     if (!result[2]) {
         local_choice_transport(task, owner, output);
         std::array<unsigned int, 11> candidate{};
@@ -524,6 +528,7 @@ __declspec(noinline) void __stdcall LocalTaskChoice(void* task, void* output, un
 #ifdef S7_GOLD_LAB_COMPLETE
         if (result[2] && LabStepsBack(address)) LabNoSource(result);
 #endif
+        if (result[2] && neo_scarce_goods::chooser && neo_scarce_goods::chooser(address)) neo_scarce_goods::NoSource(result);
 #ifdef S7_GOLD_LAB_SOURCES
         // The online original also weighed a workyard against finished goods
         // that lie far away. The local choice asks it only without any goods.

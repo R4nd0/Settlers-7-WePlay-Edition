@@ -28,6 +28,7 @@
 #include "crossplay_outgoing_observer.h"
 #include "crossplay_ready_codec.h"
 #include "crossplay_logistics_intent.h"
+#include "crossplay_logistics_scarce.h"
 #include "crossplay_neo_selection.h"
 #include "crossplay_gold_start_hold.h"
 #include "crossplay_closed_preparation.h"
@@ -266,7 +267,7 @@ struct Runtime {
             || actual.priority!=expected.priority || actual.request!=expected.request || actual.production!=expected.production
             || actual.task_registry!=expected.task_registry || actual.record_registry!=expected.record_registry
             || actual.inverse!=expected.inverse || actual.wrapper!=expected.wrapper || actual.wrapper_value!=expected.wrapper_value
-            || actual.compare!=expected.compare)return false;
+            || actual.compare!=expected.compare || !CrossplayLogisticsScarce::Installed(launch.channel.edition,owner))return false;
         if(gold){
             if(GoldLogisticsSort::entry!=0x91ad00 || GoldLogisticsSort::resume!=0x91ad05 || GoldLogisticsSort::caller!=0x93b5f3
                 || GoldLogisticsSort::owner!=owner || GoldLogisticsInline::owner!=owner
@@ -287,6 +288,7 @@ struct Runtime {
         if(CrossplayLogisticsActive::edition!=launch.channel.edition || CrossplayLogisticsActive::owner!=owner
             || CrossplayLogisticsActive::ready!=&NeoWorldReady)return false;
         if(!CrossplayLogisticsIntent::installed && !CrossplayLogisticsIntent::Install(launch.channel.edition,owner))return false;
+        if(!CrossplayLogisticsScarce::installed && !CrossplayLogisticsScarce::Install(launch.channel.edition,owner))return false;
         neo_installed=true;return NeoModules();
     }
     CrossplayGoldChoices::Observation NeoContext(Crossplay::Digest& digest,bool& guest_ready){

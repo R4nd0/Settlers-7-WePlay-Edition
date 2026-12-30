@@ -141,7 +141,7 @@ production profiles, not an edition's `compatibility.network_id`. Its exact
 canonical UTF-8 JSON representation uses `ensure_ascii=True`, `sort_keys=True`,
 `separators=(',', ':')`, no BOM and no trailing newline. The only top-level keys
 are `format` (`weplay-crossplay-content-v1`), `native_protocol` (`1`),
-`neo_features` (`19`) and `editions`. `editions` is an array ordered `1,2,3`;
+`neo_features` (`51`, before NEO7 `19`) and `editions`. `editions` is an array ordered `1,2,3`;
 each object has only `edition` and `files`. Each nonempty `files` array is sorted
 by its unique ASCII `id`; records contain only `id` and a lowercase 64-character
 nonzero `sha256`. IDs are paths relative to that edition's installed game root

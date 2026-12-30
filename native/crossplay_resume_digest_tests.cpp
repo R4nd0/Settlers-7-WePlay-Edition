@@ -6,7 +6,7 @@ int main(){
     namespace R=CrossplayResumeTransfer;
     R::Checkpoint cp{};cp.content[0]=3;cp.setup[0]=4;cp.neo[0]=6;
     const unsigned char expected[]={0xcc,0xae,0xc9,0xb6,0xfd,0xc8,0x0e,0xc4,0xa1,0x07,0x24,0x08,0x94,0x87,0x7d,0x69,0xfd,0x75,0x9b,0x50,0x2d,0x28,0x85,0xa4,0x06,0xe8,0xf0,0x18,0x97,0xa9,0xc1,0x1e};
-    memcpy(cp.file.data(),expected,32);cp.logic_turn=300;cp.replay_turn=301;cp.bytes=8201;cp.features=19;cp.enabled=true;
+    memcpy(cp.file.data(),expected,32);cp.logic_turn=300;cp.replay_turn=301;cp.bytes=8201;cp.features=51;cp.enabled=true;
     auto packet=[&](uint32_t offset,uint32_t length){
         std::vector<unsigned char> wire(R::NativeHeader+length);CrossplayChat::Put(wire.data(),R::Class);CrossplayChat::Put(wire.data()+4,R::Type);
         CrossplayChat::Put(wire.data()+8,42);wire[12]=1;CrossplayChat::Put(wire.data()+13,length);CrossplayChat::Put(wire.data()+17,cp.bytes);

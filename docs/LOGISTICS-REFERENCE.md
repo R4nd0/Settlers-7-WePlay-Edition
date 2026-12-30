@@ -247,10 +247,7 @@ steps back for it even when its own job lacks nothing else
 lab does exercise this path. The gain stays; whether it is larger than without
 this change cannot be told from five matches.
 
-Open before it can be used outside the lab:
-
-- History editions (Ubisoft, Steam) need the same rule, and a room has to show
-  equal turn checksums on all computers. Neither has been done.
+The rule has been built into NEO for all three editions (section 11).
 
 Second lab rule, `-LabTake` (`gold_lab_take.h`): a job that lacks fewer goods may
 take over a booking that has not been picked up yet, not only a request of a
@@ -368,12 +365,11 @@ every rule set. No faults in 40 matches.
 
 Conclusion for AI realms: the rule of section 7 is the one proven gain. The best
 combination cannot be told apart from the estimated ceiling of section 6 (+9.7 %,
-standard error 2.8 %, four matches). Realms of human players with long ways have
-not been measured with any of the rules of sections 7 to 9.
+standard error 2.8 %, four matches). Realms of human players: section 10.
 
 ### Places for the rule of section 7 in the Ubisoft edition
 
-Read from the image, not built or tried. `0x7a7b10` is the counterpart of
+`0x7a7b10` is the counterpart of
 `0x9491e0`; the result has the same layout (+8 is the good).
 
 | | Gold | Ubisoft |
@@ -385,5 +381,56 @@ Read from the image, not built or tried. `0x7a7b10` is the counterpart of
 | job: list of requests | +0x40, +0x44 | +0x3c, +0x40 |
 | job: kind and number of the yard | +0x4c, +0x50 | +0x48, +0x4c |
 
-The same byte patterns were not found in the Steam program file on disk. Its
-places have to be read from the running game.
+Steam holds the same code 0x230 lower (0x7a7b27, 0x7a7b9d, 0x7a6ce0), read from
+the running game: its program file on disk does not show these bytes.
+
+## 10. Realms of human players, measured with recordings
+
+The Ubisoft edition replays its own match recordings. A recording of a match of
+three humans and one AI replays with equal turn checksums, so it can serve as a
+test bench: play it up to turn T, switch a rule on, and compare the goods of the
+next 10,000 turns with the same turns of the original. Later the comparison loses
+its meaning, because the recorded commands no longer fit the changed realm.
+
+Difference to the original, goods of the three humans together:
+
+| Rule on at turn | NEO as in rc4.22 | NEO and the rule of section 7 | the same, carriers ten times as fast |
+| --- | --- | --- | --- |
+| 20,000 | +11.8 % | | |
+| 30,000 | +14.2 % | +14.4 % | +15.0 % |
+| 40,000 | +15.0 % | +21.8 % | +19.8 % |
+| 50,000 | +14.3 % | +16.1 % | |
+| 60,000 | +2.5 % | +7.3 % | +6.1 % |
+
+All windows so far: NEO alone +10.3 % (standard error 1.8 %, 7 windows), NEO and
+the rule +14.2 % (2.0 %, 6 windows), the rule without NEO +2.0 % (0.7 %, 7
+windows). A control whose rule practically never acts gives -0.1 %. Windows of one
+match are not independent of each other, and this is one match.
+
+- Human realms gain more from NEO than AI realms do (section 9: +4.8 %).
+- The last column is a measuring variant and never ships. In the three windows
+  measured with both, it gives +13.6 % against +14.5 % for the rule with normal
+  carriers. With NEO and the rule on, the ways are no longer what limits a human
+  realm; other orders, routes or carrier help cannot add much there. What remains
+  is goods that do not exist yet.
+
+## 11. The rule in the product (NEO7)
+
+NEO contains the rule of section 7 for all three editions, for every player of
+the match: `native/neo_scarce_goods.h`, for rooms of different editions
+`native/crossplay_logistics_scarce.h`. It compares requests of workyards only;
+with building sites and trade included, human realms lost goods. Everybody in a
+room needs the same version: rooms of the same edition compare wire revision 7,
+mixed rooms feature mask 51 (32 is the rule). Older versions are refused.
+
+Observed in running games, 2026-12-30:
+
+- Without NEO the new adapter replays the recording with equal checksums (52,524
+  turns). With NEO on at turn 40,000 the humans make 19.7 % more goods.
+- Gold, Ubisoft and Steam in one room with NEO and an AI: 6,239 turns, save,
+  reload, 1,672 turns more, all checksums equal; 305 decisions of the rule, the
+  same number in each copy.
+- Gold and Ubisoft with two AIs: 20,104 turns, 311 decisions, save, reload, 1,512
+  turns more, all checksums equal.
+
+Not tested: two PCs, matches over the Internet, long matches of several humans.

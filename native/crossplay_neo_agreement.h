@@ -6,7 +6,7 @@
 // Feature 1 is the experimental shared FIFO port, not History's complete NEO5.
 namespace CrossplayNeo {
 inline constexpr unsigned char Magic[8]={'S','7','N','E','O','A',0,1};
-inline constexpr uint32_t Fifo=1,Intent=2,Distance=4,Pickup=8,PriorityCommands=16,All=31;
+inline constexpr uint32_t Fifo=1,Intent=2,Distance=4,Pickup=8,PriorityCommands=16,ScarceGoods=32,All=63;
 inline constexpr size_t FrameSize=152;
 struct Selection {
     uint32_t features=0;bool enabled=false;
