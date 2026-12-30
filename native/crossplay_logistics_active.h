@@ -27,10 +27,10 @@ inline bool ArmResume(const std::string& payload,uint32_t logic_turn,uint32_t re
  resume_payload=payload;resume_replay_turn=replay_turn;resume_armed=true;selected=enabled;return true;
 }
 
-inline uint64_t comparisons=0,changes=0,excluded=0;
+inline uint64_t comparisons=0,changes=0,excluded=0,orphaned=0;
 inline unsigned pending_reason=0;inline uint32_t pending_turn=UINT32_MAX;
 inline uintptr_t history_entry=0,history_resume=0,history_global=0;
-inline uintptr_t history_original=0;
+inline uintptr_t history_original=0,orphan_caller=0; // return address of the comparator inside the History sort
 #ifdef S7_CROSSPLAY_LOGISTICS_TESTING
 inline uint32_t (*test_decision)(const CrossplayLogisticsBinding::World&,const CrossplayLogisticsBinding::Request&,const CrossplayLogisticsBinding::Request&)=nullptr;
 inline bool (*test_clock)(CrossplayNativeClock::Snapshot&)=nullptr;
@@ -74,17 +74,30 @@ inline uint32_t CompareGold(const GoldLogisticsBinding::World&,const GoldLogisti
  if(!CrossplayLogisticsBinding::CaptureWorld(world) || !CrossplayLogisticsBinding::CaptureRequest(world,left.reservation,a) || !CrossplayLogisticsBinding::CaptureRequest(world,right.reservation,b)){++excluded;return 2;}
  return Decide(world,a,b,consumer_sort);
 }
+// With and without NEO: the order of a list must not depend on how an edition sorts.
+inline uint32_t GoldOrphans(uint32_t left,uint32_t right){
+ CrossplayLogisticsBinding::ErrorScope error;CrossplayLogisticsBinding::World world{};
+ if(!CrossplayLogisticsBinding::CaptureWorld(world))return 2;
+ const auto order=CrossplayLogisticsBinding::OrphanOrder(world,left,right);if(order<2)++orphaned;return order;
+}
 inline uint32_t Gold(const GoldLogisticsBinding::World& world,const GoldLogisticsBinding::Request& left,const GoldLogisticsBinding::Request& right){
  return CompareGold(world,left,right,false);
 }
 inline void __stdcall PrepareHistory(const uint32_t* frame,uint32_t* output){
  CrossplayLogisticsBinding::ErrorScope error;*output=2;
- if(owner!=GetCurrentThreadId() || !ready || !ready() || (!begun && !resume_armed))return;
+ if(owner!=GetCurrentThreadId() || !ready || !ready())return;
  ULONG_PTR low=0,high=0;GetCurrentThreadStackLimits(&low,&high);
  const auto at=reinterpret_cast<uintptr_t>(frame);if(at<low || at>high-64 || frame[3]!=at+32 || frame[2]!=at+52)return;
  CrossplayLogisticsBinding::World world{};CrossplayLogisticsBinding::Request a{},b{};
- if(!CrossplayLogisticsBinding::CaptureWorld(world) || !CrossplayLogisticsBinding::CaptureRecord(world,frame[6],a) || !CrossplayLogisticsBinding::CaptureRecord(world,frame[5],b)){++excluded;return;}
+ const bool known=CrossplayLogisticsBinding::CaptureWorld(world);
  const auto* bridge=reinterpret_cast<const uintptr_t*>(frame[2]);
+ // Only the sort: the other caller compares a found good with the next one, where both originals pass over orphans.
+ uint32_t left=0,right=0;
+ if(known && bridge[2]==orphan_caller && CrossplayLogisticsBinding::Word(frame[6],left) && CrossplayLogisticsBinding::Word(frame[5],right)){
+  const auto order=CrossplayLogisticsBinding::OrphanOrder(world,left,right);if(order<2){++orphaned;*output=order;return;}
+ }
+ if(!begun && !resume_armed)return;
+ if(!known || !CrossplayLogisticsBinding::CaptureRecord(world,frame[6],a) || !CrossplayLogisticsBinding::CaptureRecord(world,frame[5],b)){++excluded;return;}
  const bool consumer_sort=neo_consumer_sort::History(edition==Crossplay::Edition::SteamHistory,0x400000,bridge[2],bridge[0],frame[4]);
  *output=Decide(world,a,b,consumer_sort);
 }
@@ -173,8 +186,8 @@ inline bool Release(){
  if(!Fingerprint(value))__fastfail(7);
  ledger.Clear();edition={};owner=0;ready=nullptr;installed=begun=selected=false;
  resume_armed=resume_restored=false;resume_unrestored_comparisons=0;resume_payload.clear();resume_replay_turn=0;
- comparisons=changes=excluded=0;pending_reason=0;pending_turn=UINT32_MAX;
- history_entry=history_resume=history_global=history_original=0;CrossplayLogisticsBinding::pin={};
+ comparisons=changes=excluded=orphaned=0;pending_reason=0;pending_turn=UINT32_MAX;
+ history_entry=history_resume=history_global=history_original=orphan_caller=0;CrossplayLogisticsBinding::pin={};
  return true;
 }
 inline bool Install(Crossplay::Edition value,DWORD thread,bool (*predicate)()){
@@ -184,9 +197,9 @@ inline bool Install(Crossplay::Edition value,DWORD thread,bool (*predicate)()){
  if(value==Crossplay::Edition::Gold){
   if(!GoldLogisticsSort::Install(thread,predicate))return false;
   if(!GoldLogisticsInline::Install(thread,predicate)){GoldLogisticsSort::Rollback();return false;}
-  GoldLogisticsSort::policy=&CompareGold;GoldLogisticsInline::policy=&Gold;
+  GoldLogisticsSort::policy=&CompareGold;GoldLogisticsSort::orphans=&GoldOrphans;GoldLogisticsInline::policy=&Gold;
  }else{
-  history_entry=CrossplayLogisticsBinding::pin.compare;history_resume=history_entry+5;history_global=CrossplayLogisticsBinding::pin.global;history_original=reinterpret_cast<uintptr_t>(&HistoryReplay);
+  history_entry=CrossplayLogisticsBinding::pin.compare;history_resume=history_entry+5;history_global=CrossplayLogisticsBinding::pin.global;history_original=reinterpret_cast<uintptr_t>(&HistoryReplay);orphan_caller=(value==Crossplay::Edition::SteamHistory?neo_consumer_sort::Steam:neo_consumer_sort::Ubisoft).compare_return;
   unsigned char expected[5]={0xa1};memcpy(expected+1,&history_global,4);
   if(!history_entry || memcmp(reinterpret_cast<const void*>(history_entry),expected,5))return false;
   unsigned char patch[5]={0xe9};const int32_t delta=static_cast<int32_t>(reinterpret_cast<uintptr_t>(&HistoryBridge)-(history_entry+5));memcpy(patch+1,&delta,4);
