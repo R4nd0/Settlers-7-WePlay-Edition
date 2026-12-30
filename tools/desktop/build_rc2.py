@@ -251,7 +251,7 @@ def enable_weplay_ais(package):
 
 
 # NEO feature masks of published packages; their catalog is carried over with the current mask.
-PREVIOUS_NEO_FEATURES = (19,)
+PREVIOUS_NEO_FEATURES = (19, 51)
 
 
 def update_interface_chain(package):

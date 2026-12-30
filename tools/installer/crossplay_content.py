@@ -92,7 +92,7 @@ APPROVED_DIGESTS = frozenset({
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 # NEO rules of a mixed room (native/crossplay_neo_selection.h). A new rule changes the catalog digest, so versions with
 # other rules do not get into each other's rooms.
-NEO_FEATURES = 51
+NEO_FEATURES = 115
 REQUIRED = {
     1: ('Data/Base/_Dbg/Bin/Release/Settlers7R.exe', 'Launcher/weplay_gold_startup.dll'),
     2: ('Base/Bin/Settlers7R.exe', 'Base/Bin/uplay_r1_loader.dll'),

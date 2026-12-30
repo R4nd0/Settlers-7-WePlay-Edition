@@ -136,7 +136,7 @@ Only the sender and the station CIDs are translated. Ready, privacy, state and m
 
 ## Choices of the host
 
-**NEO Logistics.** The frame `S7NSEL\0\1` (120 bytes) binds the peers, the feature mask, a revision, on/off, the content digest and a hash of the configuration with CIDs and human Ready normalised. The choice is frozen after a guest is Ready. Before the world starts, `S7NEOA\0\1` (152 bytes) confirms it again. Mixed rooms use mask 51 (19 before NEO7); peers with different masks do not start:
+**NEO Logistics.** The frame `S7NSEL\0\1` (120 bytes) binds the peers, the feature mask, a revision, on/off, the content digest and a hash of the configuration with CIDs and human Ready normalised. The choice is frozen after a guest is Ready. Before the world starts, `S7NEOA\0\1` (152 bytes) confirms it again. Mixed rooms use mask 115 (51 in rc4.23-dev.1, 19 before NEO7); peers with different masks do not start:
 
 | Feature | Bit | Mixed room |
 | --- | ---: | --- |

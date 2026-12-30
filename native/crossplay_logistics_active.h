@@ -6,7 +6,7 @@
 #include "crossplay_neo_agreement.h"
 // Explicitly installed native comparator component, not a session controller.
 // The owner must first bind the exact executable and authenticate the shared
-// feature-51 choice/content/setup (or selected saved source) for its real world.
+// feature-115 choice/content/setup (or selected saved source) for its real world.
 // Its predicate must remain false outside that owned world. Never stack these
 // hooks with History's separate NEO5 implementation. This header does not start
 // a world, acknowledge Ready or provide the production UI/lifecycle integration.

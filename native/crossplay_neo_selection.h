@@ -9,7 +9,7 @@
 // No native bytes, Ready state, save source or world permission are delivered.
 namespace CrossplayNeoSelection {
 inline constexpr unsigned char Magic[8]={'S','7','N','S','E','L',0,1};
-inline constexpr uint32_t Features=CrossplayNeo::Fifo|CrossplayNeo::Intent|CrossplayNeo::PriorityCommands|CrossplayNeo::ScarceGoods;
+inline constexpr uint32_t Features=CrossplayNeo::Fifo|CrossplayNeo::Intent|CrossplayNeo::PriorityCommands|CrossplayNeo::ScarceGoods|CrossplayNeo::OrphanOrder;
 inline constexpr size_t FrameSize=120;
 struct Value {uint32_t revision=0;bool enabled=false;Crossplay::Digest content{},configuration{};};
 template<size_t N> inline bool Nonzero(const std::array<unsigned char,N>& value){
