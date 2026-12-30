@@ -46,7 +46,7 @@ class MixedReleaseGateTests(unittest.TestCase):
                 mixed_reload_completed=True,continued_logistics_observed=True,original_crc_source='native-end-of-turn',
                 crc_compared_editions=[1,2,3],shared_crc_blocks_before_save=1200,shared_crc_blocks_after_reload=3000,
                 post_reload_duration_ms=300000,stability_review_passed=True,crc_mismatches=0,synthetic_turns=0,
-                neo_features=51,neo_enabled=True,neo_state_preserved=True,forced_termination=False,
+                neo_features=115,neo_enabled=True,neo_state_preserved=True,forced_termination=False,
                 restoration_verified=True,native_lab_features=False,reviewed_evidence_sha256='4'*64)
         self.write()
 
