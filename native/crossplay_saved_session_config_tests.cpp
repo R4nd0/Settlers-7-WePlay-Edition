@@ -6,7 +6,7 @@ int main(){
     namespace R=CrossplaySavedSessionConfig;
     Crossplay::Peer a{},b{};a.local_id[0]=1;a.remote_id[0]=2;b.local_id=a.remote_id;b.remote_id=a.local_id;
     CrossplayResumeTransfer::Checkpoint checkpoint{};checkpoint.content[0]=3;checkpoint.setup[0]=4;checkpoint.file[0]=5;checkpoint.neo[0]=6;
-    checkpoint.logic_turn=300;checkpoint.replay_turn=301;checkpoint.bytes=4097;checkpoint.features=51;checkpoint.enabled=true;
+    checkpoint.logic_turn=300;checkpoint.replay_turn=301;checkpoint.bytes=4097;checkpoint.features=115;checkpoint.enabled=true;
     const R::Connections source{42,43},target{81,82};
     const std::string map="Maps\\Skirmish\\s04_m06_Monhaim_Valley",save="s1009";
     std::vector<unsigned char> wire(13),frame,decoded;
