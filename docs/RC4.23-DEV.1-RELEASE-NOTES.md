@@ -4,8 +4,8 @@ Diese Version erweitert **NEO Logistik** und behebt Fehler in Mehrspielerpartien
 
 - **NEO Logistik, neue Regel für knappe Waren:** Fehlt einem Arbeitshof nur noch eine Ware, bekommt er sie vor einem Hof, dem noch mehr fehlt. Von Hand gesetzte Prioritäten gehen immer vor, und niemand wartet dadurch unbegrenzt. Träger sind nicht schneller und tragen nicht mehr. Die Regel gilt für alle Spieler einer Partie mit NEO Logistik, auch für Computerspieler.
 - **Ein Mitspieler verlässt die Partie:** Eine KI übernimmt seinen Platz, und die Partie läuft weiter. Verlässt der Host die Partie, endet sie wie bisher.
-- **Gold mit Ubisoft oder Steam:** Kämpften zwei Computerspieler gegeneinander, konnte die Partie auseinanderlaufen und enden. Gold rechnet jetzt wie die History-Editionen.
-- **Absturz behoben:** Das Spiel konnte abstürzen, wenn ein Transportauftrag einen Platz seines eigenen übergeordneten Auftrags übernahm.
+- **Gold mit Ubisoft oder Steam:** Mit Computerspielern konnte die Partie auseinanderlaufen und enden. Gold rechnet jetzt bei Kämpfen, Wegen und NEO Logistik wie die History-Editionen.
+- **Abstürze behoben:** Das Spiel konnte abstürzen, wenn ein Transportauftrag einen Platz seines übergeordneten Auftrags übernahm, in Gold auch, wenn ein Auftrag verschwand.
 
 **Bitte testen:** In unseren Messungen brachte die neue Regel zusammen mit NEO meist mehr Waren, aber nicht in jeder Partie. Schreib uns, wie sich deine Siedlung mit NEO Logistik verhält.
 
@@ -21,8 +21,8 @@ This version extends **NEO logistics** and fixes faults in multiplayer matches w
 
 - **NEO logistics, new rule for scarce goods:** If a work yard lacks only one more good, it gets it before a yard that lacks more. Priorities set by hand always go first, and nobody waits without limit because of it. Carriers are not faster and do not carry more. The rule applies to all players of a match with NEO logistics, computer players too.
 - **A player leaves the match:** An AI takes the seat and the match goes on. If the host leaves, the match ends as before.
-- **Gold with Ubisoft or Steam:** When two computer players fought each other, the match could drift apart and end. Gold now calculates like the History editions.
-- **Crash fixed:** The game could crash when a transport order took a place from its own parent order.
+- **Gold with Ubisoft or Steam:** With computer players the match could drift apart and end. In fights, on walks and with NEO logistics Gold now calculates like the History editions.
+- **Crashes fixed:** The game could crash when a transport order took a place from its parent order, in Gold also when an order vanished.
 
 **Please test:** In our measurements the new rule together with NEO mostly gave more goods, but not in every match. Tell us how your settlement does with NEO logistics.
 

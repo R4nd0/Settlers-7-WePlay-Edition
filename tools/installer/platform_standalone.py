@@ -109,11 +109,11 @@ HISTORY_SAVED_ROOM = '989a0965246cfec5ff09789336603b567ed03fa39c148aa0aa0908518c
 HISTORY_SMOOTH_LOD = '04bc2496946d506770e0721263f09788e68d03603a75fa42cc7b24fa97a07257'
 # A scarce good goes to the workyard that lacks least (NEO7, docs/gold/MIXED-ROOMS.md), an AI takes the seat of a guest who
 # leaves the running match, and a transport order no longer takes from its own parent (crash). One adapter for Ubisoft and
-# Steam. Clean git-archive build of ef557ada at G:/Claude/Projects/Weplay/adapter-build-neo7 with build.ps1
-# -PlatformIndependent -MaximumPhysicalCores 4 -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash). One-PC lab
-# neo7b to neo7d (lab build of the same sources): rooms of all editions with NEO on, equal turn records. Owner approved in chat 2026-12-30 for the
-# Development release with NEO7.
-HISTORY_SCARCE_GOODS = 'f54af38fd4cfdd1c4624b7f8d1392681b64d50ea4df88d06bd902d8814541049'
+# Steam. Clean build of the native tree of 66651efd at G:/Claude/Projects/Weplay/adapter-build-neo7c with build.ps1
+# -PlatformIndependent -MaximumPhysicalCores 4 -CrossplayRoom -GameDirectory -NeoLogistics (three builds, same hash). It replaces
+# f54af38f, which was never in a public package. The owner approved the Development release with NEO7 in chat 2026-12-30 on
+# condition of the room check; the first check (f54af38f, ef41ec1e) failed, this is the corrected pair for the repeat.
+HISTORY_SCARCE_GOODS = '316d7fe4312c1a58472e153ad77bb3b5dd7516592c1a514e2a9edea023c5407c'
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
                 (False,True):'393b1cb398b09c47aa93839b512222afdb7375dbe31e373fd6dad2c91ccf895a',
@@ -209,10 +209,11 @@ GOLD_SAVED_TASKS = 'f07b2c7db838799d26347a04a511bf2477ece1b311e329afbab6f9fb2a5d
 # One-PC lab 422t3: the save that failed every time goes on with equal turn records. Owner approved in chat 2026-12-28.
 GOLD_TURN_START = 'ea1db6e7d887d88fb5fcfbd7421174aac09f9ef410733128d10844389d19c41d'
 # Same rule, seat and guard as HISTORY_SCARCE_GOODS for Gold, and Gold cuts damage, hit points and work times from rounded steps
-# like History (crossplay_gold_combat_rounding.h). Clean git-archive build of ef557ada in the same folder with build_gold.ps1
-# -PlatformIndependent -LocalSimulation -CrossplayRoom (two builds, same hash). Owner approved in chat 2026-12-30 for the
-# Development release with NEO7.
-GOLD = 'ef41ec1e454261ddec8685ded0050b39d282af976a8fd13d6021a991f284d352'
+# like History (crossplay_gold_combat_rounding.h), also on walks off the street. The NEO sort no longer refuses a booking that
+# History accepts (desync at turn 17486 of the first room check), and a vanished transport order is skipped (crash). Clean build in
+# the same folder with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom (three builds, same hash). It replaces
+# ef41ec1e, which was never in a public package. Approval: as HISTORY_SCARCE_GOODS.
+GOLD = '15e1add6f387a669e0b6a9e243f48bc1d71a8e0bbf092b37a77a140eb11403b5'
 # These adapters know the switches of on12_pipeline.SMOOTH_LOD; the launcher sets them for no other.
 SMOOTH_LOD_ADAPTERS = frozenset((HISTORY_SCARCE_GOODS,HISTORY_SMOOTH_LOD, GOLD_TURN_START,GOLD_SAVED_TASKS,GOLD_SMOOTH_LOD, GOLD))
 # Adapters that carry bind-room (late room binding); a plain start of these may take a room later.
