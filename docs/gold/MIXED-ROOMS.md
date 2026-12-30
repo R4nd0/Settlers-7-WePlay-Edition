@@ -355,6 +355,8 @@ One PC, loopback, Monhaim Valley, turns of 100 ms, original replay checksums, no
 | Case | Equal checksums |
 | --- | --- |
 | Gold host with Steam / with Ubisoft, fresh, NEO on, two computer players | 2,854 / 3,412 |
+| NEO7: Steam host with Ubisoft and Gold, one computer player / after save and reload | 6,239 / 1,672 |
+| NEO7: Gold host with Ubisoft, two computer players / after save and reload | 20,104 / 1,512 |
 | Same pairs after a reload | 440 / 477 |
 | Same pairs, second reload | 1,824 / 2,220 |
 | Three editions and one computer player, Steam host: fresh / with saving / reload | 207 / 252 / 357 |
