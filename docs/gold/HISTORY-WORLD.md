@@ -30,6 +30,8 @@ Rules:
 | Finished turn 2792 | smoothing points of animal paths | `crossplay_gold_animal_path_points.h` | calls `0x746fef`, `0x747028`, helper `0x4efe60` |
 | Finished turn 1278, with AI players | A* search and combat movement of units | `crossplay_gold_movement_precision.h`, `_wrapper.h` | see below |
 | Finished turn 1138, with AI players who fight | damage, hit points, healing, work and travel time | `crossplay_gold_combat_rounding.h` | [16 places](#damage-hit-points-and-work-time) |
+| Finished turn 17486, Steam with Gold, two AI players, NEO on | NEO sort: Gold alone refused a booked request whose `+0x70` was 0 | both logistics bindings and the inline bridge | [binding](#what-the-first-model-had-wrong) |
+| Found in the same two saves, no checksum yet | the two animal corrections left out settlers and soldiers; random targets and headings | the animal modules for every walker, `crossplay_gold_walk_rounding.h`, `crossplay_gold_action_point_rounding.h` | [walk off the street](#random-targets-and-headings) |
 
 `crossplay_gold_workshop_angles.h` (constructor `0xb0a0e0`) is a further port for workshops. Alone it did not remove the turn 1278 fault.
 
@@ -42,22 +44,49 @@ After the building and resource corrections 65 bytes still differed, the first n
 - Resources use another object layout and six class tables. The building code cannot be reused for them.
 - CPU check: 36,864 building values and 10,240 resource values equal to the original Steam History code (`tools/gold/verify_building_point_math.py`, `--kind building` or `resource`).
 
-## Animal travel time
+## Travel time off the street
 
 At a waypoint, distance 9 and speed 0.2 (`float`) gives 44 ms in Gold and 45 ms in History: Gold truncates the x87 quotient, History rounds the quotient to `float` first. Gold carries 1 ms into the next segment and starts the next animation one turn early.
 
 - The correction replaces only the quotient that goes into Gold's own integer conversion (`crossplay_movement_time_math.h`).
-- It applies only to movement objects of animals (table `0xf404b0`, animal `0xf3f454`, manager `0xf3f784` at logic `+0xfc`) with a matching entry in the animal registry.
-- CPU check: 8,197 cases, equal to both History editions; uncorrected Gold differs in 1,810 (`verify_movement_time.py`).
+- It applies to every `ELSet::CGridMovement` (table `0xf404b0`, one constructor `0x73ca00`, no subclass): animals, settlers and soldiers off the street. History has one function for all of them. Until 2026-12-30 only registered animals were corrected.
+- CPU check: 8,197 cases, equal to both History editions; uncorrected Gold differs in 1,810 (`verify_movement_time.py`). With walking speeds of settlers 601 of 3,000 whole and half distances differ, but only 1 of 6,000 random ones (`verify_walk_rounding.py`).
 - Pairs then matched 1,561 (Ubisoft) and 1,550 (Steam) turns, past the old fault at 510.
 
-## Path points of animals
+## Path points off the street
 
 Between two path nodes both engines add two temporary points at `ratio + 0.01` and `ratio - 0.01`. Gold keeps x87 precision there. A tiny difference changed the smoothing choice, one animal came two turns later, and random draws moved.
 
 - The correction changes only the temporary point before each of the two original vector appends (`crossplay_path_point_math.h`).
 - CPU check: 2,053 node lists and 18,458 points equal to both editions; uncorrected Gold differs in 1,817 lists (`verify_path_points.py`).
+- Since 2026-12-30 every caller of the path builder `0x746f40` is corrected, not only animals. The bridge checks the output vector instead of the actor. A settler of the room of turn 17486 had 8 way points in Steam and 7 in Gold: Gold's point (109597.5, 130802.5) lay exactly on a diagonal, History's (109597.4922, 130802.4922) did not, so the smoothing dropped one point more. `verify_walk_rounding.py` reproduces both lists with the original code of both editions.
 - Pairs matched 4,539 (Ubisoft) and 4,949 (Steam) turns.
+
+## Random targets and headings
+
+Two more places of the walk off the street, in `crossplay_gold_walk_rounding.h`. It must be installed after path points and travel time: both compare the function of the heading with the original.
+
+| Gold | Ubisoft | Value |
+| --- | --- | --- |
+| `0x72b2b1`, `0x72b2da` | `0x72f34a`, `0x72f360` | random target of an animal, `2r * q - r` |
+| `0x73cfe2`, `0x73cfee` | `0x73fa84`, `0x73fa8c` | heading, `a * 180 / pi + 90` |
+
+CPU check against the original Ubisoft code: 6,000 targets (uncorrected Gold differs in 90) and 6,000 headings (2,101), all equal after the correction, the random draws too. `atan2` before the heading comes from a DLL in both editions and was not compared.
+
+### Trees and action points
+
+`crossplay_gold_action_point_rounding.h`, also after `GoldCombatRounding`. History rounds `angle * pi` before it divides by 180. The shared routine `0x5de490` stays original; only these calls go through a bridge:
+
+| Gold | Ubisoft | Value |
+| --- | --- | --- |
+| `0x72148b` in `0x721340` | `0x73c150` | place of a new tree, lasting world state |
+| `0x72170e` in `0x721620` | `0x73c4d0` | path goals around it |
+| `0x73b7e7` in `0x73b770` | `0x734ad0` | work point of the forester |
+| `0x724fb0` in `0x724f00` | `0x747170` | action point of an animal, read by hunters |
+
+CPU check (`tools/gold/verify_action_points.py`): uncorrected Gold places 0.5 to 0.8 % of the trees one float step off; with the bridges all places, goals and work points are equal. No checksum break was ever traced to it.
+
+Still unrounded: the middle point of deer and boar (9 of 30,000). Farmers (`0x6eea70`, `0x71f9c0`) were equal in all 3,000 cases, because their angle is 0 and their offsets are whole numbers.
 
 ## Path search and movement precision
 
@@ -146,7 +175,7 @@ This is the read-only access to the native transport tasks that the shared NEO l
 | Production task table | `0xf4c74c` | `0x1148b6c` | `0x1147094` |
 | Task registry, from priority | `+0x164c` | `+0x1134` | `+0x1134` |
 | Transfer record registry, from transfers (main `+8`) | `+0x19c` | `+0x148` | `+0x148` |
-| Reservation handle in the request | `+0x70` | not used | not used |
+| Reservation handle in the request | `+0x70`, no condition | not used | not used |
 | Transfer wrapper check | `+0x1a8` = transfers `+0x194` | none | none |
 | Original comparator | inlined and `0x91ad00` | `0x78f380` | `0x78f150` |
 
@@ -171,12 +200,19 @@ The first Gold model came from synthetic data and accepted not one real comparis
 | Gold property | Right meaning |
 | --- | --- |
 | Request `+0x4c` | type of goods, not the reservation |
-| Request `+0x70` | reservation handle, points back to the transfer record |
+| Request `+0x70` | reservation handle, normally points back to the transfer record; it can be 0 while the reservation lives |
 | Group 9 | occurs on real requests; not an error |
 | Group 10 (unset) | unsupported, keep the original order |
 | Transfers from a production task | several records may point to the same task, so there is no one-to-one reservation |
 
 After the correction a Gold/Steam pair checked 12,356 comparisons without one refusal. NEO was off in that run; the policy would have changed 1,045 decisions.
+
+**The back reference is no condition (2026-12-30).** Until then the Gold binding refused a request whose `+0x70` was not its reservation. History never asks for that. In a room of Steam and Gold one booked request of 106 had 0 there. Gold then used the original rank for it and History the creation turn. The two saves and a CPU model of the pickup give this course:
+
+1. A brewer's water and grain lay in one storehouse. A worker takes several goods of one job only while they stand side by side in the sorted list. In Steam they did, in Gold the grain went to the end.
+2. About turn 17390 Steam's brewer took both, Gold's only the water. The first different checksum came at turn 17486.
+
+Both bindings now take the request from the reservation, as in History. The inline bridge at `0x91b747` reads the two reservations the original code holds there (`EDI` and `[esp+0x20]`) and accepts production tasks too. Everything else is still checked: record identity, registry, table, player, group and bucket. **A refusal in one edition only is a difference between the worlds:** a guard may be stricter than History only where it stops the room.
 
 ### Sorting policy
 
@@ -196,8 +232,9 @@ After the correction a Gold/Steam pair checked 12,356 comparisons without one re
 | 4 | distance | no |
 | 8 | workshop pickup | no |
 | 16 | priority commands (needs bit 2) | yes |
+| 32 | scarce goods (NEO7) | yes |
 
-The shared mask is **19**. It is not the complete History NEO5, must not be shown as such, and must never run together with the NEO5 hooks.
+The shared mask is **51** (19 before NEO7). It is not the complete History NEO5, must not be shown as such, and must never run together with the NEO5 hooks.
 
 - The host chooses with a checkbox in the lobby, off at first. The choice is frozen when the start is held. A guest who is already Ready blocks a change.
 - `S7NSEL\0\x01` (120 bytes) carries the choice: `u32` features, revision, enabled, then at `+56` the content digest and at `+88` the digest of the configuration. For that hash, CIDs and human Ready fields are normalised in a copy; the native bytes stay.

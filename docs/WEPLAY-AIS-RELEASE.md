@@ -28,7 +28,7 @@ Lady Ute in a release and in multiplayer games. Owner decisions (December 4):
 | Release staging | done: `build_rc2.enable_weplay_ais`, `gold_support.bundle(weplay_ais=True)`, skill option `stage_release.py --weplay-ais` |
 | Room check | the crossplay content catalog (every game file per edition) carries the archives with the pack; digest `47599391…` approved in `crossplay_content.APPROVED_DIGESTS` |
 | Crossplay with the new AIs (T5) | Gold host and Ubisoft History host passed (fresh + save + reload); Steam History host not run, the owner released without it (December 4) |
-| Lab-only parts (town sector focus, native surplus plan, stale entity guard) | not part of the release |
+| Lab-only parts (town sector focus, native surplus plan) | not part of the release; the stale entity guard is in the Gold adapter since 2026-12-30 |
 
 Verified on this PC with the rc4.16-dev.3 stage plus the pack (catalog
 approved only inside the test process):

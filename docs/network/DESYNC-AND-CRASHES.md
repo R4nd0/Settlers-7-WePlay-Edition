@@ -46,14 +46,16 @@ Both turn handlers walk the same 32 interface entries (Gold `0x442b30`, U `0x558
 
 ### Arithmetic: Gold computes differently
 
-History is the reference; both History editions agree. Gold gets a guarded bridge. All seven are installed for fresh and saved worlds alike and act only in the owned match world.
+History is the reference; both History editions agree. Gold gets a guarded bridge. All nine are installed for fresh and saved worlds alike and act only in the owned match world.
 
 | Fault | Seen at | Cure |
 | --- | --- | --- |
-| Time to an animal's next waypoint: Gold converts to integer from another quotient; 1,810 of 8,197 test inputs differed | turn 510 | `crossplay_gold_animal_movement_time.h`, site `0x73ce56`, original `0xbaf0e0` |
-| Animal path points are not rounded when appended | turn 2,792 | `crossplay_gold_animal_path_points.h`, calls `0x746fef`, `0x747028` to `0x4efe60`; 18,458 points per History image matched |
+| Time to the next waypoint off the street, animals and since 2026-12-30 settlers and soldiers: Gold converts to integer from another quotient; 1,810 of 8,197 test inputs differed | turn 510 | `crossplay_gold_animal_movement_time.h`, site `0x73ce56`, original `0xbaf0e0` |
+| Path points off the street are not rounded when appended (the same actors) | turn 2,792 | `crossplay_gold_animal_path_points.h`, calls `0x746fef`, `0x747028` to `0x4efe60`; 18,458 points per History image matched |
 | Unit pathfinding and movement precision | turn 1,278 | `crossplay_gold_movement_precision.h` and its wrapper; then 3,334 (Ubisoft) and 4,862 (Steam) equal checksums |
 | Damage range, hit points, healing, work and travel time are cut from unrounded products; the same random number then gives another damage | turn 1,138 with two fighting AIs | `crossplay_gold_combat_rounding.h`, 16 places, see [HISTORY-WORLD](../gold/HISTORY-WORLD.md#damage-hit-points-and-work-time) |
+| Random target of an animal, heading of a walker | two saves of turn 17,487 | `crossplay_gold_walk_rounding.h`, 4 places, see [HISTORY-WORLD](../gold/HISTORY-WORLD.md#random-targets-and-headings) |
+| Place of a planted tree, work point of the forester, action point of an animal | CPU check only | `crossplay_gold_action_point_rounding.h`, 4 places, see [HISTORY-WORLD](../gold/HISTORY-WORLD.md#trees-and-action-points) |
 | Building geometry | mixed worlds | `crossplay_gold_building_math.h`, `0x65ed40` |
 | Resource geometry | mixed worlds | `crossplay_gold_resource_math.h`, `0x7436a0` |
 | Workshop search angles, see below | after a reload | Gold's workshop bridge |
@@ -105,7 +107,9 @@ The cure is `native/neo_consumer_sort.h`: only in this list, equal keys are deci
 
 With both cures three Ubisoft copies ran the two original saves for 20:10 minutes each: 10,760 equal checksums up to turn 37,421 and 12,353 up to turn 30,237. Steam and Gold have the same rule; there it was checked on call and register level, not with these saves.
 
-**Rule:** a comparison or a query of ours must not write native state, and every order must have a final tie-break that is equal on all copies.
+**A condition only Gold had (turn 17,486).** The Gold binding refused a booked request whose back reference `+0x70` was 0, and the original rank decided for it. Steam's brewer took water and grain in one trip, Gold's only the water. The cure is in [HISTORY-WORLD](../gold/HISTORY-WORLD.md#what-the-first-model-had-wrong). The desync saves showed it although the checksum broke only 95 turns later: 51 of 566,374 values differed, and the averages of the logistics told how long each request had taken.
+
+**Rule:** a comparison or a query of ours must not write native state, it must refuse in every edition or in none, and every order must have a final tie-break that is equal on all copies.
 
 ## Support crash of 2026-11-17
 
@@ -144,7 +148,7 @@ A save without its index in the LocalData folder is refused before the resume st
 | Pure virtual call or null access when History leaves | metadata update after the SDK session is gone | cured, `crossplay_history_sdk_cleanup.h` |
 | U `Settlers7R+0x8b92c2`, about 1 s after a guest left (`0xed68f0`, then `0xed4200` or `0xca01f0`) | freed session memory; seen once, not again in 12 later leaves | open |
 | U `0x00cb92be`, about 48 s after a room failed | guest left alone after a rejected setup | cured: the room ends with a message |
-| Null pointer in both clients after 17,987 equal turns | request with a priority entry that no longer exists | cured, the query skips it |
+| Null pointer in both clients after 17,987 equal turns | request with a priority entry that no longer exists | cured in both History adapters, the query skips it. Gold had the same fault at `0x920421`, seen in three lab matches, and the cure only in the lab build until 2026-12-30: `MissingOrderPatches` in `gold_startup.cpp` |
 | Jump to address 0 from `0x94a145` in Gold, any match with computer players, seen between turns 10,000 and 41,000 | a transport order takes the workplace of an order it belongs to; the reset of that order deletes the asking one inside its own update. Ubisoft has the same code (`0x7a8830`) | guarded in all three editions, `request_task_guard.h`; its calls were found in running Steam, Ubisoft and Gold copies |
 | A multiplayer save cannot be loaded | an open seat at the start was saved as open | cured, it is recorded as closed |
 

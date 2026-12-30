@@ -38,17 +38,21 @@ inline bool Task(const World& world,uint32_t id,uint32_t& output) {
  if(!Registry(world.priority+0x164c,world.priority+0x1650,id,task) || !Word(task+8,identity) || identity!=id)return false;
  output=task;return true;
 }
+// The booking names its task, as in History. Gold's back reference (request +0x70) is not a condition: a request
+// whose good arrived after a reset keeps 0 there although its booking lives (room neo7d, turn 17390).
 inline bool CaptureRequest(const World& world,uint32_t reservation,Request& output) {
- ErrorScope error;Request row{};row.reservation=reservation;uint32_t identity=0,table=0,bound=0,player_word=0;
+ ErrorScope error;Request row{};row.reservation=reservation;uint32_t identity=0,table=0,player_word=0;
  if(!Registry(world.transfers+0x19c,world.transfers+0x1a0,reservation,row.record)
   || !Word(row.record,identity) || identity!=reservation || !Word(row.record+8,row.id)
   || !Task(world,row.id,row.task) || !Word(row.task,table) || (table!=0xf4c684 && table!=0xf4c74c)
-  || (table==0xf4c684 && (!Word(row.task+0x70,bound) || bound!=reservation))
   || !Word(row.task+0x14,row.priority) || !Word(row.task+0x2c,row.birth)
   || !Word(row.task+0x34,player_word) || !Word(row.task+0x1c,row.group) || !Word(row.task+0x20,row.bucket)
   || !Word(row.task+0x24,row.parent_id) || !Word(row.task+0x38,row.parent_pointer))return false;
  row.ordinary_request=table==0xf4c684;row.player=player_word&255u;if(row.player>=25 || row.group>10 || row.bucket>10)return false;
  output=row;return true;
+}
+inline bool CaptureRecord(const World& world,uint32_t record,Request& out) {
+ uint32_t id=0;return Word(record,id) && CaptureRequest(world,id,out) && out.record==record;
 }
 inline bool CaptureSort(uintptr_t comparator,uintptr_t left_id,uintptr_t right_id,World& world,Request& left,Request& right) {
  ErrorScope error;World candidate{};Request a{},b{};uint32_t wrapper=0,first_id=0,second_id=0;

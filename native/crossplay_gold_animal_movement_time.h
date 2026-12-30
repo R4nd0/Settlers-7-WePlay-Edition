@@ -1,8 +1,9 @@
 #pragma once
 // Opt-in Gold/History candidate; ordinary adapters do not include it.
 // The caller binds the exact executable and authenticated fresh-world owner.
-// Only a typed animal registered in the original world manager may use the
-// History float quotient; original movement, conversion and CRC remain active.
+// Every ELSet::CGridMovement (animals, settlers, soldiers off the street) uses
+// the History float quotient: History has one function for all of them.
+// Original movement, conversion and CRC remain active.
 // Optional diagnostics are a caller-owned handle, bounded to32 scalar records.
 #include "crossplay_load_progress_codec.h"
 #include "crossplay_movement_time_math.h"
@@ -24,18 +25,9 @@ inline uint64_t Hash(uintptr_t at,unsigned size){
  for(unsigned i=0;i<size;++i)value=(value^reinterpret_cast<const unsigned char*>(at)[i])*1099511628211ull;
  return value;
 }
-inline bool AnimalMovement(uintptr_t movement) {
- uint32_t table=0,id=0,logic=0,manager=0,begin=0,end=0,identity=0,object=0;
- if(movement<0x2c || !Word(movement,table) || table!=0xf404b0)return false;
- const uintptr_t animal=movement-0x2c;
- if(!Word(animal,table) || table!=0xf3f454 || !Word(animal+0x28,id)
-  || !Word(logic_global,logic) || !Word(logic,table) || table!=0xf317e0
-  || !Word(logic+0xfc,manager) || !Word(manager,table) || table!=0xf3f784
-  || !Word(manager+0x24,begin) || !Word(manager+0x28,end)
-  || begin>end || (end-begin)%8 || (end-begin)/8>65536 || (id&65535u)>=(end-begin)/8
-  || !Word(begin+(id&65535u)*8,identity) || identity!=id
-  || !Word(begin+(id&65535u)*8+4,object) || object!=animal)return false;
- return true;
+// The class has one constructor and no subclass; its table proves the object.
+inline bool GridMovement(uintptr_t movement) {
+ uint32_t table=0;return Word(movement,table) && table==0xf404b0;
 }
 inline bool __stdcall Prepare(const uint32_t* frame,float* result) {
  const DWORD error=GetLastError();bool accepted=false;
@@ -43,7 +35,7 @@ inline bool __stdcall Prepare(const uint32_t* frame,float* result) {
   ULONG_PTR low=0,high=0;GetCurrentThreadStackLimits(&low,&high);
   const uintptr_t native=frame?frame[2]:0,base=reinterpret_cast<uintptr_t>(frame)+40;
   if(frame && frame[9]==site+5 && native>=low+0x60 && native<=high-16
-   && base==((native&~uintptr_t(7))-0x50) && AnimalMovement(frame[1])) {
+   && base==((native&~uintptr_t(7))-0x50) && GridMovement(frame[1])) {
    float distance=0,multiplier=0;
    memcpy(&distance,reinterpret_cast<void*>(base+0x18),4);
    memcpy(&multiplier,reinterpret_cast<void*>(base+0x14),4);
