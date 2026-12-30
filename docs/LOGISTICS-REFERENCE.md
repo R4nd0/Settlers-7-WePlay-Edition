@@ -363,7 +363,8 @@ What did change: with carrier help a delivery takes 247 turns instead of 259 and
 waits 11 instead of 19 turns at stops. The yards work 30 to 33 % of the time under
 every rule set. No faults in 40 matches.
 
-Conclusion for AI realms: the rule of section 7 is the one proven gain. The best
+Conclusion for AI realms: the proven gain is that of NEO order and the rule of
+section 7 together; how much of it is the rule's is not separated. The best
 combination cannot be told apart from the estimated ceiling of section 6 (+9.7 %,
 standard error 2.8 %, four matches). Realms of human players: section 10.
 
@@ -396,16 +397,19 @@ Difference to the original, goods of the three humans together:
 
 | Rule on at turn | NEO as in rc4.22 | NEO and the rule of section 7 | the same, carriers ten times as fast |
 | --- | --- | --- | --- |
-| 20,000 | +11.8 % | | |
-| 30,000 | +14.2 % | +14.4 % | +15.0 % |
-| 40,000 | +15.0 % | +21.8 % | +19.8 % |
-| 50,000 | +14.3 % | +16.1 % | |
-| 60,000 | +2.5 % | +7.3 % | +6.1 % |
+| 15,000 | +7.8 % | +3.7 % | |
+| 20,000 | +11.6 % | | |
+| 30,000 | +14.2 % | +14.3 % | +15.0 % |
+| 40,000 | +15.3 % | +22.1 % | +19.8 % |
+| 50,000 | +14.2 % | +15.9 % | +13.6 % |
+| 60,000 | +2.5 % | +7.2 % | +6.1 % |
+| 70,000 | +7.6 % | +15.2 % | +15.2 % |
+| 80,000 | +6.6 % | +14.3 % | |
+| 90,000 | +6.7 % | +10.8 % | |
 
-All windows so far: NEO alone +10.3 % (standard error 1.8 %, 7 windows), NEO and
-the rule +14.2 % (2.0 %, 6 windows), the rule without NEO +2.0 % (0.7 %, 7
-windows). A control whose rule practically never acts gives -0.1 %. Windows of one
-match are not independent of each other, and this is one match.
+In this match NEO alone gives about +10 %, and the rule adds 3.6 points to it
+(standard error 1.5, 8 pairs of windows). A control whose rule practically never
+acts gives -0.1 %. Windows of one match are not independent of each other.
 
 A second recording (6 November) leaves the real match at turn 985: from there on
 the recorded commands act on a different world. It shows badly led realms, not
@@ -414,18 +418,24 @@ base is its own replay:
 
 | Rule on at turn | NEO as in rc4.22 | NEO and the rule of section 7 |
 | --- | --- | --- |
-| 40,000 | -0.5 % | -4.6 % |
-| 60,000 | +1.9 % | -0.4 % |
-| 100,000 | +3.2 % | +1.0 % |
+| 40,000 | -0.6 % | -4.6 % |
+| 60,000 | +1.8 % | -0.4 % |
+| 80,000 | -2.8 % | -3.4 % |
+| 100,000 | +3.0 % | +0.8 % |
+| 120,000 | +7.3 % | +2.0 % |
+| 140,000 | +10.3 % | +20.5 % |
 
-There NEO helps little and the rule makes it slightly worse in all three windows.
-The benefit of the rule for humans therefore rests on one match and is not
-settled. The benefit of NEO itself is large in the first match and small here.
+There the rule adds -0.7 points (standard error 2.3, 6 pairs): five windows are
+slightly worse, one is much better.
+
+**Result for the rule:** both matches together give +1.7 points for the humans
+(standard error 1.4, 14 pairs) and +1.3 for all four players (1.1). That is not
+proven. The gain of NEO itself is large in the first match and small in the second.
 
 - In the first match human realms gain more from NEO than AI realms do (section 9:
   +4.8 %).
-- The last column is a measuring variant and never ships. In the three windows
-  measured with both, it gives +13.6 % against +14.5 % for the rule with normal
+- The last column is a measuring variant and never ships. In the five windows
+  measured with both, it gives +13.9 % against +14.9 % for the rule with normal
   carriers. In that match the ways are no longer what limits a human realm once NEO
   and the rule are on; other orders, routes or carrier help cannot add much there. What remains
   is goods that do not exist yet.
@@ -450,8 +460,8 @@ Observed in running games, 2026-12-30:
   turns more, all checksums equal.
 
 One of the recording runs with the new adapter ended with an access violation near
-turn 70,000; two repeats of the same run did not. A run with the rc4.22 adapter
-and NEO still off also crashed once. In 74 runs these are the only two. The cause
+turn 70,000; five repeats of the same run did not. A run with the rc4.22 adapter
+and NEO still off also crashed once. These are the only two in more than 70 runs. The cause
 is open.
 
 Not tested: two PCs, matches over the Internet, long matches of several humans.
