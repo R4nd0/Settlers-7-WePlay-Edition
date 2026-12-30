@@ -621,8 +621,27 @@ What works is a goal that only calculates: decision variable `VPRatio`, a rule s
 `Low`, because a group with all places taken is not evaluated. The analyzer and these goals write in turn,
 so a quest goal sees 0.92 only part of the time. **Seen in game** (lab pack vp-2, two hidden matches with
 NEO): `FullfillQuest` became valid, and Queen Marry X took Field of Mandrakes at turns 31,241 and 31,848. No
-AI held a quest victory point in 147 earlier matches with style-9. Two matches do not show yet whether the AIs
-become stronger; `VPRatio` also steers research, expeditions and the generals.
+AI held a quest victory point in 147 earlier matches with style-9.
+
+**It does not make the AIs stronger.** Series of December 30, 2026: 23 pairs of hidden matches on the same maps and
+seats, two WePlay AIs against two original AIs, NEO on, 36,000 turns, style-9 against vp-2. The WePlay team held nine
+quest or special-post points at the end, with style-9 none. The lead over the original team still changed by -0.43 points
+(standard error 0.66), averaged over turns 10,000 to 36,000 by -0.42 (0.38). Kingfredo lost most, -0.68 points over time
+(0.25; twelve pairs, and the largest of eight such figures, so not certain).
+
+The likely reason is that `VPRatio` has other readers, which also see the forced 0.92:
+
+| Reader | File |
+|---|---|
+| research plan, `<VPRatio>` (Kingfredo, Highpriest Fab, Queen Marry X) | `Goals/ResearchTech.xml` of the AI |
+| `CAnalyzeTradeBoard`, `<VPVariable>` | `Functors.xml` of the AI |
+| `CAnalyzeSectorConquerValue` | `Shared/Functors.xml`, also used by the original AIs |
+
+An AI may have variables of its own. The lab pack vp-3 gives the first two readers a calm one, held at 0.35, and keeps the
+rest of vp-2.
+
+**Measuring.** Compare pairs with the same map and seats and use the mean lead over turns 10,000 to 36,000: it varies by
+1.8 points from pair to pair, the lead at the end by 3.2. Even so 23 pairs only show a change of about 0.8 points.
 
 **Hook without code:** the factory looks for
 `Config\AI\<folder>\VPGoals\<name of the victory point>.xml` (root `VPGoal`, with
