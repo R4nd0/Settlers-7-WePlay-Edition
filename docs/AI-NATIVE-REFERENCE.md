@@ -386,6 +386,20 @@ production, and more builders do not help while material is short. Upgrades of t
 stronghold and the branch office reserve ten planks and ten stone each. The loose cost rule lets
 an AI open any number of sites.
 
+**What limits planks** (22 to 24 hidden matches with style-9, NEO on, December 30, 2026). Every AI, original or ours, makes about
+five planks per 1,000 turns in every part of the match, whether half a sawmill or five are staffed:
+
+| Turns | Limit | Seen |
+|---|---|---|
+| 6,000 to 18,000 | wood | the third woodcutter stands at turn 7,000 to 11,000; wood stock 6 to 16; Queen Marry X and Highpriest Fab get the least wood |
+| 24,000 to 36,000 | demand | wood piles up (Kingfredo 58), 4 to 5 staffed sawmills make about one plank each per 1,000 turns |
+
+The woodcutters are ordered in the first 1,500 turns. They wait as building sites: until turn 12,000 our AIs keep 12 to 16
+sites open with three builders, the original AIs 6 to 9. A second wood goal then answers `Producer already in planning`.
+Within one character our AIs score more with more planks made by turn 12,000 (rank correlation +0.33, 146 players, three packs);
+the number of builders and of open sites shows no such link (0.03 to 0.07), and neither does any of this for the original AIs. A
+correlation is no proof that more planks help.
+
 Housing has its own limit: `CPlacementHelperPopulation` (`0xb327f0`) refuses a residence while
 three are in progress.
 
@@ -638,7 +652,9 @@ The likely reason is that `VPRatio` has other readers, which also see the forced
 | `CAnalyzeSectorConquerValue` | `Shared/Functors.xml`, also used by the original AIs |
 
 An AI may have variables of its own. The lab pack vp-3 gives the first two readers a calm one, held at 0.35, and keeps the
-rest of vp-2.
+rest of vp-2. On the same maps and seats (22 usable pairs) the lead changed by +0.41 points at the end (standard error 0.61)
+and by +0.18 averaged over turns 10,000 to 36,000 (0.35): no gain shown either. Kingfredo no longer loses (+0.12, 0.22).
+Neither pack is adopted.
 
 **Measuring.** Compare pairs with the same map and seats and use the mean lead over turns 10,000 to 36,000: it varies by
 1.8 points from pair to pair, the lead at the end by 3.2. Even so 23 pairs only show a change of about 0.8 points.
