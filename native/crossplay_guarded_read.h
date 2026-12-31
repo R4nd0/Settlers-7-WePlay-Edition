@@ -21,4 +21,18 @@ inline bool Copy(void* output,uintptr_t at,size_t size){
  __try{memcpy(output,reinterpret_cast<const void*>(at),size);return true;}
  __except(Filter(GetExceptionCode())){return false;}
 }
+// True: every page of the range could be read. One byte per page and the last one are read, nothing is copied.
+inline bool Touch(uintptr_t at,size_t size){
+ if(at<0x10000 || !size || at+size<at)return false;
+ const uintptr_t last=at+size-1;
+ __try{
+  for(uintptr_t page=at;;){
+   (void)*reinterpret_cast<const volatile unsigned char*>(page);
+   const uintptr_t next=(page|4095u)+1;if(!next || next>last)break;page=next;
+  }
+  (void)*reinterpret_cast<const volatile unsigned char*>(last);return true;
+ }
+ __except(Filter(GetExceptionCode())){return false;}
+}
+inline bool Touch(const void* at,size_t size){return Touch(reinterpret_cast<uintptr_t>(at),size);}
 }

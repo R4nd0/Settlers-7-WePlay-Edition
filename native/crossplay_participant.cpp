@@ -6,6 +6,7 @@
 #include <cstring>
 #include <limits>
 #include "crossplay_diag.h"
+#include "crossplay_guarded_read.h"
 #include "crossplay_page_check.h"
 #include "crossplay_participant.h"
 
@@ -73,16 +74,19 @@ bool Readable(const void* pointer,size_t size) {
     }
     return true;
 }
+// These run for every call of a simulation hook (NeoWorldReady -> CaptureStartedSession), hundreds of times per turn:
+// the memory is read, Windows is not asked (docs/CORE-PERFORMANCE.md).
+using CrossplayGuardedRead::Touch;
 bool SameBytes(uint32_t address,const unsigned char* bytes,size_t size) {
     const auto* pointer=reinterpret_cast<const void*>(address);
-    return Readable(pointer,size) && !memcmp(pointer,bytes,size);
+    return Touch(pointer,size) && !memcmp(pointer,bytes,size);
 }
 bool Methods(const Profile& profile) {
     if(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))!=0x400000) return false;
     const unsigned char prologue[]={0x55,0x8b,0xec,0x6a,0xff};
     if(!SameBytes(profile.added,prologue,sizeof(prologue))
         || !SameBytes(profile.confirmed,prologue,sizeof(prologue))
-        || !Readable(reinterpret_cast<void*>(profile.vtable),24)) return false;
+        || !Touch(reinterpret_cast<void*>(profile.vtable),24)) return false;
     return *reinterpret_cast<const uint32_t*>(profile.vtable)==profile.destroy
         && *reinterpret_cast<const uint32_t*>(profile.vtable+20)==profile.clone
         && SameBytes(profile.clone,prologue,sizeof(prologue));
@@ -192,18 +196,18 @@ void* CurrentTransport(const Profile& profile) {
     const unsigned char history_prefix[]={0x55,0x8b,0xec,0x83,0xec,0x18,0x89,0x4d,0xfc,0x8b};
     const auto* prefix=profile.edition==Crossplay::Edition::Gold?gold_prefix:history_prefix;
     if(!SameBytes(profile.send,prefix,sizeof(gold_prefix))
-        || !Readable(reinterpret_cast<void*>(profile.transport_vtable),24)
+        || !Touch(reinterpret_cast<void*>(profile.transport_vtable),24)
         || *reinterpret_cast<const uint32_t*>(profile.transport_vtable+20)!=profile.send
-        || !Readable(reinterpret_cast<void*>(profile.main_pointer),4)) return nullptr;
+        || !Touch(reinterpret_cast<void*>(profile.main_pointer),4)) return nullptr;
     const auto* main=*reinterpret_cast<const unsigned char* const*>(profile.main_pointer);
-    if(!Readable(main,0x14) || *reinterpret_cast<const uint32_t*>(main)!=profile.main_vtable) return nullptr;
+    if(!Touch(main,0x14) || *reinterpret_cast<const uint32_t*>(main)!=profile.main_vtable) return nullptr;
     void* transport=*reinterpret_cast<void* const*>(main+0x10);
     const bool gold=profile.edition==Crossplay::Edition::Gold;
-    if(!Readable(transport,gold?0x5c:0x40)
+    if(!Touch(transport,gold?0x5c:0x40)
         || *static_cast<const uint32_t*>(transport)!=profile.transport_vtable) return nullptr;
     const auto* bytes=static_cast<const unsigned char*>(transport);
     const void* lock=*reinterpret_cast<void* const*>(bytes+(gold?0x18:0x14));
-    if(!Readable(lock,sizeof(CRITICAL_SECTION))) return nullptr;
+    if(!Touch(lock,sizeof(CRITICAL_SECTION))) return nullptr;
     return transport;
 }
 enum class SessionPhase : uint32_t {Lobby=1,Started=2};
@@ -211,27 +215,27 @@ bool SnapshotSession(const Profile& profile,LobbySnapshot& result,SessionPhase p
     result={};
     if(!CurrentTransport(profile)) return CrossplayDiag::Session(1);
     const auto* main=*reinterpret_cast<const unsigned char* const*>(profile.main_pointer);
-    if(!Readable(main,0x18)) return CrossplayDiag::Session(2);
+    if(!Touch(main,0x18)) return CrossplayDiag::Session(2);
     const auto* session=*reinterpret_cast<const unsigned char* const*>(main+0x14);
-    if(!Readable(session,profile.roster_offset+8)
+    if(!Touch(session,profile.roster_offset+8)
         || *reinterpret_cast<const uint32_t*>(session)!=profile.session_vtable
         || *reinterpret_cast<const uint32_t*>(session+0x10)!=static_cast<uint32_t>(phase) || session[0x14]>1)
-        return CrossplayDiag::Session(Readable(session,0x18) && *reinterpret_cast<const uint32_t*>(session)==profile.session_vtable?20+(session[0x10]&7u):3);
+        return CrossplayDiag::Session(Touch(session,0x18) && *reinterpret_cast<const uint32_t*>(session)==profile.session_vtable?20+(session[0x10]&7u):3);
     LobbySnapshot snapshot; snapshot.instance=reinterpret_cast<uintptr_t>(session);
     snapshot.local_slot=*reinterpret_cast<const uint32_t*>(session+0xc);snapshot.host=session[0x14]!=0;
     if(snapshot.local_slot<1 || snapshot.local_slot>24) return CrossplayDiag::Session(4);
     const auto* head=*reinterpret_cast<const unsigned char* const*>(session+profile.roster_offset);
     const auto count=*reinterpret_cast<const uint32_t*>(session+profile.roster_offset+4);
-    if(!count || count>24 || !Readable(head,8)) return CrossplayDiag::Session(5);
+    if(!count || count>24 || !Touch(head,8)) return CrossplayDiag::Session(5);
     const auto* node=*reinterpret_cast<const unsigned char* const*>(head);
     const auto* previous=head;uint32_t local_count=0;
     for(uint32_t i=0;i<count;++i) {
-        if(node==head || !Readable(node,8+sizeof(PlayerData))
+        if(node==head || !Touch(node,8+sizeof(PlayerData))
             || *reinterpret_cast<const unsigned char* const*>(node+4)!=previous) return CrossplayDiag::Session(6);
         const auto* data=reinterpret_cast<const PlayerData*>(node+8);
         if(data->status<1 || data->status>6 || data->host>1 || data->name.length>64
             || (data->name.length && (data->name.capacity<=data->name.length
-                || !Readable(data->name.data,data->name.length+1) || data->name.data[data->name.length]))) return CrossplayDiag::Session(7);
+                || !Touch(data->name.data,data->name.length+1) || data->name.data[data->name.length]))) return CrossplayDiag::Session(7);
         Participant member{data->connection,data->slot,data->principal,data->station,
             data->name.length?std::string(data->name.data,data->name.length):std::string(),
             data->host!=0,data->slot==snapshot.local_slot};

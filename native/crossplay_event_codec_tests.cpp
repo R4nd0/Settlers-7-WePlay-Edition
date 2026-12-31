@@ -219,6 +219,15 @@ int main() {
     }
     {
         using CrossplayGuardedRead::Word;using CrossplayGuardedRead::Copy;const auto at=reinterpret_cast<uintptr_t>(pages);
+        {   // Touch: every page of the range counts, also one in the middle
+            using CrossplayGuardedRead::Touch;DWORD kept=0;
+            auto* three=static_cast<unsigned char*>(VirtualAlloc(nullptr,12288,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+            Check(three && Touch(three,12288) && Touch(three+4095,2) && Touch(three+12287,1),"touch reads whole committed pages");
+            Check(!Touch(nullptr,4) && !Touch(three,0) && !Touch(UINTPTR_MAX-1,4),"touch bounds");
+            Check(VirtualProtect(three+4096,4096,PAGE_NOACCESS,&kept)!=FALSE && !Touch(three,12288) && !Touch(three+4095,2)
+                && Touch(three,4096) && Touch(three+8192,4096),"touch finds a closed page in the middle");
+            Check(VirtualFree(three,0,MEM_RELEASE)!=FALSE && !Touch(three,4),"touch refuses released memory");
+        }
         uint32_t value=7;unsigned char bytes[8]{};const uint32_t known=0x12345678;memcpy(pages+4092,&known,4);SetLastError(1234);
         Check(Word(at+4092,value) && value==known && GetLastError()==1234,"guarded read of the last word, last error kept");
         value=7;Check(!Word(at+4094,value) && !Word(at+4096,value) && value==7 && GetLastError()==1234,"guarded read stops at an unreadable page");

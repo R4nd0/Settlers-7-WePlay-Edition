@@ -98,6 +98,16 @@ int TestPrecision() {
  if(path_applied!=applied || precision_cw!=normal || precision_calls!=3)return 45;
  precision_allowed=false;CallPrecision(value);precision_allowed=true;if(path_applied!=applied || precision_cw!=normal)return 46;
  Put(precision_grid_words,0x1c,5000);CallPrecision(value);Put(precision_grid_words,0x1c,16);if(path_applied!=applied || precision_cw!=normal)return 47;
+ // The nodes take two pages. A closed one excludes the search at first sight and also for a grid already known.
+ {
+  auto* pages=static_cast<unsigned char*>(VirtualAlloc(nullptr,8192,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));if(!pages)return 50;
+  Put(precision_grid_words,0x68,reinterpret_cast<uintptr_t>(pages));DWORD old=0;auto count=path_applied;
+  const auto open=[&](DWORD access){return VirtualProtect(pages+4096,4096,access,&old)!=FALSE;};
+  if(!open(PAGE_NOACCESS))return 51;CallPrecision(value);if(path_applied!=count || precision_cw!=normal)return 52;
+  if(!open(PAGE_READWRITE))return 53;CallPrecision(value);CallPrecision(value);if(path_applied!=count+2 || precision_cw!=0x7f)return 54;
+  if(!open(PAGE_NOACCESS))return 55;CallPrecision(value);if(path_applied!=count+2 || precision_cw!=normal || value.eax!=0x1234abcd || GetLastError()!=0x7654)return 56;
+  Put(precision_grid_words,0x68,reinterpret_cast<uintptr_t>(precision_nodes));VirtualFree(pages,0,MEM_RELEASE);
+ }
  if(const int exception=TestPrecisionException())return exception;
  // Retain original double precision in the unchanged CRT atan2 call while the
  // owning movement scope uses single intermediates, then restore the scope.
