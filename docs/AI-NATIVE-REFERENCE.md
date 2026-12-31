@@ -466,6 +466,20 @@ The additional food did not reach more coins or tools, because our own rule kept
 six butchers or 30 in stock, which came at turn 9,500 to 36,000 (once not at all), while 31 lay unused on average at turn 24,000.
 One match per map says nothing about small differences.
 
+**Fancy food earlier for the other workshops.** The next pack gave them food from three butchers or 20 in stock. Eight matches of December
+31, 2026, paired with the state before the chain, six pairs on five maps: 21 to 15 victory points (ours to originals) against 21 to 19. The lead per match is
++0.67 higher, standard error about 1.5, so not proven. Per AI of ours: animals 58 to 33, fancy food made 172 to 117, coins 71 to 63 (difference
++7.6, standard error 11.5), tools 53 to 53, planks 184 to 198. Fancy food still lay unused: 30 on average at turn 24,000.
+
+**How a food boost picks its workshops** (`CPlanFoodBoost`, update function `0xaf6e90`). Every `CheckIntervall` turns (150) it reads the available fancy and
+plain food. While there is any, it raises exactly one base building to fancy food, the one with the highest value that has none yet, and one to plain
+food. The value of a building is the value in the list plus the demand for what its workshops make (`0xaf7540`). It lowers a building only when a workshop
+there reports that its food is missing (`0xaf7780`). There is no lower limit for the stock. When food is short the plan raises the need for fancy
+food by 2. The food setting is at building `+2b0` (2 plain, 3 fancy).
+
+Two short matches (turn 14,000, `feeding` rows of the telemetry) show it: up to turn 10,000 the stock is 0 to 12 and most workshops are unfed. From
+turn 11,000 the listed workshops are fed and 24 to 39 remain, because mines, grain barns and sawmills are not in the list.
+
 Housing has its own limit: `CPlacementHelperPopulation` (`0xb327f0`) refuses a residence while
 three are in progress.
 

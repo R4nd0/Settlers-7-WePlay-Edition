@@ -29,6 +29,9 @@
 --   stonesites,turn,team,sector:huts;...             (sector of every stonecutter hut; on every change)
 --   shop,turn,team,group,id,mode,staff,workload_percent,food,missing  (every 1000 turns: the workshops of the meat chain;
 --                                                    mode 3 = always; missing = what the game says the workshop lacks)
+--   feeding,turn,team,group,none,plain,fancy,lack_plain,lack_fancy,workload_percent  (every 1000 turns: every kind of workshop
+--                                                    that takes food, counted by the food setting of its base building;
+--                                                    lack = the game says the workshop waits for this food)
 --   storehouses,turn,team,sector:count;...           (sector of every storehouse and castle; on every change)
 --   staffing,turn,team,group,count,staffed            (toolmakers, smelters, iron/gold mines, mints, paper mills, bookbinderies, goldsmiths, stables, wheelmakers, weavers, tailors)
 --   bldgs,turn,team,standing,produced_total,free_sites,constructors,residences  (all buildings, completed so far, AI free sites)
@@ -492,6 +495,43 @@ local function sampleShops(lines, turn)
     end
 end
 
+local FEEDING = {"FishersHut", "HuntersHut", "Sawmill", "WoodcuttersHut", "ForestersHut", "CoalMinersHut", "IronMinersHut",
+    "GoldMinersHut", "IronSmelt", "StonecuttersHut", "CokingPlant", "GrainBarn", "Piggery", "ShepherdsHut", "Stable", "Windmill",
+    "PaperMill", "WeavingMill", "Brewery", "Bakery", "WheelmakersShop", "ToolmakersShop", "Bookbindery", "Coinage",
+    "BlacksmithsShop", "GoldsmithsShop", "TailorsShop", "Butchery"}
+local feedingDone = 0
+local function sampleFeeding(lines, turn)
+    local due = turn - turn % 1000
+    if due <= feedingDone then return end
+    feedingDone = due
+    local B = G.Buildings
+    for team = 1, 4 do
+        local player = teams[team]
+        for _, name in ipairs(player and FEEDING or {}) do
+            local set, lack, share, count = {[0] = 0, [2] = 0, [3] = 0}, {[2] = 0, [3] = 0}, 0, 0
+            for _, building in pairs(G.Data.Groups[name] and G.village.getBuildings(G.Data.Groups[name], player) or {}) do
+                if building.category == 13 then
+                    local kind, id = building.category, building.id
+                    local ok, base = _G.KingfredoProtect(G.village.getBaseBuildingOfWorkshop, building)
+                    local ok2, food = _G.KingfredoProtect(G.village.getFoodType, ok and base)
+                    food = ok2 and set[food] and food or 0
+                    set[food] = set[food] + 1
+                    local ok3, missing = _G.KingfredoProtect(B.GetWorkshopMissingGoods, kind, id)
+                    for good in pairs(ok3 and type(missing) == "table" and missing or {}) do
+                        if lack[good] then lack[good] = lack[good] + 1 end
+                    end
+                    local ok4, load = _G.KingfredoProtect(B.GetWorkshopEfficiency, kind, id)
+                    share, count = share + (ok4 and type(load) == "number" and load or 0), count + 1
+                end
+            end
+            if count > 0 then
+                share = share / count * 100
+                row(lines, {"feeding", turn, team, name, set[0], set[2], set[3], lack[2], lack[3], share - share % 1})
+            end
+        end
+    end
+end
+
 local function sampleStaffing(lines, turn)
     local groups = G.Data.Groups
     for team = 1, 4 do
@@ -863,6 +903,7 @@ return function()
     guarded(lines, turn, "layout", function() sampleLayout(lines, turn) end)
     guarded(lines, turn, "staffing", function() sampleStaffing(lines, turn) end)
     guarded(lines, turn, "shop", function() sampleShops(lines, turn) end)
+    guarded(lines, turn, "feeding", function() sampleFeeding(lines, turn) end)
     guarded(lines, turn, "bldgs", function() sampleBuildings(lines, turn) end)
     guarded(lines, turn, "sites", function() sampleSites(lines, turn) end)
     guarded(lines, turn, "prestige", function() samplePrestige(lines, turn) end)
