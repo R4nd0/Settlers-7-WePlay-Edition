@@ -1,6 +1,6 @@
 # Plan: matches for up to 8 players, maps for 5, 6 and 8
 
-> **Status: plan**, 2026-12-31. Nothing of it is released. File formats, the tool and the measured limits are in [MAPS.md](MAPS.md); how rooms work is in
+> **Status: being built**, 2026-12-31, state in section 14. Nothing of it is released. File formats, the tool and the measured limits are in [MAPS.md](MAPS.md); how rooms work is in
 > [MIXED-ROOMS](gold/MIXED-ROOMS.md). Words: **seen** = observed in the running game, **read** = read from code or files, **open** = not known yet.
 
 ## 1. Goal
@@ -58,7 +58,17 @@ Small, thrown away afterwards, each ends with a yes or no.
 | S4 | How does a late match with 8 behave? | Limits for map size and for the recommended PC | 8 AIs to turn 36,000: turn time, picture rate, memory, on DXVK and D3D12 |
 | S5 | How many games can the lab run at once? | How rooms with 5+ people are tested | Start hidden copies one at a time and note memory and ports; two Golds need their own loopback addresses |
 
-**Gate:** all five answered in this file. If S3 or S4 says no, the owner decides about the goal before anything else is built.
+### Answers
+
+| # | Answer |
+| --- | --- |
+| S1 | **Yes, without a second archive.** The game searches `Videos3.bba` too, and shows maps below `WIPMaps/Skirmish/`. The file is small and equal in all editions, so the maps go there (`tools/eight-players/eight_pack.py`). Seen in all three editions |
+| S2 | **Yes.** Orange and white are entries 8 and 9 in `PlayerColors.xml`. The program also keeps a list of colour *names* with only seven entries: Ubisoft and Steam crashed on entering a room with eight seats until our adapter gave them a longer list (`native/player_colour_names.h`) |
+| S3 | **Yes.** Rooms with 8 seats started twice with a Gold host, a Ubisoft and a Steam guest; the recordings of all three copies had equal checksums (about 450 turns each) |
+| S4 | **It runs, with little reserve.** Gold with DXVK played 8 AIs to turn 36,022 without a fault. Memory rose from 1,599 to 1,696 MiB. On a busy PC single turns took up to 102 ms late in the match, a turn has 100 ms. Not measured: D3D12 and a quiet PC |
+| S5 | Three editions and one more Gold ran at once. Two Golds need their own loopback addresses |
+
+**Gate:** passed. No long matches are played any more (owner, 2026-12-31), so the late game with people is only seen in the play test of stage 6.
 
 ## 5. Stage 1: the interface for 8
 
@@ -102,7 +112,7 @@ Then, in this order:
 5. **Save and reload** with 5 to 8 seats, leave and AI takeover on seats 5 to 8, equal checksums of all copies.
 6. NEO logistics and the WePlay AIs with 8 players.
 
-**Gate:** 8 seats, at least three real games of three editions, 9,000 turns with commands, equal checksums on all copies, save and reload, one
+**Gate:** 8 seats, at least three real games of three editions, a short match with commands, equal checksums on all copies, save and reload, one
 leaver. The existing room tests for 2 to 4 pass unchanged.
 
 **Compatibility:** older versions must not see or enter such rooms. The content digest already separates versions; the test has to show it.
@@ -172,13 +182,18 @@ Per start, compared with the mean of all starts of the map:
 - coal, iron, gold, stone, fish, wood and fertile ground within two steps: each kind present, amounts within 20 %
 - steps to the nearest enemy, trading post, monastery and town: difference at most 1
 
+### Names
+
+New maps start with **`WP_`**, folder and title, so that nobody takes them for original maps. The recommended game stands in brackets: `(FFA)`, `(3vs3)`,
+`(4vs4)`, `(3vs5)`. A second recommendation such as 2vs2vs2vs2 stands in the description. (Owner, 2026-12-31.)
+
 ### Way of a map
 
 1. Generate about 20 seeds per size, sort by rating, keep 5.
-2. AI match per candidate, 9,000 turns: every seat grows; no start is conquered before turn 5,000.
+2. Short AI match per candidate: every seat builds and grows.
 3. Pictures of the best three per size to the owner, who chooses two.
 4. The agent edits by hand: sight lines, bridges, ugly seams, scarce ground, landmarks, a character of its own.
-5. AI series with rotated seats: at least 8 matches; no seat wins or loses clearly more often; matches end in victory.
+5. Fairness is judged by the rating above. Who wins and whether matches end in victory is only seen in the play test: no long AI series.
 6. Camera tour of every sector in the game at player height, compared with the originals.
 7. Freeze: the recipe gets its hash. Later changes are a new version of the map.
 
@@ -222,11 +237,11 @@ Per start, compared with the mean of all starts of the map:
 
 | # | Question | Proposal | Needed before |
 | --- | --- | --- | --- |
-| 1 | Which colours for players 7 and 8? | orange and white | stage 1 accepted |
+| 1 | Which colours for players 7 and 8? | orange and white, built | stage 1 accepted |
 | 2 | How many maps in the first release? | two per size | stage 4 |
 | 3 | Teams or everyone alone? | both; maps for 8 are built for 4 against 4, for 6 for 3 against 3, for 5 for everyone alone | stage 4 |
 | 4 | Which candidates become maps? | from pictures | stage 4, step 3 |
-| 5 | Names of the maps | the agent proposes, the owner chooses | stage 5 |
+| 5 | Names of the maps | `WP_Name (game)`, see section 8 | decided |
 | 6 | New archives, adapters and content digest | bundled, one approval | before a package |
 | 7 | Who plays the test with 5 to 8 people? | friends or the Discord community | stage 6 |
 | 8 | Each release | as always | stage 6 |
@@ -242,9 +257,10 @@ Per start, compared with the mean of all starts of the map:
 
 | Stage | State |
 | --- | --- |
-| 0 Spikes | S1 half answered: loose folders do not work, second archive open. S2–S5 open |
-| 1 Interface | trade board solved in the lab only |
-| 2 Rooms | places listed, nothing changed |
-| 3 Generator | mirroring (x, y) and new starts work; `check`, pictures and matches in place; recipe, kit and edits open |
-| 4 Maps | test maps: 4 mirrored for 4 players, Kronstedt for 6 and 8 |
-| 5, 6 | open |
+| 0 Spikes | answered, section 4 |
+| 1 Interface | built. Seen with 8 players in Gold: lobby, loading screen, trade board, victory points, statistics, reports. Open: podium in the victory point panel, other window sizes, D3D12 |
+| 2 Rooms | built for 2 to 8 seats. Seen: Gold host with Ubisoft and Steam guests, 8 seats. Being tested: other hosts, 6 seats, save and reload, leaver |
+| 3 Generator | built (`tools/mapsmith`), see [MAPS.md](MAPS.md) |
+| 4 Maps | six maps drafted; short matches and corrections under way |
+| 5 Delivery | archive step, package lists and error message for a blocked generator are in; installation, repair and update not tested |
+| 6 Release | open, needs the owner |
