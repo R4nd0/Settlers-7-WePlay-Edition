@@ -61,7 +61,10 @@ WEPLAY_AI_PACKAGE_TOOLS = tuple('ai-modding/' + name for name in (
       ('kingfredo', 'queen_marry_x', 'highpriest_fab', 'lord_george_ii', 'lady_ute')))) + ('lan/bba.py',) + tuple(
     # Up to eight players and the new maps, the last step of the pack (tools/eight-players/eight_pack.py).
     'eight-players/' + name for name in ('eight_pack.py', 'colour_icons.py', 'interface_patch.py', 'shr_patch.py',
-                                         'icon-places.json', 'texts.json'))
+                                         'icon-places.json', 'texts.json')) + tuple(
+    # The map generator is built before the package: python tools/mapsmith/build_release.py tools/mapsmith
+    'mapsmith/' + name for name in ('mapsmith.exe', 'recipes/maps.json', *(f'recipes/WP_{name}.json' for name in (
+        'Fifth_Crown', 'Sand_Harbour', 'Twin_Coast', 'Two_Mesas', 'Four_Volcanoes', 'Monastery_Ridge'))))
 MULTIPLAYER_RESUME_TOOLS = tuple('multiplayer-resume/' + name for name in
     ('interface_patch.py', 'runtime.lua', 'session_list.lua', 'host_lobby.lua'))
 BOARD_RECOVERY_SOURCE = 'c70672ce692877f3f8863405b33a25cefeda4e6844132aa72bf38dc263c28885'

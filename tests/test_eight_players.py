@@ -1,4 +1,5 @@
 """Up to eight players: icons, colours, texts. S7_MENU_ARCHIVES: folder with Interface.bba files after the AI pack."""
+import json
 import os
 from pathlib import Path
 import sys
@@ -80,7 +81,11 @@ class PackageTests(unittest.TestCase):
         gold = load('eight_gold_installer', ROOT / 'tools/gold/installer.py').AI_PACK_TOOLS + ('lan/bba.py',)
         history = load('eight_history_install', ROOT / 'tools/installer/install.py').WEPLAY_AI_PACKAGE_TOOLS + (
             'multiplayer-resume/interface_patch.py',)  # shipped for the saves of History rooms
+        catalogue = json.loads((ROOT / 'tools/mapsmith/recipes/maps.json').read_text(encoding='utf-8'))['maps']
+        recipes = {'mapsmith/recipes/' + entry['recipe'] for entry in catalogue}
         for names in (gold, history):
+            self.assertEqual({name for name in names if name.startswith('mapsmith/')},
+                             recipes | {'mapsmith/mapsmith.exe', 'mapsmith/recipes/maps.json'})
             with tempfile.TemporaryDirectory() as folder:
                 for name in names:
                     source = ROOT / 'tools' / name
