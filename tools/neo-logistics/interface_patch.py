@@ -12,8 +12,8 @@ spec = importlib.util.spec_from_file_location('weplay_neo_decoder', HERE.parent 
 decoder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(decoder)
 # Archive after the resume and game-directory steps; changes whenever tools/game-directory/session_list.lua does.
-SOURCE = '1fa0f86868b0b34b34e2025b98706e510dac2da6d5953f9439291e925203ea76'
-SOURCE_BASE='95b8d62428f82dc14bf764cd97be5df660f0828dea13454e585af270bf05cf89'
+SOURCE = 'a6205e33dee6e70637e673b5b84566e75c8fec060887b9ff7d3c6737d4e2be77'
+SOURCE_BASE='32b467e2b3ddf80e2f3e49d71485a3e8c1fd69df14a56db71b267f62216e2b4f'
 
 def build(raw):
     if hashlib.sha256(raw).hexdigest() not in (SOURCE,SOURCE_BASE):

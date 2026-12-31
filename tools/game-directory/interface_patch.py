@@ -11,7 +11,7 @@ spec=importlib.util.spec_from_file_location('weplay_multiplayer_interface',HERE.
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 decoded_view=module.decoded_view
 
-SOURCE='95b8d62428f82dc14bf764cd97be5df660f0828dea13454e585af270bf05cf89'
+SOURCE='32b467e2b3ddf80e2f3e49d71485a3e8c1fd69df14a56db71b267f62216e2b4f'
 MEMBER='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
 HOST='Script/local/menu/panel/menu/play/multiplayer/hostLobby.lua'
 

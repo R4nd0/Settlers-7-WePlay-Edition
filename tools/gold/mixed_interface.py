@@ -15,7 +15,7 @@ SOURCES={
  'history':'a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
 }
 # Archive after the Mittsommer step; changes whenever the in-game list script (session_list.lua) does.
-HISTORY_MIDSUMMER = 'c947a341ee465e692fde8e1ad5ef8f0759bf30915c76688998f1907f9d4cc7fb'
+HISTORY_MIDSUMMER = '23dea97ce041e9fc819195fda9865b6cd79ecc519e6d9e5eae6cbbb0d58b2deb'
 MAIN='Script/local/menu/panel/menu/control/mainState.lua'
 BROWSER='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
 GAME_MENU='Script/local/menu/panel/gameMenu.lua'

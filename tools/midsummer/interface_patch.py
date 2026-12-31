@@ -27,7 +27,8 @@ SOURCES = ('a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
            # ... with the rotation centres beyond 3276 pixels, the open room's options and its saves (rc4.20-dev.1).
            '06e58ba1f8fafb4763cc6a2611f57e4184d0aff2528545b06a4aa632018eac39',
            # ... with the list and lobby texts after the review and the seats of a saved game.
-           'fae0edba11f3c761ea92aae7f54e5c3ca36bbe31a3043970f70df7cf0d46028a')
+           'fae0edba11f3c761ea92aae7f54e5c3ca36bbe31a3043970f70df7cf0d46028a',
+           'faacc584da776831cd1343ef80357c3e1b7973122dadf7f0d3a1650d01c47eb5')
 
 
 def camera_preferences(raw):

@@ -21,7 +21,7 @@ DXVK_SHA256 = '265888c31ca78dffa290c39cb7e50bfb02762590e41927906e46fb32f01497fa'
 INTERFACE = Path('Data/Base/BBA/Interface.bba')
 INTERFACE_SHA256 = '5f335b7ebdf0707079009abda7334ecf5d83cfd3039776d2e775f39718255215'
 MENU_SHA256 = '9f8e4c7a4d26732dccff437df09028656c7dd198bc1ce065e243016fd560f928'
-MIXED_MENU_SHA256 = '0a25f97e66245d2fb017ca4edaffa6608effa2f5412f3429fa225cbd808b964c'
+MIXED_MENU_SHA256 = 'f322e71a4cfd6ef6029c2c7b50904f16094449b98f2283a71153642236ca37e7'
 SHARED = Path('Data/Base/BBA/Shr.bba')
 # The AI pack step puts the new maps into Videos3.bba; the original has the same bytes in every edition.
 VIDEOS = Path('Data/Base/BBA/Videos3.bba')

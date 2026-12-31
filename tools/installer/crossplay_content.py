@@ -91,6 +91,10 @@ APPROVED_DIGESTS = frozenset({
     # The same files with NEO feature mask 115 instead of 51: transport bookings whose order is gone sort alike in Gold and
     # History. Approved by the owner in chat on 2026-12-31 for the next Development release.
     '7267ec7c9927e56197da2989a438fd9ca942b526eb1e2b0fd86bd5ab18a66642',
+    # Menus and texts for up to eight seats, six new maps in Videos3.bba, play styles and fixed layouts of the WePlay AIs (AI pack
+    # c22ed7a3; History de74c287, fa579b68; Gold e7a7c435, af02b09f; both 8c1251c5). Approved by the owner in chat on 2026-12-31
+    # for rc4.23-dev.2.
+    '525e56ce5fcc6e31e5bf31a323e27e08f22b32cd928558fedfb27aaf884a5d58',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 # NEO rules of a mixed room (native/crossplay_neo_selection.h). A new rule changes the catalog digest, so versions with
