@@ -336,6 +336,24 @@ places a new base building, connects it and compares: if the old slot is still
 better, the new building is demolished again. A building that cannot be connected
 is demolished as well.
 
+*Placement lock.* Before it searches, a placement plan locks the influence map of its own group and of every
+group that its `MapConfigs` name (`0xb2f050`, `0xb65a10`; maps of layer 2 and 3 are exempt). If one of them is
+already locked the plan fails with `Could not lock Placementhelper`. **Seen in game** (hidden match
+ch7-open-4-00, `global_probe_chain.lua`): a butcher goal got this answer in every sample from turn 4,000 to
+11,000 while another goal had a butcher in work, so the lock seems to last until the new base building stands,
+not only for the search. Every extra distance rule therefore makes other goals wait: use few of them, and
+never let woodcutter and sawmill name the same third group.
+
+*Several workshops at once.* `CPlacementHelperRefiner` refuses a workshop while the present ones of its kind work
+below 75 % on average, or when its ingredient is worth more than half of the product (`0xb33ee0`). Three butchers
+for one pig farm are refused this way one after the other. `<MultiBuild>` of `CPlanPlaceWorkshop` (default 1; the
+original files use 2 and 3 for sawmills, bakeries, mines) is the number of workshops of one plan *(read from the
+name, the original files and the plan's code; the effect on butchers is not measured yet)*.
+
+*Limits are relative.* A map value is divided by the highest value of its map before it is compared with
+`LowFilter`. Where several workshops of a kind stand close together elsewhere, a single one counts little: with
+limit 0.35 to 0.45 a lone windmill still ended up at a pig farm, 14 and 20 fields away.
+
 ### Soldier orders: the order book
 
 `CPlanTrainUnit` (`0xf5f1d0`) stops ordering when its general has too many open orders:
