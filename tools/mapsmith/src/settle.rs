@@ -1,14 +1,17 @@
 //! Turns neutral sectors into starting sectors, for maps with more players.
 //!
 //! The nearest shipped start is the pattern: its castle, its storehouse and its construction yard are
-//! copied. Every building faces a node of the road network, as on the shipped maps: a
+//! copied, and its other houses as far as there is room. Every building faces a node of the road network, as on the shipped maps: a
 //! building away from the roads is not connected and its owner cannot do anything. The ground below the
 //! buildings becomes level, and whatever stood there is removed.
-use crate::{check, map, map::Map, mirror, num, objects::Object, objects::CAMPS, objects::STREETS, Res};
+use crate::{check, map, map::Map, mirror, num, objects::Object, objects::CAMPS, objects::STREETS, roads, Res};
 
 const CONSTRUCTION: usize = 5;
 const STOREHOUSES: usize = 4;
 const NEUTRAL: i32 = 13;
+/// Lists with the houses that a player may own when a match begins.
+pub const HOUSES: [usize; 3] = [3, STOREHOUSES, 6];
+pub const TAVERN: &str = "EcoBldgTavern";
 /// Radius in cells of the level ground, and of the slope around it.
 const CASTLE_GROUND: f32 = 14.0;
 const HOUSE_GROUND: f32 = 5.0;
@@ -119,6 +122,7 @@ pub fn settle(m: &mut Map, sector: usize) -> Res<()> {
     if m.sectors.list.get(sector).is_none_or(|s| s.player != NEUTRAL) || check::towns(&m.config).contains(&sector) {
         return Err(format!("sector {sector} is not a plain neutral sector"));
     }
+    roads::join_inside(m, sector)?;
     let camp = camp_of(m, sector)?;
     let old = &m.objects.camps()[camp];
     let old = (old.x, old.y);
@@ -150,6 +154,27 @@ pub fn settle(m: &mut Map, sector: usize) -> Res<()> {
         let house = site(m, sector, &house, entrance, place, &taken).ok_or(format!("sector {sector}: no room for a {}", house.name))?;
         taken.push((house.x, house.y));
         built.push((kind, house));
+    }
+    // Then the other houses of the pattern, the tavern first: without it a player gets no soldiers.
+    let ends = nodes(m, home);
+    let mut others: Vec<(usize, Object)> = HOUSES
+        .iter()
+        .flat_map(|&k| m.objects.kinds[k].iter().map(move |o| (k, o)))
+        .filter(|(_, o)| o.party as usize == model && (o.script.is_empty() || o.name.starts_with(TAVERN)) && m.sectors.at_world(o.x, o.y) == home)
+        .map(|(k, o)| (k, o.clone()))
+        .collect();
+    others.sort_by_key(|(_, o)| !o.name.starts_with(TAVERN));
+    for (kind, house) in others {
+        let far = ends.iter().map(|&e| length(from(e, (house.x, house.y)))).fold(f32::MAX, f32::min);
+        let entrance = rotate((0.0, -far.clamp(400.0, 800.0)), -house.rotation);
+        match site(m, sector, &house, entrance, place, &taken) {
+            Some(house) => {
+                taken.push((house.x, house.y));
+                built.push((kind, house));
+            }
+            None if house.name.starts_with(TAVERN) => return Err(format!("sector {sector}: no room for a tavern")),
+            None => {}
+        }
     }
     for o in built.iter_mut().map(|(_, h)| h).chain([&mut castle]) {
         o.party = slot as u8;

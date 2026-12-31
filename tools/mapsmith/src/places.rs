@@ -1,5 +1,6 @@
 //! What a sector is: neutral camp, monastery, victory point town. And which monasteries teach what.
-use crate::{num, check, map, map::Map, objects::CAMPS, roads, Res};
+use crate::{num, check, map, map::Map, objects::CAMPS, roads, settle, Res};
+use std::collections::BTreeMap;
 
 pub const MONASTERY: i32 = 11;
 pub const NEUTRAL: i32 = 13;
@@ -123,6 +124,40 @@ pub fn assign(map: &mut Map, teams: &[Vec<usize>]) -> Res<()> {
         become_like(map, s, plain_neighbour(map, s)?)?;
     }
     Ok(())
+}
+
+/// Every start gets one road network of its own, and every sector a road that leads to it.
+pub fn join_starts(map: &mut Map) -> Res<()> {
+    starts(map).into_iter().try_for_each(|sector| roads::join_inside(map, sector))?;
+    roads::join_pieces(map)
+}
+
+/// Every start begins with the same houses: what some start lacks goes everywhere.
+pub fn equal_houses(map: &mut Map) {
+    let starts = starts(map);
+    let counted = |map: &Map, o: &crate::objects::Object| {
+        o.script.is_empty().then(|| starts.iter().position(|&s| s == map.sectors.at_world(o.x, o.y)).filter(|&i| o.party as usize == i + 1)).flatten()
+    };
+    for kind in settle::HOUSES {
+        let mut have: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for o in &map.objects.kinds[kind] {
+            if let Some(i) = counted(map, o) {
+                have.entry(o.name.clone()).or_insert(vec![0; starts.len()])[i] += 1;
+            }
+        }
+        let mut kept: BTreeMap<(String, usize), usize> = BTreeMap::new();
+        let stay: Vec<bool> = map.objects.kinds[kind]
+            .iter()
+            .map(|o| {
+                let Some(i) = counted(map, o) else { return true };
+                let used = kept.entry((o.name.clone(), i)).or_default();
+                *used += 1;
+                *used <= have[&o.name].iter().copied().min().unwrap_or(0)
+            })
+            .collect();
+        let mut stay = stay.into_iter();
+        map.objects.kinds[kind].retain(|_| stay.next().unwrap());
+    }
 }
 
 /// Sector of every castle, in the order of the slots.

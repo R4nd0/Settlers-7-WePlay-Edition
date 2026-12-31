@@ -21,8 +21,8 @@
     {"like":[668,481],"at":[727,895]},
     {"give":true,"at":[800,690],"radius":38,"to":[766,717]},
     {"give":true,"at":[672,618],"radius":36,"to":[766,717]},
-    {"give":true,"at":[705,778],"radius":34,"to":[766,717]}
+    {"give":true,"at":[696,776],"radius":30,"to":[766,717]}
   ],
   "quiet": 96,
-  "sha256": "753d810f399d12d5880ed2e96b93bbdfeda71a218c3933c772f01d8effee6fa7"
+  "sha256": "edf70286593136a3bcd9894622fb9830903a1cc1898674f06c3ea1cf7d6afd54"
 }

@@ -136,7 +136,7 @@ Places are in cells, heights and object sizes in world units. An edit applies to
 | `give` … `to` | land within `radius` goes to the sector at `to` |
 | `merge` into, at | two sectors become one |
 | `like` model, `neutral` | the sector gets owner, camp and garrison of another one |
-| `start` | the sector becomes the start of a further player |
+| `start` | the sector becomes the start of a further player, with the houses of the nearest shipped start |
 | `garrison` {unit: n}, `town` true/false, `points` n | garrison, victory point for holding it, points needed to win |
 
 Mines are called `GoldMine`, `IronMine`, `CoalMine` in edits. `rate` lists those within two steps of every start.
@@ -152,6 +152,10 @@ Mines are called `GoldMine`, `IronMine`, `CoalMine` in edits. `rate` lists those
 **The start sector itself matters most.** All shipped maps give a start at least 11,000 level cells. A neutral
 sector made into a start often has only 4,000 to 8,000; `give` or `merge` cures that.
 
+`build` also makes the starts equal after all edits: every start gets one road network of its own, and houses that some
+start lacks are taken from all. Loose pieces of road are joined, because no army reaches a camp that stands on one and the
+AI then gives the sector no value.
+
 ## Mirroring
 
 `mirror` keeps the low or high half along x or y and fills the other with its image.
@@ -162,6 +166,7 @@ sector made into a start often has only 4,000 to 8,000; `give` or `merge` cures 
 - Castles double: one castle in the kept half gives a map for 2, two give a map for 4. A castle on the axis is refused.
 - `Global.lua` knows three monasteries. The three that are fairest for all starts keep a subject.
 - Roads across the axis run straight to their own image.
+- A slope that meets the axis would form a sharp edge there. The ground within 12 cells of the axis is therefore rounded.
 
 55 of the 112 possible cuts of the 28 shipped maps work. Most others keep fewer than two monasteries.
 
@@ -223,6 +228,9 @@ have no common direction. The region lists of the shipped maps are partly stale,
   to 659 units away on all shipped maps (castle: 900 to 1,562). On a start whose houses stood farther off the road, the AI
   did not build anything for a whole match. `settle` places houses by this rule and `check`
   tests the distance.
+- **The roads of a start sector form one network inside the sector.** Settlers do not use the way through a neutral
+  neighbour. Where a start had two or three separate pieces of road, the AI built little or nothing.
+- Every start has a tavern if the first one has it; soldiers are hired there.
 
 ## More than four players
 
@@ -242,9 +250,8 @@ The shipped maps have at most four castles. The game itself is built for eight.
 | WePlay rooms | transport 8 seats; about 40 places above it accept 2–4 only | our code |
 
 Choose sectors for `settle` that do not touch another start: two AIs whose new start lay next to an old one were conquered
-within 2,500 turns. Not every sector works: on one with hardly any blocked cells (2 of 15,000) the AI failed to connect
-a single building to the roads and stood still. So let AIs play every new start and compare the population per seat;
-pictures and `check` do not show this.
+within 2,500 turns. Let AIs play every new start for some 6,000 turns and compare population and sectors per seat;
+pictures and `check` do not show everything.
 
 What has to change for rooms with 5 to 8 seats, and in which order, is in [EIGHT-PLAYERS-PLAN.md](EIGHT-PLAYERS-PLAN.md).
 

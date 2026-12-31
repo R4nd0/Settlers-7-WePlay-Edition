@@ -71,6 +71,9 @@ fn floats(raw: &[u8]) -> Vec<f32> {
     raw.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
 }
 
+/// Cells on both sides of a mirror axis that lose their edge.
+const ROUND: usize = 12;
+
 impl Terrain {
     pub fn parse(raw: &[u8], n: usize) -> Res<Terrain> {
         if n % 128 != 0 || n == 0 {
@@ -192,6 +195,26 @@ impl Terrain {
             }
         }
         out
+    }
+
+    /// Rounds the edge that a mirrored slope has on its axis: the ground beside the axis moves towards it,
+    /// by half of `ROUND` on the axis itself, so that the slope ends level there.
+    pub fn round_axis(&mut self, axis: Axis) {
+        let (side, middle) = (self.n + 1, self.n / 2);
+        for along in 0..side {
+            let v = |across: usize| match axis {
+                Axis::X => along * side + across,
+                Axis::Y => across * side + along,
+            };
+            let old: [f32; ROUND + 1] = std::array::from_fn(|d| self.heights[v(middle - d)]);
+            for d in 0..ROUND {
+                let from = (ROUND * ROUND + d * d) as f32 / (2 * ROUND) as f32;
+                let (i, part) = (from as usize, from.fract());
+                let h = old[i] + (old[(i + 1).min(ROUND)] - old[i]) * part;
+                self.heights[v(middle - d)] = h;
+                self.heights[v(middle + d)] = h;
+            }
+        }
     }
 
     /// Overwrites the half that is not kept with the mirror image of the kept half.

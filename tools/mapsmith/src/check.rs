@@ -1,5 +1,5 @@
 //! Facts about a map, and the rules that every shipped map keeps.
-use crate::{num, map, map::Map, objects::KINDS, objects::STREETS, roads, Res};
+use crate::{num, map, map::Map, objects::KINDS, objects::STREETS, places, roads, settle, Res};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path};
 
@@ -118,6 +118,19 @@ pub fn folder(folder: &Path) -> Value {
     json!({ "map": name, "side": map.n, "road_networks": roads::count(&map), "errors": errors, "warnings": warnings })
 }
 
+/// Starts without the tavern that the first start has. Soldiers are hired there.
+pub fn no_tavern(map: &Map) -> Vec<usize> {
+    let starts = places::starts(map);
+    let of = |i: usize, s: usize| {
+        let houses = settle::HOUSES.iter().flat_map(|&k| &map.objects.kinds[k]);
+        houses.filter(|o| o.name.starts_with(settle::TAVERN)).any(|o| o.party as usize == i + 1 && map.sectors.at_world(o.x, o.y) == s)
+    };
+    if starts.is_empty() || !of(0, starts[0]) {
+        return vec![];
+    }
+    starts.iter().enumerate().filter(|&(i, &s)| !of(i, s)).map(|(i, _)| i + 1).collect()
+}
+
 pub fn rules(map: &Map, errors: &mut Vec<String>, warnings: &mut Vec<String>) {
     let sectors = &map.sectors;
     let areas = sectors.areas();
@@ -180,6 +193,13 @@ pub fn rules(map: &Map, errors: &mut Vec<String>, warnings: &mut Vec<String>) {
     ] {
         for i in list.into_iter().filter(|&i| i > 63 || !used(i)) {
             errors.push(format!("{what} in missing sector {i}"));
+        }
+    }
+    errors.extend(no_tavern(map).into_iter().map(|i| format!("start {i} has no tavern")));
+    for (i, s) in places::starts(map).into_iter().enumerate() {
+        match roads::count_in(map, s) {
+            1 => {}
+            n => errors.push(format!("start {}: {n} separate road networks in its sector", i + 1)),
         }
     }
     let size = map.size();
