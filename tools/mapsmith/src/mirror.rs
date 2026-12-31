@@ -171,6 +171,7 @@ impl Plan {
         let (n, size) = (m.n, m.size());
         let mut out = m.clone();
         out.terrain.mirror(axis, keep_low);
+        out.terrain.round_axis(axis);
         out.clutter.mirror(axis, keep_low);
         out.mountains.mirror(axis, keep_low, size);
         out.clouds.mirror(axis, keep_low, size);

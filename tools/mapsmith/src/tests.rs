@@ -56,6 +56,18 @@ fn a_mirrored_map_equals_its_own_mirror_image() {
             twice.mirror(axis, !keep_low);
             assert!(once.terrain.heights == twice.heights, "heights of {folder:?}");
             assert!(once.terrain.materials == twice.materials, "materials of {folder:?}");
+            // no edge on the axis: the first step beside it is much flatter than the steepest slope of the map
+            let (side, middle) = (map.n + 1, map.n / 2);
+            let step = |d: usize| {
+                let steps = (0..side).map(|i| {
+                    let v = |d: usize| if axis == Axis::X { i * side + middle - d } else { (middle - d) * side + i };
+                    (once.terrain.heights[v(d)] - once.terrain.heights[v(d + 1)]).abs()
+                });
+                steps.fold(0.0, f32::max)
+            };
+            let steepest = (1..40).map(step).fold(0.0, f32::max);
+            assert!(step(0) * 10.0 < steepest, "{folder:?}: {} of {steepest}", step(0));
+            places::join_starts(&mut once).unwrap();
             let (mut errors, mut warnings) = (vec![], vec![]);
             check::rules(&once, &mut errors, &mut warnings);
             assert!(errors.is_empty(), "{folder:?}: {errors:?}");
@@ -77,11 +89,12 @@ fn a_neutral_sector_becomes_a_start() {
         assert_eq!(map.objects.kinds.iter().flatten().filter(|o| o.script == name).count(), 1);
         assert!(check::garrisons(&map.config).contains(&(sector, players + 1)));
         // both houses have a road node at the door, as on every shipped map
-        for o in map.objects.kinds.iter().flatten().filter(|o| o.script.ends_with(&format!("Player{}", players + 1))) {
+        for o in map.objects.kinds.iter().flatten().filter(|o| o.script.ends_with(&format!("Player{}", players + 1)) && !o.name.starts_with(settle::TAVERN)) {
             let (x, y) = settle::front(o);
             let nodes = settle::nodes(&map, sector);
             assert!(nodes.iter().any(|n| (n.0 - o.x - x).hypot(n.1 - o.y - y) < 5.0), "{}: {}", folder.display(), o.script);
         }
+        assert_eq!(roads::count_in(&map, sector), 1);
         let (mut errors, mut warnings) = (Vec::new(), Vec::new());
         check::rules(&map, &mut errors, &mut warnings);
         assert!(errors.is_empty(), "{}: {errors:?}", folder.display());
@@ -136,6 +149,17 @@ fn a_quarter_map_has_two_starts_in_every_quarter() {
     let h = &map.terrain.heights;
     assert!((0..side * side).all(|v| h[v] == h[v / side * side + map.n - v % side] && h[v] == h[(map.n - v / side) * side + v % side]));
     assert_eq!(roads::count(&map), 1);
+    // the starts made from neutral sectors begin with the same houses as the shipped ones
+    let houses = |i: usize| {
+        let all = settle::HOUSES.iter().flat_map(|&k| &map.objects.kinds[k]).filter(|o| o.party as usize == i + 1);
+        let mut names: Vec<&str> = all.filter(|o| map.sectors.at_world(o.x, o.y) == places::starts(&map)[i]).map(|o| o.name.as_str()).collect();
+        names.sort();
+        names
+    };
+    assert!(houses(0).iter().any(|n| n.starts_with(settle::TAVERN)));
+    for i in 1..8 {
+        assert_eq!(houses(i), houses(0));
+    }
 }
 
 #[test]

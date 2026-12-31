@@ -18,6 +18,10 @@ fn key(p: Point) -> Key {
     (p.0.to_bits(), p.1.to_bits())
 }
 
+fn point(k: Key) -> Point {
+    (f32::from_bits(k.0), f32::from_bits(k.1))
+}
+
 fn root(parent: &mut [usize], mut a: usize) -> usize {
     while parent[a] != a {
         parent[a] = parent[parent[a]];
@@ -27,10 +31,10 @@ fn root(parent: &mut [usize], mut a: usize) -> usize {
 }
 
 /// Network number of every road node.
-fn networks(map: &Map) -> HashMap<Key, usize> {
+fn networks<'a>(roads: impl IntoIterator<Item = &'a Object>) -> HashMap<Key, usize> {
     let mut ids: HashMap<Key, usize> = HashMap::new();
     let mut parent: Vec<usize> = Vec::new();
-    for s in &map.objects.kinds[STREETS] {
+    for s in roads {
         let [a, b] = [(s.x, s.y), s.end.unwrap()].map(|p| {
             *ids.entry(key(p)).or_insert_with(|| {
                 parent.push(parent.len());
@@ -46,7 +50,51 @@ fn networks(map: &Map) -> HashMap<Key, usize> {
 /// Number of separate road networks in the sectors. Roads outside are scenery.
 pub fn count(map: &Map) -> usize {
     let inside = |k: &Key| map.sectors.at_world(f32::from_bits(k.0), f32::from_bits(k.1)) > 0;
-    networks(map).into_iter().filter(|n| inside(&n.0)).map(|n| n.1).collect::<BTreeSet<_>>().len()
+    networks(&map.objects.kinds[STREETS]).into_iter().filter(|n| inside(&n.0)).map(|n| n.1).collect::<BTreeSet<_>>().len()
+}
+
+/// Number of separate road networks in one sector, without the ways through other sectors.
+pub fn count_in(map: &Map, sector: usize) -> usize {
+    networks_in(map, sector).into_values().collect::<BTreeSet<_>>().len()
+}
+
+fn networks_in(map: &Map, sector: usize) -> HashMap<Key, usize> {
+    let inside = |p: Point| map.sectors.at_world(p.0, p.1) == sector;
+    networks(map.objects.kinds[STREETS].iter().filter(|s| inside((s.x, s.y)) && inside(s.end.unwrap())))
+}
+
+/// Joins the separate networks of one sector: carriers do not walk through foreign land.
+pub fn join_inside(map: &mut Map, sector: usize) -> Res<()> {
+    join_nets(map, sector, networks_in)
+}
+
+/// Joins pieces of road that nothing leads to: an army does not reach a camp on such a piece.
+pub fn join_pieces(map: &mut Map) -> Res<()> {
+    let at = |map: &Map, sector: usize| -> HashMap<Key, usize> {
+        let inside = |k: Key| map.sectors.at_world(point(k).0, point(k).1) == sector;
+        networks(&map.objects.kinds[STREETS]).into_iter().filter(|n| inside(n.0)).collect()
+    };
+    let used: Vec<usize> = (1..map.sectors.list.len()).filter(|&s| map.sectors.list[s].active).collect();
+    used.into_iter().try_for_each(|sector| join_nets(map, sector, at))
+}
+
+fn join_nets(map: &mut Map, sector: usize, find: impl Fn(&Map, usize) -> HashMap<Key, usize>) -> Res<()> {
+    let mut last = usize::MAX;
+    loop {
+        let nets = find(map, sector);
+        let count = nets.values().collect::<BTreeSet<_>>().len();
+        if count < 2 {
+            return Ok(());
+        }
+        if count >= last {
+            return Err(format!("sector {sector}: {count} pieces of road do not come together"));
+        }
+        last = count;
+        let first = nets.iter().min_by_key(|n| *n.0).map(|n| *n.1);
+        let found = way(map, [sector; 2], nets.keys().map(|&k| point(k)), |p| Some(nets.get(&key(p)).copied() == first));
+        let (_, points) = found.ok_or(format!("sector {sector}: no way between its roads"))?;
+        build(map, &simplify(&points))?;
+    }
 }
 
 /// Sectors that no road joins to the first start.
@@ -101,33 +149,42 @@ pub fn water_height(map: &Map, v: usize) -> f32 {
 
 /// The easiest way from the roads of one sector to those of another, over the land of both, with its cost.
 fn route(map: &Map, a: usize, b: usize) -> Option<(f32, Vec<Point>)> {
+    let nets = networks(&map.objects.kinds[STREETS]);
+    way(map, [a, b], nets.keys().map(|&k| point(k)), |p| match map.sectors.at_world(p.0, p.1) {
+        s if s == a => Some(true),
+        s if s == b => Some(false),
+        _ => None,
+    })
+}
+
+/// The easiest way over the land of these sectors from the nodes that `side_of` calls true to those it calls false.
+fn way(map: &Map, land: [usize; 2], nodes: impl Iterator<Item = Point>, side_of: impl Fn(Point) -> Option<bool>) -> Option<(f32, Vec<Point>)> {
     let side = map.n + 1;
-    let nets = networks(map);
     let mut goals: BTreeMap<usize, Point> = BTreeMap::new();
     let mut best: HashMap<usize, (f32, usize)> = HashMap::new();
     let mut starts: HashMap<usize, Point> = HashMap::new();
     let mut open = BinaryHeap::new();
     let vertex = |p: Point| ((p.1 / 100.0).round() as usize).min(map.n) * side + ((p.0 / 100.0).round() as usize).min(map.n);
-    let mut points: Vec<Point> = nets.keys().map(|k| (f32::from_bits(k.0), f32::from_bits(k.1))).collect();
+    let mut points: Vec<Point> = nodes.collect();
     points.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)));
     for p in points {
         let v = vertex(p);
-        match map.sectors.at_world(p.0, p.1) {
-            s if s == a => {
+        match side_of(p) {
+            Some(true) => {
                 starts.insert(v, p);
                 best.insert(v, (0.0, v));
                 open.push(Reverse((0u64, v)));
             }
-            s if s == b => {
+            Some(false) => {
                 goals.insert(v, p);
             }
-            _ => {}
+            None => {}
         }
     }
     let mut obstacles: BTreeSet<usize> = BTreeSet::new();
     for (kind, list) in map.objects.kinds.iter().enumerate().filter(|k| (2..=8).contains(&k.0) || k.0 == 16) {
         let r = if kind == CAMPS { 7 } else { 3 };
-        for o in list.iter().filter(|o| [a, b].contains(&map.sectors.at_world(o.x, o.y))) {
+        for o in list.iter().filter(|o| land.contains(&map.sectors.at_world(o.x, o.y))) {
             let (x, y) = ((o.x / 100.0) as i32, (o.y / 100.0) as i32);
             for v in (-r..=r).flat_map(|dy| (-r..=r).map(move |dx| (x + dx, y + dy))) {
                 if (0..=map.n as i32).contains(&v.0) && (0..=map.n as i32).contains(&v.1) {
@@ -146,6 +203,10 @@ fn route(map: &Map, a: usize, b: usize) -> Option<(f32, Vec<Point>)> {
             }
             way.reverse();
             let mut points: Vec<Point> = way.iter().map(|v| ((v % side) as f32 * 100.0, (v / side) as f32 * 100.0)).collect();
+            // both nodes in one cell
+            if points.len() == 1 {
+                points.push(points[0]);
+            }
             points[0] = starts[&way[0]];
             *points.last_mut().unwrap() = goals[&v];
             return Some((cost, points));
@@ -157,7 +218,7 @@ fn route(map: &Map, a: usize, b: usize) -> Option<(f32, Vec<Point>)> {
                 continue;
             }
             let w = ny as usize * side + nx as usize;
-            if ![a, b].contains(&(map.sectors.grid[w] as usize)) {
+            if !land.contains(&(map.sectors.grid[w] as usize)) {
                 continue;
             }
             let long = if dx != 0 && dy != 0 { 1.4 } else { 1.0 };
@@ -297,7 +358,7 @@ pub fn join(map: &mut Map, pairs: &[(usize, usize)], images: &Images, limit: f32
     let mut done = Vec::new();
     let mut seen = BTreeSet::new();
     for (cost, pair, way) in ways {
-        let nets = networks(map);
+        let nets = networks(&map.objects.kinds[STREETS]);
         let apart = nets.get(&key(way[0])) != nets.get(&key(*way.last().unwrap()));
         if seen.contains(&pair) || (cost > limit && !apart) {
             continue;
@@ -319,7 +380,7 @@ pub fn complete(map: &mut Map, images: &Images) -> Res<Vec<(usize, usize)>> {
     let contacts = map.sectors.contacts();
     let mut done = Vec::new();
     for _ in 0..8 {
-        let nets = networks(map);
+        let nets = networks(&map.objects.kinds[STREETS]);
         let mut of: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
         for (k, net) in nets {
             of.entry(map.sectors.at_world(f32::from_bits(k.0), f32::from_bits(k.1))).or_default().insert(net);

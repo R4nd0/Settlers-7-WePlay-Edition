@@ -9,18 +9,19 @@
   ],
   "sources": ["s00_m05_Crushed_Mirror"],
   "edits": [
+    {"give":true,"at":[640,692],"radius":47,"to":[630,619]},
+    {"give":true,"at":[640,588],"radius":47,"to":[630,619]},
     {"start":true,"at":[632.0,621.0]},
-    {"give":true,"at":[640,692],"radius":46,"to":[630,619]},
-    {"give":true,"at":[640,588],"radius":46,"to":[630,619]},
     {"like":[1093.0,927.0],"at":[514,658]},
     {"like":[1093.0,927.0],"at":[631,527]},
     {"remove":"GoldMine","at":[608,685],"radius":3},
     {"remove":"CoalMine","at":[590,703],"radius":3},
+    {"add":"IronMine","at":[590.24,703.44],"rotation":220.68,"amount":20},
     {"neutral":true,"at":[188,353]},
     {"neutral":true,"at":[187,927]},
     {"remove":"GoldMine","at":[608,595],"radius":4},
     {"remove":"CoalMine","at":[590,577],"radius":4}
   ],
   "quiet": 96,
-  "sha256": "2ea450bc18e7b4f60b8f1b613f78fb986c1c0af3e4ac9fd40069fbe77c8a8686"
+  "sha256": "2fd85d536213d206a165d47ecc425e14a8cab917988827ac7b2a6b217eeb2964"
 }

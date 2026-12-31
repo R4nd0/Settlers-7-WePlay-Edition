@@ -104,6 +104,12 @@ pub fn build(recipe: &Value, library: &Library) -> Res<Built> {
     built.extend(roads::complete(&mut map, &images)?);
     lost.extend(edit::all(&mut map, &sources, &edits("edits"), &images));
     map.sectors.rebuild();
+    places::join_starts(&mut map)?;
+    let without = check::no_tavern(&map);
+    if !without.is_empty() {
+        return Err(format!("starts without a tavern: {without:?}"));
+    }
+    places::equal_houses(&mut map);
     land::quiet(&mut map, recipe["quiet"].as_u64().unwrap_or(QUIET) as usize);
     let teams: Vec<Vec<usize>> = serde_json::from_value(recipe["teams"].clone()).unwrap_or_default();
     places::assign(&mut map, &teams)?;
