@@ -658,8 +658,30 @@ An AI may have variables of its own. The lab pack vp-3 gives the first two reade
 rest of vp-2. On the same maps and seats (22 usable pairs) the lead changed by +0.41 points at the end (standard error 0.61)
 and by +0.18 averaged over turns 10,000 to 36,000 (0.35): no gain shown either. Kingfredo no longer loses (+0.12, 0.22).
 
-**Kept by choice.** The owner wants the AIs to go for quests (December 31, 2026), so `play_styles.py` contains the form of vp-3.
-The comparison shows neither a gain nor a loss.
+**Kept by choice.** The owner wants the AIs to go for quests (December 31, 2026), so `play_styles.py` contains the form of vp-3,
+and since the same day a stock target of 30 wool for the three AIs with merchants (lab pack vp-14).
+
+**The wool target brings the wool quest earlier, not more often** (hidden matches of 36,000 turns, two WePlay AIs against two original
+ones, NEO on, December 30 and 31, 2026). Field of Mandrakes was taken:
+
+| Packs | Matches | Taken | Turn |
+|---|---|---|---|
+| without a wool target (vp-1 to vp-6) | 71 | 12 | 17,621 to 33,287, median 29,203 |
+| with one (vp-7 to vp-14) | 84 | 18 | 10,075 to 30,688, median 13,335 |
+
+The packs differ in other points too, so this is no clean experiment. The clean pair is vp-14 against vp-3, 23 pairs on the same maps
+and seats: six quest points against seven. In the three seat plans where both took Field of Mandrakes vp-14 was 13,100, 4,600 and 18,700
+turns earlier. The lead changed by -0.39 points at the end (standard error 0.80) and by +0.35 averaged over turns 10,000 to 36,000
+(0.38), planks by -5.7 of 199 (5.7): neither a gain nor a loss shown.
+
+**Tried and left out:**
+
+| Pack | Difference | Result |
+|---|---|---|
+| vp-8 | the food boost goal holds `VPRatio` for the whole match | plans run longer, no more quests; fewer planks |
+| vp-10 | as vp-8, and the generals rate sectors with an own calm variable | first sectors as in style-9 again; two quests in 14 matches |
+| vp-11, vp-13 | as vp-10 and vp-12, statistic goals off through `VPGoals` | two and two quests, no gain |
+| vp-12 | wool target 60 | three quests in six matches, vp-3 three on the same plans; Lord George II lacks production, not the target |
 
 **Why the quests still fail** (read from the code and from hidden matches of December 31, 2026).
 
@@ -672,16 +694,29 @@ so **an AI never plans a military quest**.
 *An active goal is aborted when its value falls.* `CGoal_Update` (`0xb5c340`) calculates the significance of a running goal again.
 Below `MinValidity` it ends the goal if the plan allows it (method 7; `CPlanFullfillQuest` does), and the goal is blocked for
 300 turns. With the alternating value above, started quests were aborted again and again. A `CPlanModifyVariable` on `VPRatio`
-does not cure it: each modifier lasts 50 turns and was on in only about half of the samples. What holds is **one goal that runs
+does not cure it: each modifier lasts 50 turns and was on in only about half of the samples. What holds the value is **one goal that runs
 for the whole match**. The rules of an active goal are calculated every turn after the analyzers. Its plan must never end and must not
 be abortable: `CPlanFoodBoost` with a `CheckIntervall` of 2,000,000,000 is both, because its first check never comes. **Seen in
 game** (lab pack vp-5, two matches): the four quest goal owners saw a value above 0.75 in 95 to 100 % of the samples, with vp-3 on the
-same maps and seats in 13 to 56 %, and plans kept running for up to 13,000 turns. That alone brought no quest point in these two matches.
+same maps and seats in 13 to 56 %, and plans kept running for up to 13,000 turns. That alone brought no quest point in these two matches,
+and it is not needed: see the next paragraph.
 
-*A trade quest waits for the goods.* The plan is valid when a trader can be trained, a path exists and each good has free stock
-above `PrefStock` or production of 1.2 x consumption. It then waits until the whole amount lies in stock. It makes no request
-for traders, and nothing makes the AI save up the goods. Prices read on the four lab maps
-(`global_probe_quests.lua`, turn 3,000; they change with time):
+*What a trade quest does.* The plan is valid when a trader can be trained, a path exists and each good has free stock
+above `PrefStock` or production of 1.2 x consumption. The goods need not be there: the plan starts the quest at once, and from then on
+the quest is a production order (`ELLog::CProductionTask`) with one merchant. Goods are reserved for it as they come in, carriers bring
+them, then the merchant leaves. **The started quest stays open when the plan of the AI fails** (measured: the same quest from turn 3,600
+to 28,800 while its plan failed again and again). So the value of the goal must be high only once, not for the whole match.
+
+*The price follows the player's own victory points.* Price = base x (1 + 0.2 x own victory points) (`0x693650`; read every 600 turns in
+two matches: Field of Mandrakes 30, 36, 42, 48, 54 wool). This also holds for a quest that is running: until the merchant leaves,
+`0x94f3c0` compares the number of points in every update and orders the goods again at the new price. The plan compares the price too
+(`0xafbb10`) and fails. Two consequences: an AI that gathers points runs behind its price (Lord George II had 45 wool when 54 were asked),
+and between the last unit and the departure of the merchant 1,500 to 3,000 turns must pass without a change of the own points.
+
+*The way.* Traders pass own, allied and unowned sectors only (`0xafc100`). With a hostile sector on the way the plan is refused without a
+text; a running plan does not look again. On the lab maps the start position decides mostly which places stay open.
+
+Base prices on the four lab maps (`global_probe_quests.lua`, turn 3,000):
 
 | Quest | Price |
 |---|---|
@@ -701,7 +736,8 @@ in 69 % of the samples with less iron in stock than the 2 units it costs.
 **Hook without code:** the factory looks for
 `Config\AI\<folder>\VPGoals\<name of the victory point>.xml` (root `VPGoal`, with
 `Config` → `MinValidity` and `PlanConfig`). The stock strategies ship no such
-folder. In the code read so far the file reaches only the statistic plans.
+folder. The file reaches the statistic plans: with `MinValidity` 2 for
+`Realm`, `Population` and `MostCoins` these goals no longer started (seen in game, lab pack vp-11).
 
 **Why a plan is refused.** The placement helpers write a reason as text to plan +0x24, also in the
 release build. Read from running matches it answers most questions about a goal that does nothing:
@@ -942,7 +978,7 @@ offsets over.** The Steam executable is encrypted on disk and is not mapped.
 | AI hoards or lacks a good | `<Good>PrefStock`, `<Good>PrefValue`; look at the strict cost rule first |
 | Research order | preference in `VPRatio` of the research plan, clerics' `PrefStock` |
 | Other prestige unlocks | `<Name>BPPrefValue` |
-| Statistic victory points | `VPGoals\<name>.xml` (untested) |
+| Statistic victory points | `VPGoals\<name>.xml` (seen in game, section 11) |
 | Building sites, retreat, defence limits | program only |
 
 ## 16. Not settled

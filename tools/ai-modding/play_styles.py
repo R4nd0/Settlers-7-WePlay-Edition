@@ -51,6 +51,9 @@ HOUSE_UPGRADE_FIRST = {'ConstructorBPPrefValue': '0.987f', 'ResidenceUpgradeBPPr
 QUEST_SHARE = ('0.75', '0.9', '1.0')
 CALM_SHARE = ('0.25', '0.35', '0.45')
 VP_SHARE = 'VPRatio'
+# Field of Mandrakes takes 30 wool, and 6 more for every victory point the player already has, even while
+# the quest is running. Nothing else makes an AI save up, so the three AIs with merchants keep that much.
+QUEST_WOOL = {'WoolPrefStock': '30.00f'}
 
 
 @dataclass(frozen=True)
@@ -82,7 +85,7 @@ STYLES = {
     'QueenMarryX': Style(
         'Queen',
         core=('ChurchLvl0', 'QueenChurchUpgrade', 'QueenBookbindery', 'Population', 'QueenMarryXStone'),
-        preferences={'SciencePref': '2.5f', 'TradePref': '1.5f', 'WarfarePref': '0.75f'}),
+        preferences={'SciencePref': '2.5f', 'TradePref': '1.5f', 'WarfarePref': '0.75f'} | QUEST_WOOL),
     # Conqueror: the stronghold first, a large army, clerics only for military research.
     'HighpriestFab': Style(
         'Fab',
@@ -97,7 +100,7 @@ STYLES = {
         'LordGeorge',
         core=('BranchOfficeLvl0', 'Population', 'LordGeorgeGoldMints', 'LordGeorgeIIGarmentLate', 'LordGeorgeIICoinLate'),
         drop_goods=CLERIC_GOODS,
-        preferences={'MerchantPrefValue': '5.0f', 'TradePref': '2.0f', 'SciencePref': '0.0f'},
+        preferences={'MerchantPrefValue': '5.0f', 'TradePref': '2.0f', 'SciencePref': '0.0f'} | QUEST_WOOL,
         ornaments=True),  # prestige level 5 opens the branch office upgrade
     # Entrenches, retakes the land she needs, trades and does quests. No church.
     'LadyUte': Style(
@@ -106,7 +109,7 @@ STYLES = {
               'LadyUteGarmentLate'),
         drop=('ChurchLvl0', 'ChurchUpgrade', 'ResearchTech'),
         drop_goods=CLERIC_GOODS,
-        preferences={'SuperiorityPref': '2.0f', 'SciencePref': '0.0f', 'NovicePrefValue': '0.0f'},
+        preferences={'SuperiorityPref': '2.0f', 'SciencePref': '0.0f', 'NovicePrefValue': '0.0f'} | QUEST_WOOL,
         aggressive=False),  # owner, 2026-12-29: replaces "every AI attacks" for her
 }
 

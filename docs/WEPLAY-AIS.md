@@ -934,7 +934,8 @@ within the hour. One match says nothing, the difference between two equal line-u
 | Lady Ute | no clerics, soldiers 25 -> 29, prestige 42 -> 47 | sectors 6.0 -> 5.3 |
 
 **Quests (December 31, 2026).** All five AIs go for quest victory points, by the owner's choice. How it works and
-what it measured (no proven gain, no loss) is in `AI-NATIVE-REFERENCE.md`, section 11.
+what it measured (no proven gain, no loss) is in `AI-NATIVE-REFERENCE.md`, section 11. Queen Marry X, Lord George II and
+Lady Ute keep 30 wool in stock for the Field of Mandrakes: they take it earlier, but not more often.
 
 **Houses first (in the styles).** Added after the strength series above, so its numbers do not cover it:
 

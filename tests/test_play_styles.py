@@ -118,6 +118,12 @@ class PackTests(unittest.TestCase):
             if research is not None:
                 self.assertEqual({element.text for element in research.iter("VPRatio")}, {calm}, folder)
 
+    def test_only_merchants_save_wool_for_the_quest(self):
+        for folder in ("Kingfredo", "QueenMarryX", "HighpriestFab", "LordGeorgeII", "LadyUte"):
+            wool = re.findall(rb"<Name>WoolPrefStock</Name>\s*<Value>([\d.]+)f?</Value>",
+                              self.pack.read(f"Config/AI/{folder}/Preferences.xml"))
+            self.assertEqual(wool, [b"0.00" if folder in ("Kingfredo", "HighpriestFab") else b"30.00"], folder)
+
     def test_dead_goal_weights_are_gone_and_only_lady_ute_is_defensive(self):
         import play_styles
         for folder in play_styles.STYLES:
