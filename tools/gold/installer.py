@@ -97,7 +97,7 @@ AI_PACK_TOOLS = tuple('ai-modding/' + name for name in (
       ('kingfredo', 'queen_marry_x', 'highpriest_fab', 'lord_george_ii', 'lady_ute'))))
 # Up to eight players and the new maps, the last step of the pack (tools/eight-players/eight_pack.py).
 EIGHT_PLAYERS_TOOLS = tuple('eight-players/' + name for name in (
-    'eight_pack.py', 'colour_icons.py', 'interface_patch.py', 'shr_patch.py', 'icon-places.json', 'texts.json'))
+    'eight_pack.py', 'colour_icons.py', 'interface_patch.py', 'shr_patch.py', 'icon-places.json', 'texts.json')) + ('multiplayer-resume/interface_patch.py',)  # its reader of the menu scripts
 AI_PACK_TOOLS += EIGHT_PLAYERS_TOOLS
 
 

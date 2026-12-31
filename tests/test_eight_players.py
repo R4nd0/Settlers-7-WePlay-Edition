@@ -65,6 +65,35 @@ class SharedArchiveTests(unittest.TestCase):
         self.assertTrue(all('EN' in languages for languages in shr_patch.load_texts().values()))
 
 
+class PackageTests(unittest.TestCase):
+    def test_both_packages_carry_every_file_the_step_needs(self):
+        import importlib.util
+        import shutil
+        import subprocess
+        import tempfile
+        def load(name, path):
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            sys.path.insert(0, str(path.parent))
+            spec.loader.exec_module(module)
+            return module
+        gold = load('eight_gold_installer', ROOT / 'tools/gold/installer.py').AI_PACK_TOOLS + ('lan/bba.py',)
+        history = load('eight_history_install', ROOT / 'tools/installer/install.py').WEPLAY_AI_PACKAGE_TOOLS + (
+            'multiplayer-resume/interface_patch.py',)  # shipped for the saves of History rooms
+        for names in (gold, history):
+            with tempfile.TemporaryDirectory() as folder:
+                for name in names:
+                    source = ROOT / 'tools' / name
+                    if source.is_file():  # the portraits lie in assets/modding
+                        target = Path(folder, name)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(source, target)
+                done = subprocess.run([sys.executable, '-I', '-B', '-c', 'import sys; sys.path.insert(0, sys.argv[1]); '
+                                       'import eight_pack; eight_pack.texts()', str(Path(folder, 'eight-players'))],
+                                      capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr[-600:])
+
+
 @unittest.skipUnless(os.environ.get('S7_MENU_ARCHIVES'), 'S7_MENU_ARCHIVES is not set')
 class InterfaceTests(unittest.TestCase):
     def test_every_pattern_fits_and_every_changed_script_compiles(self):
