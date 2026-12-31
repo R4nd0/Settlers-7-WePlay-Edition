@@ -352,14 +352,30 @@ original files use 2 and 3 for sawmills, bakeries, mines) is the number of works
 **Seen in game** (hidden match ch8-open-6-00): with `<MultiBuild>3</MultiBuild>` both AIs had three butchers standing by turn 8,000;
 with single plans the first one stood at about 12,600 and the team ended with 1.5 per AI.
 
+The further workshops go only to the base building that the same plan starts (`0xb0d030`). If the plan finds a free slot at an existing
+base building, it places one workshop, and the next order for that kind is refused with `Producer already in planning` until it stands.
+**Seen in game**: an order for three grain barns took the last slot of the start farm and gave one barn (ch12-open-11-00). With a rule that
+keeps the order away from present barns it started a farm with three barns, which stood at about turn 7,000 (ch13-open-12-00).
+
 *Who switches a workshop on and off.* Production mode 3 is always, 2 is on demand. The analyzer `AlwaysProduction` (`0xb763a0`,
 `0xb76600`) sets every workshop of a good to 3 when `Need` > 0.2 or stock < `PrefStock` + `Need`, and otherwise back to 2. It overrides
 `CPlanToggleAlwaysProduction`: **seen in game** (ch9-open-6-00, `shop` rows of `match_telemetry.lua`), a manned pig farm that lacked
 nothing stood mostly in mode 2 from turn 4,000 to 12,000, while a goal switched it on about every 120 turns. `AnimalPrefStock` is 0,
-and without a butcher there is probably no `AnimalNeed` *(not logged)*. A stock target above 0 should keep such a workshop running *(not measured yet)*.
+and without a butcher there is probably no `AnimalNeed` *(not logged)*. With `AnimalPrefStock` 6 the pig farm stayed
+in mode 3 in every sample (ch10-open-8-00, one match).
 
-*Too many building sites.* In 22,586 samples of lab matches, sites older than 4,000 turns are rare (about 1 per AI) while the open sites lack fewer than 18 planks
-together, 3 to 4 at 25 to 35 planks and 8 at 35 to 50. The stock of planks is the same in all cases: the planks are spread over the sites.
+*Building sites wait for a constructor, not for planks.* A site gets material only after a constructor has been assigned to it.
+**Measured** in 11 hidden matches (series ch10 to ch13, `site` rows, all four players): without a constructor goods arrived in 0 of 9,985
+sample steps, with one in 761 of 1,708. On average 2 to 3 constructors were at work while 3 to 5 sites had none, and in 85 to 94 % of these
+samples the stock held enough planks for one more site (whether some of them were booked is not logged). One farm waited 13,000 turns for three planks.
+Every player starts with three constructors. The original AIs still have about 3.4 at turn 16,000, the WePlay AIs 4 to 5. A new
+`ConstructionBuilding` waits in the same queue (7,500 turns in ch13-open-12-00). Its unlock `Constructor` has no prerequisite.
+Earlier observation, same cause: in 22,586 samples, sites older than 4,000 turns are rare (about 1 per AI) while the open sites lack fewer than
+18 planks together, 3 to 4 at 25 to 35 planks and 8 at 35 to 50. How the game chooses the next site for a constructor is not known yet.
+
+*When the refiner rule counts an ingredient.* An ingredient is free of charge for the price check when its free stock is above `PrefStock` or its
+production covers 1.2 x consumption. Otherwise its `Value` counts. `Value` is `PrefValue` x `Need`: with `GrainPrefValue` 0.6 against
+`AnimalPrefValue` 0.25 a second pig farm is refused as long as grain is short.
 
 *Limits are relative.* A map value is divided by the highest value of its map before it is compared with
 `LowFilter`. Where several workshops of a kind stand close together elsewhere, a single one counts little: with
