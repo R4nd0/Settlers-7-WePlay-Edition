@@ -17,7 +17,7 @@ inline bool Seats(const std::vector<unsigned char>& config,const CrossplaySessio
     if(!CrossplaySessionConfig::InspectRoom(config,routes,layout))return false;
     for(size_t i=0;i<routes.capacity;++i){
         if(routes.stations[i]!=UINT32_MAX || config[layout.slots_at+i*CrossplaySessionConfig::SlotBytes+10]!=4)continue;
-        if(i<1 || i>3)return false;
+        if(!CrossplaySeats::Computer(static_cast<uint32_t>(i+1)))return false;
         seats|=1u<<(i+1);
     }
     return true;
@@ -51,7 +51,7 @@ inline bool Decode(const std::vector<unsigned char>& frame,const Crossplay::Dige
 
 inline bool ReadSelected(Crossplay::Edition edition,unsigned capacity,uint32_t slot,Value& value) {
     value={};
-    if(slot<2 || slot>4 || slot>capacity)return false;
+    if(!CrossplaySeats::Computer(slot) || slot>capacity)return false;
     CrossplayAIPreparationSource::View view;
     unsigned stage=0;
     if(!CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage) || view.getrows!=view.rows)return false;

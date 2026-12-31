@@ -35,7 +35,7 @@ bool BindRoomFromText(const std::string& text){
 }
 bool ResolveHostChoice(const std::string& map,unsigned char capacity,const std::array<unsigned char,Crossplay::RoomSnapshot::MaximumMembers>& map_slots){
     if(!owner || owner!=GetCurrentThreadId() || !launch.mixed || !launch.IsRoom() || !launch.host
-        || launch.room.map!=CrossplaySessionConfig::HostChoiceMap || capacity<2 || capacity>4 || map.empty())return false;
+        || launch.room.map!=CrossplaySessionConfig::HostChoiceMap || !CrossplaySeats::MapPlayers(capacity) || map.empty())return false;
     launch.room.map=map;launch.room.capacity=capacity;launch.room.map_slots=map_slots;return true;
 }
 bool BindRoomFromFile(){

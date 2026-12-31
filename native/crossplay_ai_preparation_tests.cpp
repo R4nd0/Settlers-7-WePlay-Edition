@@ -16,7 +16,7 @@ int main() {
   Check(!EligibleScope(Crossplay::Edition::Gold,unbound,{42,77},true));
  }
  Check(!active_read_scope);
- for(uint32_t slot:{3u,4u})for(uint32_t difficulty:{0u,1u,2u})for(uint32_t peaceful:{0u,1u}){
+ for(uint32_t slot:{2u,3u,4u,5u,6u,7u,8u})for(uint32_t difficulty:{0u,1u,2u})for(uint32_t peaceful:{0u,1u}){
   Value expected{slot,29,difficulty,peaceful,{}};expected.catalog[0]=1;
   std::array<unsigned char,0x5c4> row{};
   CrossplayChat::Put(row.data()+0x18,expected.profile);CrossplayChat::Put(row.data()+0x5c,slot);
@@ -31,7 +31,7 @@ int main() {
   for(size_t offset:{size_t(0x18),size_t(0x5c),size_t(0x64),size_t(0x6c),size_t(0x70)}){
    auto changed=row;changed[offset]^=0x80;Check(!GoldPlayingRow(changed.data(),changed.size(),expected));
   }
-  auto stale=expected;stale.slot=slot==3?4u:3u;Check(!GoldPlayingRow(row.data(),row.size(),stale));
+  auto stale=expected;stale.slot=slot==8?2u:slot+1;Check(!GoldPlayingRow(row.data(),row.size(),stale));
   stale=expected;stale.catalog={};Check(!GoldPlayingRow(row.data(),row.size(),stale));
   Check(row==unchanged);
  }
@@ -48,6 +48,9 @@ int main() {
   bad=frame;CrossplayChat::Put(bad.data()+field,n);Check(!Receive(guest,0,bad,result));}
  bad=frame;memset(bad.data()+60,0,32);Check(!Receive(guest,0,bad,result));
  v.slot=4;v.profile=24;Check(Frame(host,2,v,frame) && Receive(guest,1,frame,result));Check(!Frame(host,1,v,frame));
+ for(uint32_t slot=0;slot<=9;++slot){
+  v.slot=slot;Check(Valid(v)==(slot>=2 && slot<=8));
+  for(uint32_t revision=0;revision<=6;++revision)Check(Frame(host,revision,v,frame)==((revision==1 || revision==2) && slot==revision+2));}
  unsigned char before[0x5a8]{},after[0x5a8]{};
  for(size_t i=0;i<sizeof(before);++i){memset(after,0,sizeof(after));after[i]=1;
   const bool allowed=(i>=0x18 && i<0x2c) || (i>=0x30 && i<0x34) || (i>=0x5c && i<0x60)

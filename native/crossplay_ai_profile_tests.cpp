@@ -45,8 +45,10 @@ int main() {
         Check(delivered==expected,"only native host CID is translated");
         Check(!Receive(receiver,slot-2,42,77,frame,delivered) && delivered.empty(),"duplicate or later revision excluded");
     }
-    for(uint32_t slot:{0u,1u,5u,UINT32_MAX})Check(!Wire(Event(slot),42,value),"host/inactive slots excluded");
-    Check(Wire(Event(2),42,value) && value.slot==2,"room CPU on seat 2");
+    for(uint32_t slot:{0u,1u,9u,UINT32_MAX})Check(!Wire(Event(slot),42,value),"host/inactive slots excluded");
+    for(uint32_t slot=2;slot<=8;++slot)Check(Wire(Event(slot),42,value) && value.slot==slot,"room CPU on any seat but the host's");
+    for(uint32_t revision:{0u,1u,2u,3u,4u,5u,6u})for(uint32_t slot=5;slot<=8;++slot)
+        Check(!Frame(sender,revision,Event(slot),42,delivered) && delivered.empty(),"two-player record knows only seats 3 and 4");
     for(uint32_t revision:{0u,1u,2u})Check(!Frame(sender,revision,Event(2),42,delivered) && delivered.empty(),"two-player record keeps seat 2 human");
     for(uint32_t profile:{0u,0x80000000u,UINT32_MAX})Check(!Wire(Event(3,profile),42,value),"invalid profile scalar excluded");
     Check(!Wire(Event(3),UINT32_MAX,value) && value.slot==0 && value.profile==0,"invalid source clears output");

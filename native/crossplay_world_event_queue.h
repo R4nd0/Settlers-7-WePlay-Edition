@@ -83,7 +83,8 @@ class Inbox {
             [&](Kind kind,const auto& wire){return dispatch(source_slot,kind,wire);});
     }
 public:
-    static constexpr size_t Maximum=256;
+    // While a game loads, the frames of all other members wait here.
+    static constexpr size_t Maximum=128*CrossplaySeats::Maximum;
     bool Empty()const{return queue_.empty();}
     size_t Size()const{return queue_.size();}
     Kind Front()const{return queue_.empty()?Kind::Unknown:queue_.front().kind;}

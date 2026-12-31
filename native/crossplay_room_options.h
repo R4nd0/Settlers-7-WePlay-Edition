@@ -1,5 +1,6 @@
 #pragma once
 #include "crossplay_chat.h"
+#include "crossplay_seats.h"
 #include <algorithm>
 #include <array>
 #include <stdint.h>
@@ -12,7 +13,7 @@
 // shows what it received, and a guest's own choice goes to the host as a wish.
 // The rows are the original preparation rows; these three fields have the same place in all editions.
 namespace CrossplayRoomOptions {
-constexpr unsigned Seats=8;
+constexpr unsigned Seats=CrossplaySeats::Maximum;
 constexpr uint32_t ColorAt=0x2c,PositionAt=0x58,TeamAt=0x68;
 constexpr unsigned char None=0xff;
 enum class Kind:unsigned char {Color=1,Team=2,Position=3};

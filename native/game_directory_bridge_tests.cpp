@@ -50,7 +50,7 @@ int main() {
     // Room lock: malformed commands are refused before any file is touched (no data directory exists here either).
     {
         const std::string n(32,'a'),m="4d6170";
-        for (const auto& command : {std::string("weplay-room-lock-v1:"+n+":1:"+m),std::string("weplay-room-lock-v1:"+n+":5:"+m),
+        for (const auto& command : {std::string("weplay-room-lock-v1:"+n+":1:"+m),std::string("weplay-room-lock-v1:"+n+":9:"+m),std::string("weplay-room-lock-v1:"+n+":8:"+m),
                 std::string("weplay-room-lock-v1:"+n+":3:"),std::string("weplay-room-lock-v1:"+n+":3:zz"),std::string("weplay-room-lock-v1:"+n+";3:"+m),
                 std::string("weplay-room-lock-v1:"+n+":3:"+m+"0"),std::string("weplay-room-lock-v1:"+n+":3:"+m)}) {
             check(!RequestRoomLock(command.data(),command.size()));

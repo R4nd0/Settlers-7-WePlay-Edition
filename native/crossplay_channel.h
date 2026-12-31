@@ -1,4 +1,5 @@
 #pragma once
+#include "crossplay_seats.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -45,7 +46,7 @@ struct RoomSnapshot {
     Id session{};
     Digest content{};
     // The first member_count entries are indexed by transport slot minus one.
-    static constexpr size_t MaximumMembers = 8;
+    static constexpr size_t MaximumMembers = CrossplaySeats::Maximum;
     std::array<RoomMember,MaximumMembers> members{};
     // Counts the accepted rosters: a larger value with the same session is a changed roster.
     uint32_t rosters = 0;
