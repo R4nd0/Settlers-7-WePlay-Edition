@@ -85,7 +85,7 @@ class PackageTests(unittest.TestCase):
         recipes = {'mapsmith/recipes/' + entry['recipe'] for entry in catalogue}
         for names in (gold, history):
             self.assertEqual({name for name in names if name.startswith('mapsmith/')},
-                             recipes | {'mapsmith/mapsmith.exe', 'mapsmith/recipes/maps.json'})
+                             recipes | {'mapsmith/mapsmith.exe', 'mapsmith/LICENSES.txt', 'mapsmith/recipes/maps.json'})
             with tempfile.TemporaryDirectory() as folder:
                 for name in names:
                     source = ROOT / 'tools' / name

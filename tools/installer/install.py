@@ -63,7 +63,7 @@ WEPLAY_AI_PACKAGE_TOOLS = tuple('ai-modding/' + name for name in (
     'eight-players/' + name for name in ('eight_pack.py', 'colour_icons.py', 'interface_patch.py', 'shr_patch.py',
                                          'icon-places.json', 'texts.json')) + tuple(
     # The map generator is built before the package: python tools/mapsmith/build_release.py tools/mapsmith
-    'mapsmith/' + name for name in ('mapsmith.exe', 'recipes/maps.json', *(f'recipes/WP_{name}.json' for name in (
+    'mapsmith/' + name for name in ('mapsmith.exe', 'LICENSES.txt', 'recipes/maps.json', *(f'recipes/WP_{name}.json' for name in (
         'Fifth_Crown', 'Sand_Harbour', 'Twin_Coast', 'Two_Mesas', 'Four_Volcanoes', 'Monastery_Ridge'))))
 MULTIPLAYER_RESUME_TOOLS = tuple('multiplayer-resume/' + name for name in
     ('interface_patch.py', 'runtime.lua', 'session_list.lua', 'host_lobby.lua'))

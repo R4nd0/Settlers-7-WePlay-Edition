@@ -52,6 +52,12 @@ zlib 1.3.1. Its copyright and permissive zlib terms remain in
 `NEO-Logistics-S7Packer.txt`. The release ZIP also supplies both notices in its
 `Licenses` directory. No game archives or saves are distributed with the reader.
 
+## Map generator
+
+`mapsmith.exe` ([docs/MAPS.md](docs/MAPS.md)) builds the new maps from the player's own game
+files. It is written in Rust; the licence texts of the crates inside are in
+[tools/mapsmith/LICENSES.txt](tools/mapsmith/LICENSES.txt) and in the package.
+
 ## Branding
 
 The WePlay artwork is generated community artwork. Asset provenance is recorded
