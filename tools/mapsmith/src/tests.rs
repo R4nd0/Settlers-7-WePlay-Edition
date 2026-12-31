@@ -49,7 +49,7 @@ fn a_mirrored_map_equals_its_own_mirror_image() {
             let Ok(plan) = mirror::plan(&map, cut) else { continue };
             let mut once = plan.build(&map).unwrap();
             // too few monasteries in the half
-            if places::assign(&mut once).is_err() {
+            if places::assign(&mut once, &[]).is_err() {
                 continue;
             }
             let mut twice = once.terrain.clone();

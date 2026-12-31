@@ -161,6 +161,10 @@ fn guess(random: &mut Random, sources: &[&Source], players: usize, targets: &Tar
     }
     let part = |p: (&Source, [bool; 2], [i32; 2])| json!({ "source": p.0.name, "flip": p.1, "shift": p.2 });
     recipe["parts"] = json!([part(first)]);
+    if players % 2 == 0 {
+        // the starts of the kept part come first
+        recipe["teams"] = json!([(1..=players / 2).collect::<Vec<_>>(), (players / 2 + 1..=players).collect::<Vec<_>>()]);
+    }
     recipe["sources"] = json!([first.0.name]);
     if let Some(second) = second {
         recipe["sources"] = json!([first.0.name, second.0.name]);

@@ -1,10 +1,13 @@
 //! A map as one text file: which shipped maps, which part of them, which symmetry, which edits.
 //!
 //! The recipe holds no game data. The same recipe and the same shipped maps always give the same bytes.
-use crate::{check, edit, join, join::Seam, map, map::Map, mirror, mirror::Cut, place::Place, places, rate, roads, roads::Images, Axis, Res};
+use crate::{check, edit, join, join::Seam, land, map, map::Map, mirror, mirror::Cut, place::Place, places, rate, roads, roads::Images, Axis, Res};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
+
+/// Cells around the sectors that keep the full ground picture.
+const QUIET: u64 = 96;
 
 /// The shipped maps, each read once.
 pub struct Library {
@@ -101,7 +104,9 @@ pub fn build(recipe: &Value, library: &Library) -> Res<Built> {
     built.extend(roads::complete(&mut map, &images)?);
     lost.extend(edit::all(&mut map, &sources, &edits("edits"), &images));
     map.sectors.rebuild();
-    places::assign(&mut map)?;
+    land::quiet(&mut map, recipe["quiet"].as_u64().unwrap_or(QUIET) as usize);
+    let teams: Vec<Vec<usize>> = serde_json::from_value(recipe["teams"].clone()).unwrap_or_default();
+    places::assign(&mut map, &teams)?;
 
     let players = whole(&recipe["players"], "players")? as usize;
     if map.castles.len() != players {

@@ -400,6 +400,8 @@ pub fn all(map: &mut Map, library: &[&Map], edits: &[Value], images: &Images) ->
             if let Err(e) = apply(map, library, edit, flip) {
                 lost.push(serde_json::json!({ "edit": edit, "image": flip, "why": e }));
             }
+            // after a merge the place belongs to the other sector
+            sectors.extend(done.last().and_then(|&p| sector_at(map, p).ok()));
         }
     }
     lost

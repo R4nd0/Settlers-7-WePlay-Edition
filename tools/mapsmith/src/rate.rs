@@ -153,7 +153,12 @@ pub fn rate(map: &Map) -> Value {
         .enumerate()
         .map(|(i, s)| {
             let deposits: serde_json::Map<String, Value> = DEPOSITS.iter().zip(s.deposits).map(|(d, v)| (d.0.to_string(), json!(v))).collect();
-            json!({ "start": i + 1, "sector": s.sector, "ground": s.ground, "reach": (s.reach * 10.0).round() / 10.0, "deposits": deposits,
+            // the mines by name and place, for edits
+            let mines: Vec<Value> = map.objects.kinds[7..].iter().flatten().filter(|o| o.name.contains("Mine") && o.party <= 13).filter_map(|o| {
+                let steps = s.steps[map.sectors.at_world(o.x, o.y)];
+                (steps <= 2).then(|| json!([o.name, (o.x / 100.0).round(), (o.y / 100.0).round(), o.amount(), steps]))
+            }).collect();
+            json!({ "start": i + 1, "sector": s.sector, "ground": s.ground, "reach": (s.reach * 10.0).round() / 10.0, "deposits": deposits, "mines": mines,
                 "steps": { "start": s.enemy, "post": s.post, "monastery": s.monastery, "town": s.town },
                 "to_starts": starts.iter().map(|o| s.steps[o.sector].min(99)).collect::<Vec<_>>() })
         })

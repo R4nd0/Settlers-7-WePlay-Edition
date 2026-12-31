@@ -102,7 +102,7 @@ fn mirror_map(folder: &str, target: &str, axis: &str, keep: &str) -> Res<(Value,
     let map = Map::load(Path::new(folder))?;
     let plan = mirror::plan(&map, cut)?;
     let mut new = plan.build(&map)?;
-    places::assign(&mut new)?;
+    places::assign(&mut new, &[])?;
     new.save(Path::new(target))?;
     let report = check::folder(Path::new(target));
     let good = report["errors"].as_array().is_some_and(|e| e.is_empty());

@@ -75,7 +75,8 @@ pub fn town(map: &mut Map, sector: usize, wanted: bool) -> Res<()> {
 
 /// Gives the subjects of Global.lua to the monasteries that lie fairest for all starts. Monasteries
 /// left over would teach nothing, so they become neutral sectors.
-pub fn assign(map: &mut Map) -> Res<()> {
+/// `teams` holds the starts that play together by number; the way of each team as a whole counts most.
+pub fn assign(map: &mut Map, teams: &[Vec<usize>]) -> Res<()> {
     let wanted = check::monasteries(&map.global);
     let all: Vec<usize> = (1..map.sectors.list.len()).filter(|&s| map.sectors.list[s].active && map.sectors.list[s].player == MONASTERY).collect();
     if all.len() < wanted.len() {
@@ -90,7 +91,8 @@ pub fn assign(map: &mut Map) -> Res<()> {
         let sums: Vec<usize> = far.iter().map(|d| chosen().map(|i| d[i]).sum()).collect();
         let nearest: Vec<usize> = far.iter().map(|d| chosen().map(|i| d[i]).min().unwrap_or(0)).collect();
         let spread = |v: &[usize]| v.iter().max().unwrap_or(&0) - v.iter().min().unwrap_or(&0);
-        let cost = 100 * spread(&nearest) + 40 * spread(&sums) + sums.iter().sum::<usize>();
+        let team = |v: &[usize]| spread(&teams.iter().map(|t| t.iter().filter_map(|&s| v.get(s.wrapping_sub(1))).sum()).collect::<Vec<usize>>());
+        let cost = 1000 * team(&sums) + 1000 * team(&nearest) + 100 * spread(&nearest) + 40 * spread(&sums) + sums.iter().sum::<usize>();
         if best.is_none_or(|b| cost < b.0) {
             best = Some((cost, set));
         }
