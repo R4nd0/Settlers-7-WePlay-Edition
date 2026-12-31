@@ -64,10 +64,32 @@ turns, and over 1,850 more after save and reload; no pair refused.
 Limits: one match, one map; old and new ran in different editions (Steam guest and
 host, Ubisoft guest); Gold with the old adapter was not measured; frame times were not measured.
 
-**Still open, same cause:** Gold's movement precision hooks (`GoldMovement...`, `GoldAnimal...`)
-take about **5 ms per turn** in the same match, from the first minutes on, nearly all of it in
-system calls. They ask through `Detail::Readable` for whole blocks, and through
-`NeoWorldReady`. Only Gold copies in crossplay rooms have these hooks.
+### The same for Gold's movement hooks
+
+Gold copies in crossplay rooms correct the walking times and path points of settlers, soldiers
+and animals (`GoldAnimal...`, `GoldMovement...`), about 140 calls per turn from the first minutes
+on. Every call asked `NeoWorldReady`, and that read the whole player list of the running session
+again (`CaptureStartedSession`), with one question to Windows per pointer: about 35 us per call.
+The checks are the same now, but the memory is read instead (`Touch` in
+`native/crossplay_guarded_read.h`). The check of the path grid was changed too; it hardly
+counted, because this hook ran at most about once per second in the samples.
+
+Second room match, same day and same setup; Gold and Ubisoft had the newest adapter, Steam the
+one of the first match. Gold's movement hooks, main thread:
+
+| Sample | First match | Second match |
+| --- | --- | --- |
+| 1 (about turn 1,500) | 5.3 ms per turn | 0.12 ms |
+| 2 (about turn 2,700) | 5.0 ms | 0.12 ms |
+| 3 (about turn 4,300) | 4.7 ms | 0.21 ms |
+| 4 (about turn 5,500) | **5.4 ms** | **0.20 ms** |
+
+The list comparison uses `NeoWorldReady` as well: about 2 to 3 us per comparison on Ubisoft instead of
+about 30, in few samples. The rest of the adapter fell from 3.0 to 4.4 ms per turn to 2.0 to 2.8 ms
+on Ubisoft and Gold; Steam with the older adapter stayed at 2.8 to 3.4 ms. Checksums equal over
+about 6,400 turns, and over 1,899 more after save and reload; no pair refused.
+
+Limits: one match before and one after, not the same match; frame times were not measured.
 
 ## Finding 2: why speeds above x20 stand still
 
@@ -85,7 +107,7 @@ limit there, and x20 is nearly all this copy can do late in a match.
 | Step | Gain | Effort and risk |
 | --- | --- | --- |
 | guarded read in the list comparison | 7 ms per turn at turn 5,466 of a small match, more with more comparisons (measured) | done on `claude/fast-list-compare`; new pins and release open |
-| the same for Gold's movement hooks | at most about 5 ms per turn, Gold in rooms only | small to medium; new adapter, room test |
+| the same for Gold's movement hooks | about 5 ms per turn, Gold in rooms only (measured) | done on `claude/fast-list-compare`; new pins and release open |
 | nearest street: skip far pieces by a cheap distance bound | at most about 10 % of the main thread with four AIs | medium; must give the same bits in every edition |
 | site search: keep results while nothing changed, or evaluate sites on several threads | at most the 22 to 29 % of the search | large; `0xb36860` has 64 indirect calls and writes to globals in its call tree, not proven safe |
 | lab: raise the 15-turn limit and draw rarely | at most about 1.3 times late in a match | small; lab adapter only |
