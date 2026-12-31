@@ -1,10 +1,21 @@
 //! mapsmith reads, checks and builds Settlers 7 map folders. Every command prints one JSON object.
 mod check;
 mod dxt;
+mod edit;
+mod join;
+mod land;
+mod layout;
 mod map;
 mod mirror;
+mod num;
 mod objects;
+mod picture;
+mod place;
+mod places;
+mod rate;
+mod recipe;
 mod render;
+mod roads;
 mod scenery;
 mod sectors;
 mod settle;
@@ -50,7 +61,12 @@ mapsmith check <map>...
 mapsmith render <map> <out.png>
 mapsmith survey <map>...                             mirror cuts that work, best first
 mapsmith mirror <map> <new map> <x|y> <low|high>     keep one half, mirror it into the other
-mapsmith settle <map> <new map> <sector>...          make neutral sectors to starts of further players";
+mapsmith settle <map> <new map> <sector>...          make neutral sectors to starts of further players
+mapsmith rate <map>...                               fairness and use of every start
+mapsmith build <recipe> <maps folder> [<new map>]    build a recipe; without a target only check and rate
+mapsmith freeze <recipe> <maps folder>               write the hash of the result into the recipe
+mapsmith layout <maps folder> <players> <seed> <count>   find layouts from parameters, best first, as recipes
+mapsmith view <map> <out.png> <layer> [<x> <y> <cells>]   cut-out with a grid: ground, height, slope, blocked, owner, deposits, plan";
 
 fn load_all(folders: &[&str]) -> Res<Vec<Map>> {
     std::thread::scope(|s| {
@@ -85,7 +101,9 @@ fn mirror_map(folder: &str, target: &str, axis: &str, keep: &str) -> Res<(Value,
     };
     let map = Map::load(Path::new(folder))?;
     let plan = mirror::plan(&map, cut)?;
-    mirror::save(Path::new(folder), &plan.build(&map)?, Some(cut), Path::new(target))?;
+    let mut new = plan.build(&map)?;
+    places::assign(&mut new)?;
+    new.save(Path::new(target))?;
     let report = check::folder(Path::new(target));
     let good = report["errors"].as_array().is_some_and(|e| e.is_empty());
     Ok((json!({ "written": target, "plan": plan.summary(&map), "check": report }), good))
@@ -122,10 +140,36 @@ fn run(args: &[String]) -> Res<(Value, bool)> {
             for sector in sectors {
                 settle::settle(&mut map, sector.parse().map_err(|_| "a sector is a number")?)?;
             }
-            mirror::save(Path::new(folder), &map, None, Path::new(target))?;
+            map.save(Path::new(target))?;
             let report = check::folder(Path::new(target));
             let good = report["errors"].as_array().is_some_and(|e| e.is_empty());
             Ok((json!({ "written": target, "players": map.castles.len(), "check": report }), good))
+        }
+        ["rate", ref folders @ ..] if !folders.is_empty() => {
+            let rated = folders.iter().zip(load_all(folders)?).map(|(f, m)| json!({ "map": f, "rating": rate::rate(&m) }));
+            Ok((json!({ "maps": rated.collect::<Vec<_>>() }), true))
+        }
+        ["build", recipe, maps] => recipe::make(recipe, maps, None),
+        ["build", recipe, maps, target] => recipe::make(recipe, maps, Some(Path::new(target))),
+        ["freeze", path, maps] => {
+            let mut text = recipe::read(path)?;
+            text["sha256"] = Value::Null;
+            let library = recipe::Library::for_recipes(Path::new(maps), [&text])?;
+            let hash = recipe::hash(&recipe::build(&text, &library)?.map.files());
+            text["sha256"] = json!(hash);
+            std::fs::write(path, recipe::pretty(&text)).map_err(|e| format!("{path}: {e}"))?;
+            Ok((json!({ "recipe": path, "sha256": hash }), true))
+        }
+        ["layout", maps, players, seed, count] => {
+            let int = |t: &str| t.parse::<u64>().map_err(|_| "players, seed and count are numbers".to_string());
+            Ok((layout::find(Path::new(maps), int(players)? as usize, int(seed)?, int(count)?)?, true))
+        }
+        ["view", folder, out, layer, ref area @ ..] if area.is_empty() || area.len() == 3 => {
+            let map = Map::load(Path::new(folder))?;
+            let area: Vec<f32> = area.iter().map(|a| a.parse().map_err(|_| "x, y and size are cells".to_string())).collect::<Res<_>>()?;
+            let area = if area.is_empty() { [0.0, 0.0, map.n as f32] } else { [area[0], area[1], area[2]] };
+            render::view(&map, layer, area, Path::new(out))?;
+            Ok((json!({ "written": out }), true))
         }
         _ => Err(USAGE.into()),
     }

@@ -156,11 +156,9 @@ impl Sectors {
     }
 
     pub fn neighbour_sets(&self) -> Vec<BTreeSet<usize>> {
-        let mut out = vec![BTreeSet::new(); MAX];
+        let mut out = vec![BTreeSet::new(); 256];
         for &(a, b) in self.contacts().keys() {
-            if a < MAX && b < MAX {
-                out[a].insert(b);
-            }
+            out[a].insert(b);
         }
         out
     }
@@ -203,7 +201,7 @@ impl Sectors {
                 self.regions.extend(row);
             }
         }
-        self.borders = (0..MAX).map(|s| if s == 0 || used[s] == 0 { vec![vec![]] } else { self.trace(s) }).collect();
+        self.borders = (0..self.list.len()).map(|s| if s == 0 || used[s] == 0 { vec![vec![]] } else { self.trace(s) }).collect();
     }
 
     /// Border loops of a sector, walked between the vertices with the sector on one side.

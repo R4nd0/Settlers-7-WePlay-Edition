@@ -15,7 +15,7 @@ pub const CAMPS: usize = 2;
 
 #[derive(Clone, PartialEq)]
 pub struct Object {
-    version: u32,
+    pub(crate) version: u32,
     pub name: String,
     pub x: f32,
     pub y: f32,
@@ -24,13 +24,13 @@ pub struct Object {
     /// second end of a street
     pub end: Option<(f32, f32)>,
     /// bytes between rotation and script name: height, scale, amount, kind of model
-    middle: Vec<u8>,
+    pub(crate) middle: Vec<u8>,
     /// name for scripts, such as StartStoreHousePlayer1; never set for streets
     pub script: String,
     /// owner, the same number as the party of the sector; 0 for nature
     pub party: u8,
     /// record after the known fields
-    rest: Vec<u8>,
+    pub(crate) rest: Vec<u8>,
 }
 
 #[derive(Clone)]
@@ -85,6 +85,20 @@ fn head(d: &[u8], at: usize, street: bool) -> Option<(Object, usize)> {
     object.script = String::from_utf8(d.get(tag + 8..end)?.to_vec()).ok()?.trim_end_matches('\0').to_string();
     object.party = *d.get(end)?;
     Some((object, end + 1 - at))
+}
+
+impl Object {
+    /// Stock of a deposit; mines hold 40 on most maps.
+    pub fn amount(&self) -> u32 {
+        // the last twelve bytes: scale, amount, kind of model
+        self.middle.len().checked_sub(8).and_then(|at| u32_at(&self.middle, at)).unwrap_or(0)
+    }
+
+    pub fn set_amount(&mut self, amount: u32) {
+        if let Some(at) = self.middle.len().checked_sub(8) {
+            self.middle[at..at + 4].copy_from_slice(&amount.to_le_bytes());
+        }
+    }
 }
 
 impl Objects {

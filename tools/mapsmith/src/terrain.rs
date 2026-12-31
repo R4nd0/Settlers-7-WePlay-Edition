@@ -13,13 +13,13 @@
 //!
 //! The smaller weight levels hold equal weights for three quarters of every shipped map and a shrunken
 //! picture in the low corner. New maps get equal weights everywhere.
-use crate::{dxt, dxt::Block, Axis, Res};
+use crate::{dxt, dxt::Block, place::Place, place::AXES, Axis, Res};
 
 pub const HEADER: [u8; 16] = *b"bin1\x01\0\0\0\0\0\0\0\x08\0\0\0";
 pub const TILE: usize = 32;
 const PICTURE: usize = 512; // blocks per side of the whole-map picture
 /// 63 of 255 for every material, as the shipped maps store it.
-const EQUAL_WEIGHTS: Block = [0xf7, 0xbd, 0, 0, 0xff, 0xff, 0xff, 0xff];
+pub const EQUAL_WEIGHTS: Block = [0xf7, 0xbd, 0, 0, 0xff, 0xff, 0xff, 0xff];
 
 /// One detail level: `side` tiles per map side, `blocks` DXT1 blocks per tile side.
 #[derive(Clone)]
@@ -118,6 +118,81 @@ impl Terrain {
         out
     }
 
+    /// Height of the water at a corner point: one of the four levels of the map, or its own.
+    pub fn water_height(&self, v: usize) -> f32 {
+        let w = self.water[v];
+        match self.water_levels.get(w[3] as usize) {
+            Some(level) => *level,
+            None => f32::from_le_bytes([w[4], w[5], w[6], w[7]]),
+        }
+    }
+
+    /// The detail levels with the cells per block of each and whether it holds blend weights.
+    /// The two smaller weight levels are left out: they hold equal weights.
+    pub fn textures(&mut self) -> [(&mut Level, usize, bool); 4] {
+        let [weights, ..] = &mut self.alpha[..] else { unreachable!() };
+        let [near, far, picture] = &mut self.diffuse[..] else { unreachable!() };
+        [(weights, 1, true), (near, 1, false), (far, 2, false), (picture, 4, false)]
+    }
+
+    pub fn placed(&self, p: &Place) -> Terrain {
+        let (n, to, side) = (self.n, p.to, p.to + 1);
+        let blank = |side: usize, blocks: usize| Level { side, blocks, data: vec![EQUAL_WEIGHTS; side * side * blocks * blocks] };
+        let tiles = to / TILE;
+        let mut out = Terrain {
+            n: to,
+            ocean: self.ocean,
+            heights: Vec::with_capacity(side * side),
+            water: Vec::with_capacity(side * side),
+            water_levels: self.water_levels,
+            alpha: vec![blank(tiles, 32), blank(tiles, 16), blank(tiles, 8)],
+            diffuse: vec![blank(tiles, 32), blank(tiles / 2, 32), blank(1, PICTURE)],
+            materials: vec![[0; 4]; index_side(to).pow(2)],
+        };
+        let columns: Vec<_> = (0..side).map(|x| p.vertex(0, x)).collect();
+        for y in 0..side {
+            let (sy, fy, _) = p.vertex(1, y);
+            for &(sx, fx, _) in &columns {
+                out.heights.push(self.heights[sy * (n + 1) + sx]);
+                let mut w = self.water[sy * (n + 1) + sx];
+                if w[..2] != [0, 0] {
+                    w[0] = if fx { 255 - w[0] } else { w[0] };
+                    w[1] = if fy { 255 - w[1] } else { w[1] };
+                }
+                out.water.push(w);
+            }
+        }
+        let mut old = self.clone();
+        for ((new, unit, weights), (old, ..)) in out.textures().into_iter().zip(old.textures()) {
+            let columns: Vec<_> = (0..to / unit).map(|x| p.cell(0, x, unit)).collect();
+            for y in 0..to / unit {
+                let (sy, fy) = p.cell(1, y, unit);
+                for (x, &(sx, fx)) in columns.iter().enumerate() {
+                    let mut block = old.get(sx, sy);
+                    for (axis, _) in AXES.into_iter().zip([fx, fy]).filter(|a| a.1) {
+                        block = dxt::flip(&block, axis);
+                        if weights {
+                            block = dxt::recolour(&block, |c| mirror_weights(c, axis));
+                        }
+                    }
+                    new.set(x, y, block);
+                }
+            }
+        }
+        let (a, b) = (index_side(n), index_side(to));
+        for y in 0..to {
+            let (sy, fy) = p.cell(1, y, 1);
+            for x in 0..to {
+                let (sx, fx) = p.cell(0, x, 1);
+                let mut m = self.materials[sy * a + sx];
+                for (axis, _) in AXES.into_iter().zip([fx, fy]).filter(|a| a.1) {
+                    m = mirror_materials(m, axis);
+                }
+                out.materials[y * b + x] = m;
+            }
+        }
+        out
+    }
 
     /// Overwrites the half that is not kept with the mirror image of the kept half.
     pub fn mirror(&mut self, axis: Axis, keep_low: bool) {

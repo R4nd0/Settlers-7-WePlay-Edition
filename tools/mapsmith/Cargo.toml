@@ -6,9 +6,11 @@ description = "Reads, checks and builds Settlers 7 map folders"
 publish = false
 
 [dependencies]
+libm = "0.2"
 png = "0.17"
 roxmltree = "0.20"
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 
 [profile.release]
 debug = false

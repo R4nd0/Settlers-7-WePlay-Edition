@@ -1,7 +1,7 @@
 //! Facts about a map, and the rules that every shipped map keeps.
-use crate::{map, map::Map, objects::KINDS, objects::STREETS, Res};
+use crate::{num, map, map::Map, objects::KINDS, objects::STREETS, roads, Res};
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, collections::HashMap, path::Path};
+use std::{collections::BTreeMap, path::Path};
 
 /// Sector IDs handed to Quest.GetCampOfSector in Global.lua, in the order of the file.
 pub fn monasteries(global: &str) -> Vec<(String, usize)> {
@@ -29,31 +29,6 @@ pub fn towns(config: &str) -> Vec<usize> {
         .filter(|v| map::tag(v, "ProfileName") == Some("TownSector"))
         .filter_map(|v| map::tag(v, "Value")?.trim().parse().ok())
         .collect()
-}
-
-/// Number of separate road networks among the sectors that have a camp.
-fn road_networks(map: &Map) -> usize {
-    let mut ids: HashMap<(u32, u32), usize> = HashMap::new();
-    let mut parent: Vec<usize> = Vec::new();
-    fn root(parent: &mut [usize], mut a: usize) -> usize {
-        while parent[a] != a {
-            parent[a] = parent[parent[a]];
-            a = parent[a];
-        }
-        a
-    }
-    for s in &map.objects.kinds[STREETS] {
-        let (x, y) = s.end.unwrap();
-        let [a, b] = [(s.x, s.y), (x, y)].map(|p| {
-            *ids.entry((p.0.to_bits(), p.1.to_bits())).or_insert_with(|| {
-                parent.push(parent.len());
-                parent.len() - 1
-            })
-        });
-        let (a, b) = (root(&mut parent, a), root(&mut parent, b));
-        parent[a] = b;
-    }
-    (0..parent.len()).filter(|&i| parent[i] == i).count()
 }
 
 pub fn inspect(map: &Map) -> Value {
@@ -98,7 +73,7 @@ pub fn inspect(map: &Map) -> Value {
             })
         })
         .collect();
-    json!({ "side": map.n, "castles": map.castles, "road_networks": road_networks(map), "sectors": sectors })
+    json!({ "side": map.n, "castles": map.castles, "road_networks": roads::count(map), "sectors": sectors })
 }
 
 fn round_trip(folder: &Path, map: &Map) -> Res<()> {
@@ -113,6 +88,7 @@ fn round_trip(folder: &Path, map: &Map) -> Res<()> {
     same("MapData.bin.gz", map.objects.write())?;
     same("Clutter.bin.gz", map.clutter.write())?;
     same("Mountains.bin.gz", map.mountains.write())?;
+    same("Clouds.bin.gz", map.clouds.write())?;
     same("SectorData.xml", map.sectors.write().into_bytes())
 }
 
@@ -139,7 +115,7 @@ pub fn folder(folder: &Path) -> Value {
         errors.push(e);
     }
     rules(&map, &mut errors, &mut warnings);
-    json!({ "map": name, "side": map.n, "road_networks": road_networks(&map), "errors": errors, "warnings": warnings })
+    json!({ "map": name, "side": map.n, "road_networks": roads::count(&map), "errors": errors, "warnings": warnings })
 }
 
 pub fn rules(map: &Map, errors: &mut Vec<String>, warnings: &mut Vec<String>) {
@@ -187,7 +163,7 @@ pub fn rules(map: &Map, errors: &mut Vec<String>, warnings: &mut Vec<String>) {
     // a house away from the roads is not connected, and its owner cannot build anything
     for o in map.objects.kinds.iter().flatten().filter(|o| o.script.starts_with("StartStoreHouse") || o.script.starts_with("StartConstruction")) {
         let ends = map.objects.kinds[STREETS].iter().flat_map(|s| [(s.x, s.y), s.end.unwrap()]);
-        let road = ends.map(|(x, y)| (x - o.x).hypot(y - o.y)).fold(f32::MAX, f32::min);
+        let road = ends.map(|(x, y)| num::length(x - o.x, y - o.y)).fold(f32::MAX, f32::min);
         if road > 700.0 {
             errors.push(format!("{} stands {road:.0} away from the next road node, 700 are allowed", o.script));
         }

@@ -75,7 +75,7 @@ fn distance(a: [i32; 3], b: [i32; 3]) -> i32 {
 }
 
 /// Encodes 16 texels between the two that differ most.
-fn encode(texels: &[[i32; 3]; 16]) -> Block {
+pub fn encode(texels: &[[i32; 3]; 16]) -> Block {
     let mut ends = (0, texels[0], texels[0]);
     for (i, &a) in texels.iter().enumerate() {
         for &b in &texels[..i] {

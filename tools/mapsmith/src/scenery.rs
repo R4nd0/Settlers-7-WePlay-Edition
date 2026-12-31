@@ -1,5 +1,5 @@
-//! Clutter.bin.gz (ground plants) and Mountains.bin.gz (background models). Both only decorate.
-use crate::{Axis, Res};
+//! Clutter.bin.gz (ground plants), Mountains.bin.gz (background models) and Clouds.bin.gz. They only decorate.
+use crate::{place::Place, Axis, Res};
 
 const CLUTTER: [u8; 20] = *b"bin1\x01\0\0\0\0\0\0\0\x01\0\0\0\x01\0\0\0";
 const PATCH: usize = 400; // clutter units per 32x32 region, 8 world units each
@@ -125,6 +125,54 @@ impl Clutter {
         o
     }
 
+    fn all(&self) -> impl Iterator<Item = (usize, Plant)> + '_ {
+        self.plants.iter().enumerate().flat_map(|(i, l)| l.iter().map(move |p| (i % 128, *p)))
+    }
+
+    fn put(&mut self, kind: usize, p: Plant) {
+        let region = |v: u16| (v as usize / PATCH).min(self.side - 1);
+        let at = (region(p[1]) * self.side + region(p[0])) * 128 + kind;
+        self.plants[at].push(p);
+    }
+
+    pub fn placed(&self, p: &Place) -> Clutter {
+        let side = p.to / 32;
+        let mut out = Clutter { names: self.names.clone(), side, plants: vec![Vec::new(); side * side * 128] };
+        let size = (side * PATCH) as f32;
+        for (kind, plant) in self.all() {
+            let [x, y] = p.point([plant[0] as f32 * 8.0, plant[1] as f32 * 8.0]).map(|v| v / 8.0);
+            if (0.0..size).contains(&x) && (0.0..size).contains(&y) {
+                out.put(kind, [x as u16, y as u16, plant[2], p.turned(plant[3] as i16 as f32) as u16]);
+            }
+        }
+        out
+    }
+
+    /// Keeps the plants whose place, in cells, passes the test.
+    pub fn retain(&mut self, keep: impl Fn(f32, f32) -> bool) {
+        self.plants.iter_mut().for_each(|l| l.retain(|p| keep(p[0] as f32 * 0.08, p[1] as f32 * 0.08)));
+    }
+
+    /// Adds the plants of a map of the same size.
+    pub fn add(&mut self, other: &Clutter) -> Res<()> {
+        let mut kinds = Vec::new();
+        for (i, name) in other.names.iter().enumerate() {
+            let at = self.names.iter().position(|n| n == name).unwrap_or(self.names.len());
+            let used = other.plants.iter().skip(i).step_by(128).any(|l| !l.is_empty());
+            if at == self.names.len() && used {
+                self.names.push(name.clone());
+            }
+            kinds.push(at);
+        }
+        if self.names.len() > 128 {
+            return Err(format!("{} kinds of ground plants, a map holds 128", self.names.len()));
+        }
+        for (kind, plant) in other.all() {
+            self.put(kinds[kind], plant);
+        }
+        Ok(())
+    }
+
     pub fn mirror(&mut self, axis: Axis, keep_low: bool) {
         let size = self.side * PATCH;
         let old = std::mem::replace(&mut self.plants, vec![Vec::new(); self.side * self.side * 128]);
@@ -184,6 +232,29 @@ impl Mountains {
         o
     }
 
+    pub fn place(&mut self, p: &Place) {
+        for (_, v) in &mut self.list {
+            [v[6], v[7]] = p.point([v[6], v[7]]);
+            if p.flip[0] != p.flip[1] {
+                v[4] = (-v[4]).rem_euclid(360.0);
+            }
+            v[5] = p.turned(v[5]);
+        }
+    }
+
+    /// Keeps the models whose place, in cells, passes the test, and adds those of the other list.
+    pub fn retain(&mut self, keep: impl Fn(f32, f32) -> bool) {
+        self.list.retain(|(_, v)| keep(v[6] / 100.0, v[7] / 100.0));
+    }
+
+    pub fn lift(&mut self, by: f32) {
+        self.list.iter_mut().for_each(|(_, v)| v[8] += by);
+    }
+
+    pub fn add(&mut self, other: &Mountains) {
+        self.list.extend(other.list.iter().cloned());
+    }
+
     pub fn mirror(&mut self, axis: Axis, keep_low: bool, size: f32) {
         let at = 6 + axis as usize;
         self.list.retain(|m| (m.1[at] < size / 2.0) == keep_low);
@@ -198,6 +269,93 @@ impl Mountains {
                 (name, v)
             })
             .collect();
+        self.list.extend(images);
+    }
+}
+
+/// Clouds: position, low and high corner of the box around, name, kind.
+#[derive(Clone)]
+pub struct Clouds {
+    list: Vec<([[f32; 3]; 3], Vec<u8>, u32)>,
+}
+
+impl Clouds {
+    const HEAD: [u8; 16] = *b"bin1\x01\0\0\0\0\0\0\0\x01\0\0\0";
+
+    pub fn parse(d: &[u8]) -> Res<Clouds> {
+        let mut r = Reader { d, at: 0 };
+        r.expect(&Self::HEAD)?;
+        r.expect(&[2, 0, 0, 0])?;
+        let mut list = Vec::new();
+        for _ in 0..r.open()? {
+            r.expect(&[1, 0, 0, 0, 0])?;
+            let mut v = [[0.0; 3]; 3];
+            for (i, part) in v.iter_mut().enumerate() {
+                r.expect(&[1, 0, 0, 0])?;
+                if i == 1 {
+                    r.expect(&[1, 0, 0, 0])?;
+                }
+                for f in part {
+                    *f = f32::from_bits(r.u32()?);
+                }
+            }
+            list.push((v, r.string()?, r.u32()?));
+        }
+        r.expect(b"coll")?;
+        if r.at != d.len() {
+            return Err(format!("Clouds: {} bytes left", d.len() - r.at));
+        }
+        Ok(Clouds { list })
+    }
+
+    pub fn write(&self) -> Vec<u8> {
+        let mut o = Self::HEAD.to_vec();
+        put(&mut o, 2);
+        open(&mut o, self.list.len());
+        for (v, name, kind) in &self.list {
+            o.extend([1, 0, 0, 0, 0]);
+            for (i, part) in v.iter().enumerate() {
+                (0..1 + (i == 1) as usize).for_each(|_| put(&mut o, 1));
+                part.iter().for_each(|f| o.extend(f.to_le_bytes()));
+            }
+            string(&mut o, name);
+            put(&mut o, *kind);
+        }
+        o.extend(b"coll");
+        o
+    }
+
+    pub fn place(&mut self, p: &Place) {
+        for (v, ..) in &mut self.list {
+            for part in v.iter_mut() {
+                [part[0], part[1]] = p.point([part[0], part[1]]);
+            }
+            for i in 0..2 {
+                (v[1][i], v[2][i]) = (v[1][i].min(v[2][i]), v[1][i].max(v[2][i]));
+            }
+        }
+    }
+
+    pub fn retain(&mut self, keep: impl Fn(f32, f32) -> bool) {
+        self.list.retain(|(v, ..)| keep(v[0][0] / 100.0, v[0][1] / 100.0));
+    }
+
+    pub fn lift(&mut self, by: f32) {
+        self.list.iter_mut().flat_map(|(v, ..)| v).for_each(|p| p[2] += by);
+    }
+
+    pub fn add(&mut self, other: &Clouds) {
+        self.list.extend(other.list.iter().cloned());
+    }
+
+    pub fn mirror(&mut self, axis: Axis, keep_low: bool, size: f32) {
+        let at = axis as usize;
+        self.list.retain(|c| (c.0[0][at] < size / 2.0) == keep_low);
+        let mut images = self.list.clone();
+        for (v, ..) in &mut images {
+            v[0][at] = size - v[0][at];
+            (v[1][at], v[2][at]) = (size - v[2][at], size - v[1][at]);
+        }
         self.list.extend(images);
     }
 }

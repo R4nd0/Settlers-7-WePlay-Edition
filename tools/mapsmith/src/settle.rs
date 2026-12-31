@@ -4,7 +4,7 @@
 //! copied. Every building faces a node of the road network, as on the shipped maps: a
 //! building away from the roads is not connected and its owner cannot do anything. The ground below the
 //! buildings becomes level, and whatever stood there is removed.
-use crate::{check, map, map::Map, mirror, objects::Object, objects::CAMPS, objects::STREETS, Res};
+use crate::{check, map, map::Map, mirror, num, objects::Object, objects::CAMPS, objects::STREETS, Res};
 
 const CONSTRUCTION: usize = 5;
 const STOREHOUSES: usize = 4;
@@ -26,15 +26,15 @@ fn from((x, y): Point, (a, b): Point) -> Point {
 }
 
 fn length((x, y): Point) -> f32 {
-    x.hypot(y)
+    num::length(x, y)
 }
 
 fn angle((x, y): Point) -> f32 {
-    y.atan2(x).to_degrees()
+    num::angle(x, y)
 }
 
 fn rotate((x, y): Point, degrees: f32) -> Point {
-    let (s, c) = degrees.to_radians().sin_cos();
+    let (s, c) = num::sin_cos(degrees);
     (x * c - y * s, x * s + y * c)
 }
 
@@ -67,7 +67,7 @@ fn put(o: &mut Object, door: Point, node: Point, turn: f32) {
 fn road_distance(p: Point, street: &Object) -> f32 {
     let (a, b) = ((street.x, street.y), street.end.unwrap());
     let (way, to) = (from(b, a), from(p, a));
-    let t = ((to.0 * way.0 + to.1 * way.1) / length(way).powi(2).max(1.0)).clamp(0.0, 1.0);
+    let t = ((to.0 * way.0 + to.1 * way.1) / (way.0 * way.0 + way.1 * way.1).max(1.0)).clamp(0.0, 1.0);
     length((to.0 - way.0 * t, to.1 - way.1 * t))
 }
 
