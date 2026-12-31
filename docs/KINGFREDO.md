@@ -263,6 +263,12 @@ portrait 22, and only outside network games. Running `bot_match.py` by itself
 stages the archive pair without touching a game copy.
 
 The observer sets the turn duration to 20 ms (5×), 10 ms (10×) or 5 ms (20×).
+It goes to 5 ms in two steps, 10 ms first and the target from turn 3. The game's clock (`CReplayManager`, Gold `0x5a24e0`) treats
+more than 15 elapsed turns in one frame as a late clock and starts it again at now minus one turn. Until the next turn begins, it
+counts with the requested duration but goes back by the old one. From 100 ms straight to 5 ms that is 20 turns, so after one frame
+above 75 ms the match stood at turn 1 for ever while the picture went on. This stopped 11 of 31 starts on December 31, 2026, more
+often on a busy computer. With the two steps 16 of 16 short starts ran. The same limit means that at 5 ms every frame above 75 ms loses game time, and at 2 ms (50×) every frame
+above 30 ms.
 At 20×, a complete Grassland Mesa match takes about 5 to 15 minutes. Every
 1,000 turns it records a score row with the victory points of all four players.
 The retail game gives its Lua no working file output: `G.Game.WriteToFile`

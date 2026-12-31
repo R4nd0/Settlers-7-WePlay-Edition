@@ -30,8 +30,13 @@ end
 
 -- The setter only queues the duration; the getter can still report the old
 -- value in the same update, so the score rows record the duration in effect.
+-- Two steps: until the next turn starts, the game counts elapsed turns with the
+-- new duration but restarts a late clock with the old one. More than 15 elapsed
+-- turns count as late, so 100 ms straight to 5 ms (20 turns) never recovers from
+-- one frame above 75 ms and stays at turn 1. 100 to 10 and 10 to 5 do.
+local rampDone = turnDuration >= 10
 function observe.configureSpeed()
-    G.Game.SetGameTurnDuration(turnDuration)
+    G.Game.SetGameTurnDuration(rampDone and turnDuration or 10)
     display("Bot test: requested " .. turnDuration .. " ms per turn (" .. (100 / turnDuration) .. "x)")
 end
 
@@ -135,6 +140,10 @@ function observe.update()
     end
     if not players then return end
     local turn = G.Game.GetCurrentTurn()
+    if not rampDone and turn >= 3 then
+        rampDone = true
+        observe.configureSpeed()
+    end
     if turn >= previous + 1000 then
         previous = turn
         record("progress", 0)

@@ -306,13 +306,15 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                     owned.terminate()
                     stopped = True
                     break
-                if not user_stop and not progress and time.monotonic() - sampled >= 12:
+                if not user_stop and (not progress or previous_clock and previous_clock['turn'] <= 1) and time.monotonic() - sampled >= 12:
                     sampled = time.monotonic()
                     try:
                         actual_cpu = cpu_ticks(owned)
-                        if actual_cpu > previous_cpu:
+                        # A match that stands at turn 1 is recorded but not waited for (see configureSpeed in observe_match.lua).
+                        if actual_cpu > previous_cpu and not progress:
                             last = sampled
-                        print(json.dumps(dict(event='entry-observation', cpu_100ns=actual_cpu, **sample(owned))),
+                        print(json.dumps(dict(event='entry-observation', cpu_100ns=actual_cpu, **sample(owned),
+                                              **(clock.state() if clock and progress else {}))),
                               flush=True)
                         previous_cpu = actual_cpu
                     except (OSError, RuntimeError) as error:
