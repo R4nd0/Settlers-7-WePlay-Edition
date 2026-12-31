@@ -112,7 +112,7 @@ def ai_pack_digests():
 
 
 # AI pack sources a published base package may lack; the staged package must carry them.
-AI_PACK_TOOLS_ADDED_LATER = ('ai-modding/owner-settings.json', *EIGHT_PLAYERS_TOOLS)
+AI_PACK_TOOLS_ADDED_LATER = ('ai-modding/owner-settings.json', 'ai-modding/play_styles.py', 'ai-modding/fixed_layouts.py', *EIGHT_PLAYERS_TOOLS)
 
 
 def verify_package(app, *, source_package=False):
