@@ -7,7 +7,9 @@ inline uintptr_t entry=0x91ad00,resume=0x91ad05,caller=0x93b5f3;
 inline constexpr uintptr_t Entry=0x91ad00;inline constexpr unsigned char OriginalEntry[5]={0x55,0x8b,0xec,0x8b,0x08};
 inline DWORD owner=0;inline bool (*ready)()=nullptr;
 inline uint32_t (*policy)(const GoldLogisticsBinding::World&,const GoldLogisticsBinding::Request&,const GoldLogisticsBinding::Request&,bool)=nullptr;
-inline unsigned observed=0,excluded=0;inline bool installed=false;
+// Decides pairs with a booking whose order is gone, by the two reservations; 2 = not such a pair.
+inline uint32_t (*orphans)(uint32_t left,uint32_t right)=nullptr;
+inline unsigned observed=0,excluded=0,orphaned=0;inline bool installed=false;
 inline bool Guard();
 #ifdef S7_CROSSPLAY_LOGISTICS_TESTING
 // Fixtures model the entry at its pinned address without the original code around it.
@@ -33,9 +35,16 @@ inline void __stdcall Prepare(const uint32_t* frame,uint32_t* decision) {
  if(owner==GetCurrentThreadId() && ready && ready()) {
   ULONG_PTR low=0,high=0;GetCurrentThreadStackLimits(&low,&high);
   const uintptr_t native=frame?frame[2]:0;
-  uint32_t native_caller=0,right=0;
+  uint32_t native_caller=0,right=0,left_id=0,right_id=0,gone=2;
   GoldLogisticsBinding::World world{};GoldLogisticsBinding::Request left{},other{};
   if(frame && native>=low+0x80 && native<=high-16 && reinterpret_cast<uintptr_t>(frame)==native-52
+   && frame[7]>=low && frame[7]<=high-4
+   && GoldLogisticsBinding::Word(native+8,native_caller) && native_caller==caller
+   && GoldLogisticsBinding::Word(native+12,right) && orphans
+   && GoldLogisticsBinding::Word(frame[5],left_id) && GoldLogisticsBinding::Word(right,right_id)
+   && (gone=orphans(left_id,right_id))<2) {
+   ++orphaned;*decision=gone;
+  }else if(frame && native>=low+0x80 && native<=high-16 && reinterpret_cast<uintptr_t>(frame)==native-52
    && frame[7]>=low && frame[7]<=high-4
    && GoldLogisticsBinding::Word(native+8,native_caller) && native_caller==caller
    && GoldLogisticsBinding::Word(native+12,right)
@@ -130,7 +139,7 @@ inline void Rollback() {
  const bool flushed=FlushInstructionCache(GetCurrentProcess(),reinterpret_cast<void*>(at),5)!=FALSE;
  const bool protected_again=VirtualProtect(reinterpret_cast<void*>(at),5,old,&ignored)!=FALSE;
  if(!flushed || !protected_again || !GoldLogisticsSort::Fingerprint())__fastfail(7);
- GoldLogisticsSort::installed=false;GoldLogisticsSort::owner=0;GoldLogisticsSort::ready=nullptr;GoldLogisticsSort::policy=nullptr;
+ GoldLogisticsSort::installed=false;GoldLogisticsSort::owner=0;GoldLogisticsSort::ready=nullptr;GoldLogisticsSort::policy=nullptr;GoldLogisticsSort::orphans=nullptr;
 }
 
 }

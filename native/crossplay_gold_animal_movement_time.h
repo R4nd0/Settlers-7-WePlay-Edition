@@ -6,6 +6,7 @@
 // Original movement, conversion and CRC remain active.
 // Optional diagnostics are a caller-owned handle, bounded to32 scalar records.
 #include "crossplay_load_progress_codec.h"
+#include "crossplay_guarded_read.h"
 #include "crossplay_movement_time_math.h"
 #include <cmath>
 namespace GoldAnimalMovementTime {
@@ -16,8 +17,7 @@ inline uint32_t applied=0,excluded=0;
 inline HANDLE report=INVALID_HANDLE_VALUE;inline unsigned records=0;
 inline bool Guard();
 inline bool Word(uintptr_t at,uint32_t& value){
- if(!Detail::Readable(reinterpret_cast<void*>(at),4))return false;
- memcpy(&value,reinterpret_cast<void*>(at),4);return true;
+ return CrossplayGuardedRead::Word(at,value);
 }
 inline uint64_t Hash(uintptr_t at,unsigned size){
  if(!Detail::Readable(reinterpret_cast<void*>(at),size))return 0;

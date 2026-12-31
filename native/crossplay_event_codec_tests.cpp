@@ -1,6 +1,7 @@
 // Synthetic ABI and rejection checks; no original game function is called.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include "crossplay_guarded_read.h"
 #include "crossplay_participant.cpp"
 #include "crossplay_event_codec.h"
 #include "crossplay_history_role.h"
@@ -215,6 +216,28 @@ int main() {
             VirtualFree(fresh,0,MEM_RELEASE);
         }
         Check(!Present(fresh,1) && !Readable(fresh,1),"released memory is unreadable");
+    }
+    {
+        using CrossplayGuardedRead::Word;using CrossplayGuardedRead::Copy;const auto at=reinterpret_cast<uintptr_t>(pages);
+        {   // Touch: every page of the range counts, also one in the middle
+            using CrossplayGuardedRead::Touch;DWORD kept=0;
+            auto* three=static_cast<unsigned char*>(VirtualAlloc(nullptr,12288,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+            Check(three && Touch(three,12288) && Touch(three+4095,2) && Touch(three+12287,1),"touch reads whole committed pages");
+            Check(!Touch(nullptr,4) && !Touch(three,0) && !Touch(UINTPTR_MAX-1,4),"touch bounds");
+            Check(VirtualProtect(three+4096,4096,PAGE_NOACCESS,&kept)!=FALSE && !Touch(three,12288) && !Touch(three+4095,2)
+                && Touch(three,4096) && Touch(three+8192,4096),"touch finds a closed page in the middle");
+            Check(VirtualFree(three,0,MEM_RELEASE)!=FALSE && !Touch(three,4),"touch refuses released memory");
+        }
+        uint32_t value=7;unsigned char bytes[8]{};const uint32_t known=0x12345678;memcpy(pages+4092,&known,4);SetLastError(1234);
+        Check(Word(at+4092,value) && value==known && GetLastError()==1234,"guarded read of the last word, last error kept");
+        value=7;Check(!Word(at+4094,value) && !Word(at+4096,value) && value==7 && GetLastError()==1234,"guarded read stops at an unreadable page");
+        Check(!Word(0,value) && !Word(0xffff,value) && !Word(UINT32_MAX-2,value) && value==7,"guarded read range exclusions");
+        Check(Copy(bytes,at+4088,8) && !memcmp(bytes,pages+4088,8) && !Copy(bytes,at+4092,8),"guarded copy stops at an unreadable page");
+        Check(!Copy(bytes,0,4) && !Copy(bytes,at,0) && !Copy(bytes,UINTPTR_MAX-1,4),"guarded copy range exclusions");
+        auto* gone=VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READONLY);DWORD was=0;
+        Check(gone && Word(reinterpret_cast<uintptr_t>(gone),value) && !value,"guarded read of a page never touched");
+        Check(VirtualProtect(gone,4096,PAGE_READONLY|PAGE_GUARD,&was) && !Word(reinterpret_cast<uintptr_t>(gone),value),"a guard page answers false");
+        VirtualFree(gone,0,MEM_RELEASE);Check(!Word(reinterpret_cast<uintptr_t>(gone),value),"released memory answers false");
     }
     using CrossplayNative::HistoryRoleDetail::Writable;
     Check(Writable(pages,4) && !Writable(pages+4096,4),"role setter requires writable owned memory");

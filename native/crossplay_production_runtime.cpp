@@ -370,9 +370,8 @@ struct Runtime {
             :CrossplaySessionConfig::Connections{admission.PeerLocalConnection(),admission.OwnConnection()};
     }
     static bool Jump(uintptr_t at,unsigned size,uintptr_t target){
-        using CrossplayNativeCodec::Detail::Readable;
-        if(size<5 || !Readable(reinterpret_cast<void*>(at),size))return false;
-        const auto* code=reinterpret_cast<const unsigned char*>(at);int32_t delta=0;memcpy(&delta,code+1,4);
+        unsigned char code[16];if(size<5 || size>sizeof(code) || !CrossplayGuardedRead::Copy(code,at,size))return false;
+        int32_t delta=0;memcpy(&delta,code+1,4);
         if(code[0]!=0xe9 || at+5+delta!=target)return false;
         for(unsigned i=5;i<size;++i)if(code[i]!=0x90)return false;
         return true;
@@ -396,11 +395,13 @@ struct Runtime {
             if(GoldLogisticsSort::entry!=0x91ad00 || GoldLogisticsSort::resume!=0x91ad05 || GoldLogisticsSort::caller!=0x93b5f3
                 || GoldLogisticsSort::owner!=owner || GoldLogisticsInline::owner!=owner
                 || GoldLogisticsSort::ready!=&NeoWorldReady || GoldLogisticsInline::ready!=&NeoWorldReady
+                || GoldLogisticsSort::orphans!=&CrossplayLogisticsActive::GoldOrphans
                 || GoldLogisticsSort::policy!=&CrossplayLogisticsActive::CompareGold || GoldLogisticsInline::policy!=&CrossplayLogisticsActive::Gold
                 || GoldLogisticsSort::original!=reinterpret_cast<uintptr_t>(&GoldLogisticsSort::Replay)
                 || GoldLogisticsInline::resume!=GoldLogisticsInline::Resume)return false;
         }else if(CrossplayLogisticsActive::history_entry!=expected.compare || CrossplayLogisticsActive::history_resume!=expected.compare+5
             || CrossplayLogisticsActive::history_global!=expected.global
+            || CrossplayLogisticsActive::orphan_caller!=(launch.channel.edition==Crossplay::Edition::SteamHistory?neo_consumer_sort::Steam:neo_consumer_sort::Ubisoft).compare_return
             || CrossplayLogisticsActive::history_original!=reinterpret_cast<uintptr_t>(&CrossplayLogisticsActive::HistoryReplay))return false;
         if(!Jump(intent.entry,intent.prefix,reinterpret_cast<uintptr_t>(gold?&CrossplayLogisticsIntent::GoldBridge:&CrossplayLogisticsIntent::HistoryBridge)))return false;
         return gold?(Jump(GoldLogisticsSort::entry,5,reinterpret_cast<uintptr_t>(&GoldLogisticsSort::Bridge))

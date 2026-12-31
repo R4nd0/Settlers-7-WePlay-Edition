@@ -8,7 +8,7 @@ int main(){
 #define REQUIRE(x) do{++checks;if(!(x)){printf("FAIL saved-NEO line %u\n",__LINE__);return 1;}}while(0)
     namespace N=CrossplayResumeNeo;namespace A=CrossplayResumeAdmission;
     Crossplay::Peer a{},b{};a.local_id[0]=1;a.remote_id[0]=2;b.local_id=a.remote_id;b.remote_id=a.local_id;
-    CrossplayResumeTransfer::Checkpoint cp{};cp.content[0]=3;cp.setup[0]=4;cp.file[0]=5;cp.logic_turn=300;cp.replay_turn=301;cp.bytes=24722247;cp.features=51;cp.enabled=true;
+    CrossplayResumeTransfer::Checkpoint cp{};cp.content[0]=3;cp.setup[0]=4;cp.file[0]=5;cp.logic_turn=300;cp.replay_turn=301;cp.bytes=24722247;cp.features=115;cp.enabled=true;
     const std::string serialized="return{{[\"version\"]=1,[\"payload\"]=\"NEO2\\\n301\\\n300\\\n2\\\n65576,41,-1\\\n65607,66,-1\\\n\",},}";
     const unsigned char known[]={0x46,0x4b,0xa8,0xe2,0x59,0x3e,0x08,0x73,0x97,0x94,0x71,0xc8,0xe9,0x2d,0x40,0x40,0x24,0xe9,0xb9,0x8f,0x71,0x28,0x38,0xa0,0x4c,0xd7,0x5a,0x06,0x6b,0xec,0xfe,0x27};
     memcpy(cp.neo.data(),known,32);std::string payload;REQUIRE(N::Inspect(cp,serialized,payload));

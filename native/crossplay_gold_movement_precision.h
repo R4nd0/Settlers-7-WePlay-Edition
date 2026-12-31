@@ -1,5 +1,6 @@
 #pragma once
 #include "crossplay_load_progress_codec.h"
+#include "crossplay_guarded_read.h"
 
 // Experimental Gold gameplay arithmetic port. Caller must bind the exact supported
 // executable, admitted fresh-world owner and its already-guarded movement wrapper.
@@ -19,8 +20,7 @@ inline constexpr uintptr_t logic_global=0x10f8354;
 inline bool Guard();
 struct Binding {uint32_t object=0,id=0,registry=0,begin=0;};inline Binding cache[512]{};inline unsigned next_cache=0;
 inline bool Word(uintptr_t at,uint32_t& value) {
- if(at<0x10000 || at>UINT32_MAX-3 || !Detail::Readable(reinterpret_cast<const void*>(at),4))return false;
- memcpy(&value,reinterpret_cast<const void*>(at),4);return true;
+ return CrossplayGuardedRead::Word(at,value);
 }
 inline uint64_t Hash(uintptr_t at,unsigned bytes) {
  if(!Detail::Readable(reinterpret_cast<const void*>(at),bytes))return 0;
@@ -69,18 +69,28 @@ inline void BeginMovement(void* self,MovementScope& scope) {
 }
 inline void EndMovement(const MovementScope& scope){if(scope.active){const unsigned short previous=scope.previous;__asm fldcw previous
  --movement_depth;}}
+// The grid's two arrays take megabytes, and a match searches the same few grids all the time: a grid is read through once,
+// after that only the ends of its arrays. The original search reads them in any case; this answer selects the precision.
+struct Field {uint32_t grid=0,nodes=0,mask=0,cells=0;};inline Field fields[8]{};inline unsigned next_field=0;
+inline bool FieldReadable(uint32_t grid,uint32_t nodes,uint32_t mask,uint32_t cells){
+ using CrossplayGuardedRead::Touch;
+ for(const auto& row:fields)if(row.grid==grid && row.nodes==nodes && row.mask==mask && row.cells==cells)
+  return Touch(nodes,1) && Touch(nodes+cells*20u-1,1) && Touch(mask,1) && Touch(mask+cells-1,1);
+ if(!Touch(nodes,cells*20u) || !Touch(mask,cells))return false;
+ fields[next_field++%8]={grid,nodes,mask,cells};return true;
+}
 inline bool PathEligible(const uint32_t* frame,unsigned short previous) {
  if(!installed || owner!=GetCurrentThreadId() || !ready || !ready() || !Environment(previous,path_depth+movement_depth) || !frame)return false;
  ULONG_PTR low=0,high=0;GetCurrentThreadStackLimits(&low,&high);const uintptr_t at=reinterpret_cast<uintptr_t>(frame);
  if(at<low || at>high-56)return false;
  const uintptr_t grid=frame[1],vector=frame[6],seeds=frame[10],filter=frame[11];uint32_t identity=0,width=0,height=0,nodes=0,mask=0,begin=0,end=0;
- if(vector<0x10000+0x1c || !Actor(vector-0x1c,false,identity) || !Detail::Readable(reinterpret_cast<const void*>(grid),0x8c)
+ if(vector<0x10000+0x1c || !Actor(vector-0x1c,false,identity) || !CrossplayGuardedRead::Touch(grid,0x8c)
   || !Word(grid+0x1c,width) || !Word(grid+0x20,height) || width<3 || height<3 || width>4096 || height>4096 || static_cast<uint64_t>(width)*height>4194304
   || frame[12]<1 || frame[13]<1 || frame[12]>=width-1 || frame[13]>=height-1
-  || !Word(grid+0x68,nodes) || !Word(grid+0x48,mask) || !Detail::Readable(reinterpret_cast<const void*>(nodes),width*height*20u)
-  || !Detail::Readable(reinterpret_cast<const void*>(mask),width*height) || !Detail::Readable(reinterpret_cast<const void*>(filter),4)
+  || !Word(grid+0x68,nodes) || !Word(grid+0x48,mask) || !FieldReadable(static_cast<uint32_t>(grid),nodes,mask,width*height)
+  || !CrossplayGuardedRead::Touch(filter,4)
   || !Word(seeds+4,begin) || !Word(seeds+8,end) || end<begin || (end-begin)%8 || (end-begin)/8>127
-  || (end>begin && !Detail::Readable(reinterpret_cast<const void*>(begin),end-begin)))return false;
+  || (end>begin && !CrossplayGuardedRead::Touch(begin,end-begin)))return false;
  return true;
 }
 inline void __cdecl InvokePath(uint32_t* frame,unsigned char* fp) {

@@ -114,7 +114,7 @@ inline bool Describe(const unsigned char* data,size_t size,const Crossplay::Dige
         auto& cp=next.checkpoint;cp.content=content;cp.logic_turn=neo_save::LogicTurn(members[1]);
         if(cp.logic_turn==UINT32_MAX || members[2].size()<80 || members[2].size()>CrossplayResumeTransfer::MaximumFileBytes)return false;
         cp.replay_turn=cp.logic_turn+1;cp.bytes=static_cast<uint32_t>(members[2].size());
-        cp.features=CrossplayNeo::Fifo|CrossplayNeo::Intent|CrossplayNeo::PriorityCommands|CrossplayNeo::ScarceGoods;
+        cp.features=CrossplayNeo::Fifo|CrossplayNeo::Intent|CrossplayNeo::PriorityCommands|CrossplayNeo::ScarceGoods|CrossplayNeo::OrphanOrder;
         bool found=false;next.serialized=neo_save::Cache{members[0]}.Neo(found);
         if(!found)return false;
         next.payload=neo_save::Pickle{next.serialized}.Payload();neo_logistics::SavedState saved;

@@ -1,5 +1,6 @@
 #pragma once
 #include "crossplay_load_progress_codec.h"
+#include "crossplay_guarded_read.h"
 #include "crossplay_guard_regions.h"
 // Read-only cross-edition logistics binding. No hooks or native calls.
 // Caller must bind the exact supported executable, its authenticated owned world
@@ -14,8 +15,7 @@ struct ErrorScope {DWORD value=GetLastError();~ErrorScope(){SetLastError(value);
 struct World {uint32_t logic=0,main=0,priority=0,transfers=0;};
 struct Request {uint32_t record=0,reservation=0,task=0,id=0,birth=0,priority=0,player=0,group=0,bucket=0,parent_id=0,parent_pointer=0;bool ordinary_request=false;};
 inline bool Word(uintptr_t at,uint32_t& value) {
- if(at<0x10000 || at>UINT32_MAX-3 || !Detail::Readable(reinterpret_cast<const void*>(at),4))return false;
- memcpy(&value,reinterpret_cast<const void*>(at),4);return true;
+ return CrossplayGuardedRead::Word(at,value);
 }
 inline bool Registry(uintptr_t begin_at,uintptr_t end_at,uint32_t id,uint32_t& object) {
  uint32_t begin=0,end=0,identity=0;object=0;
@@ -46,6 +46,20 @@ inline bool CaptureRequest(const World& world,uint32_t reservation,Request& outp
   || !Word(row.task+0x24,row.parent_id) || !Word(row.task+0x38,row.parent_pointer))return false;
  row.ordinary_request=table==pin.request;row.player=player_word&255u;if(row.player>=25 || row.group>10 || row.bucket>10)return false;
  output=row;return true;
+}
+// A booking whose order no longer exists. Both originals look the order up by its number in the same way.
+inline bool Orphan(const World& world,uint32_t reservation,bool& orphan) {
+ ErrorScope error;uint32_t record=0,identity=0,id=0,task=0;
+ if(!Registry(world.transfers+pin.record_registry,world.transfers+pin.record_registry+4,reservation,record)
+  || !Word(record,identity) || identity!=reservation || !Word(record+8,id))return false;
+ orphan=!Registry(world.priority+pin.task_registry,world.priority+pin.task_registry+4,id,task);return true;
+}
+// Orphans go to the end of every sorted list, equal among themselves: 0 or 1, and 2 when both orders exist.
+// The original comparator calls an orphan equal to every other entry. That is no order: Gold merges from the bottom
+// up, History halves the list, and the same entries end in another order (docs/gold/HISTORY-WORLD.md).
+inline uint32_t OrphanOrder(const World& world,uint32_t left,uint32_t right) {
+ bool a=false,b=false;if(!Orphan(world,left,a) || !Orphan(world,right,b) || (!a && !b))return 2;
+ return !a && b?1u:0u;
 }
 inline bool CaptureRecord(const World& world,uint32_t record,Request& out) {
  uint32_t id=0;return Word(record,id) && CaptureRequest(world,id,out) && out.record==record;

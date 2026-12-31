@@ -17,6 +17,8 @@ bool Ready(){return authenticated;}
 uint32_t Policy(const GoldLogisticsBinding::World&,const GoldLogisticsBinding::Request& left,const GoldLogisticsBinding::Request& right,bool){
  ++policy_calls;if(left.id!=65536 || right.id!=65537)abort();SetLastError(0xdeadbeef);return decision;
 }
+uint32_t orphan_answer=2,orphan_calls=0;
+uint32_t Orphans(uint32_t left,uint32_t right){++orphan_calls;if(left!=196608 || right!=196609)abort();SetLastError(0xdeadbeef);return orphan_answer;}
 void __cdecl Capture(){++original_calls;captured_error=GetLastError();SetLastError(0x12345678);}
 __declspec(naked) void Original(){__asm {
  mov captured_eax,eax
@@ -110,5 +112,11 @@ int main(){
  for(uint32_t value:{0u,1u,2u,3u,UINT32_MAX}){decision=value;if(!Run(value<=1?value:1,true))return 1;}
  authenticated=false;if(!Run(1,false))return 2;authenticated=true;
  GoldLogisticsSort::owner=0;if(!Run(1,false))return 3;GoldLogisticsSort::owner=GetCurrentThreadId();
+ // The orphan rule decides before the policy; 2 hands the pair on, and a foreign world is never asked.
+ GoldLogisticsSort::orphans=Orphans;decision=1;
+ for(uint32_t value:{0u,1u}){orphan_answer=value;if(!Run(value,false))return 4;}
+ if(GoldLogisticsSort::orphaned!=2 || GoldLogisticsSort::excluded!=0)return 5;
+ orphan_answer=2;decision=0;if(!Run(0,true) || orphan_calls!=3)return 6;
+ orphan_answer=0;authenticated=false;if(!Run(1,false) || orphan_calls!=3)return 7;authenticated=true;
  puts("PASS compiled Gold sort bridge: original forwarding, AL-only override/fallback and native ownership exclusions; synthetic only.");return 0;
 }

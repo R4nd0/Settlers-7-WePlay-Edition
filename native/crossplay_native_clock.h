@@ -1,5 +1,6 @@
 #pragma once
 #include "crossplay_load_progress_codec.h"
+#include "crossplay_guarded_read.h"
 #include <cmath>
 // Bounded original replay-clock reader and explicit x20 diagnostic request.
 // The request requires the current owner and an independently authenticated
@@ -21,15 +22,12 @@ inline bool Guard(const Profile& p){
   && Hash(p.table,28)==p.table_hash && Hash(p.setter,p.setter_bytes)==p.setter_hash;
 }
 inline bool Read(const Profile& p,Snapshot& output){
- ErrorScope error;Snapshot row{};uint32_t root=0,table=0,setter=0;
- if(!Detail::Readable(reinterpret_cast<const void*>(p.root_global),4))return false;
- memcpy(&root,reinterpret_cast<const void*>(p.root_global),4);
- if(root<0x10000 || !Detail::Readable(reinterpret_cast<const void*>(root),0x38))return false;
- memcpy(&table,reinterpret_cast<const void*>(root),4);
- if(table!=p.table || !Detail::Readable(reinterpret_cast<const void*>(table),28))return false;
- memcpy(&setter,reinterpret_cast<const void*>(table+0x18),4);if(setter!=p.setter)return false;
- row.root=root;memcpy(&row.turn,reinterpret_cast<const void*>(root+0x2c),4);
- memcpy(&row.current,reinterpret_cast<const void*>(root+0x18),8);memcpy(&row.pending,reinterpret_cast<const void*>(root+0x20),8);
+ using CrossplayGuardedRead::Word;using CrossplayGuardedRead::Copy;
+ ErrorScope error;Snapshot row{};uint32_t root=0,table=0,setter=0;unsigned char object[0x38],methods[28];
+ if(!Word(p.root_global,root) || !Copy(object,root,sizeof(object)))return false;
+ memcpy(&table,object,4);if(table!=p.table || !Copy(methods,table,sizeof(methods)))return false;
+ memcpy(&setter,methods+0x18,4);if(setter!=p.setter)return false;
+ row.root=root;memcpy(&row.turn,object+0x2c,4);memcpy(&row.current,object+0x18,8);memcpy(&row.pending,object+0x20,8);
  if(row.turn==UINT32_MAX || !std::isfinite(row.current) || !std::isfinite(row.pending)
   || (row.current!=100 && row.current!=5) || (row.pending!=100 && row.pending!=5))return false;
  output=row;return true;

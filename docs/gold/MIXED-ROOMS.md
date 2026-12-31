@@ -136,7 +136,7 @@ Only the sender and the station CIDs are translated. Ready, privacy, state and m
 
 ## Choices of the host
 
-**NEO Logistics.** The frame `S7NSEL\0\1` (120 bytes) binds the peers, the feature mask, a revision, on/off, the content digest and a hash of the configuration with CIDs and human Ready normalised. The choice is frozen after a guest is Ready. Before the world starts, `S7NEOA\0\1` (152 bytes) confirms it again. Mixed rooms use mask 51 (19 before NEO7); peers with different masks do not start:
+**NEO Logistics.** The frame `S7NSEL\0\1` (120 bytes) binds the peers, the feature mask, a revision, on/off, the content digest and a hash of the configuration with CIDs and human Ready normalised. The choice is frozen after a guest is Ready. Before the world starts, `S7NEOA\0\1` (152 bytes) confirms it again. Mixed rooms use mask 115 (51 in rc4.23-dev.1, 19 before NEO7); peers with different masks do not start:
 
 | Feature | Bit | Mixed room |
 | --- | ---: | --- |
@@ -357,6 +357,8 @@ One PC, loopback, Monhaim Valley, turns of 100 ms, original replay checksums, no
 | Gold host with Steam / with Ubisoft, fresh, NEO on, two computer players | 2,854 / 3,412 |
 | NEO7: Steam host with Ubisoft and Gold, one computer player / after save and reload | 6,239 / 1,672 |
 | NEO7: Gold host with Ubisoft, two computer players / after save and reload | 20,104 / 1,512 |
+| rc4.23-dev.1: Steam host with Gold, two computer players, NEO7 | 24,017 |
+| rc4.23-dev.1: Gold host with Ubisoft and Steam, NEO7 / after save and reload | 6,135 / 1,756 |
 | Same pairs after a reload | 440 / 477 |
 | Same pairs, second reload | 1,824 / 2,220 |
 | Three editions and one computer player, Steam host: fresh / with saving / reload | 207 / 252 / 357 |

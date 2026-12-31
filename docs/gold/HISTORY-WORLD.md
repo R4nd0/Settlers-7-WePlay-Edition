@@ -214,6 +214,14 @@ After the correction a Gold/Steam pair checked 12,356 comparisons without one re
 
 Both bindings now take the request from the reservation, as in History. The inline bridge at `0x91b747` reads the two reservations the original code holds there (`EDI` and `[esp+0x20]`) and accepts production tasks too. Everything else is still checked: record identity, registry, table, player, group and bucket. **A refusal in one edition only is a difference between the worlds:** a guard may be stricter than History only where it stops the room.
 
+**Bookings whose order is gone (2026-12-30, not in a release yet).** Both originals look up the order of a booking by its number and call the booking equal to every other one when the order no longer exists. That is no order. Gold (`0x930e80`) merges from the bottom up, History (`0x7a28e0` in Ubisoft) halves the list, so the same entries can end in another order. This is in the original code and does not need NEO.
+
+- **Seen:** a room of Steam and Gold (24,017 turns, two computer players, NEO on) counted such pairs once, between turns 23,215 and 23,622: 70 in Steam, 80 in Gold. Its turn checksums stayed equal to the end. The counters do not name the reason of a refusal; the vanished order is the likely one.
+- **Model:** the original sorts of Gold and Ubisoft on a CPU model (`tools/gold/verify_orphan_order.py`, lists of 2 to 24 bookings). Without such bookings 0 of 2,500 lists differ, with one 1,036, with three 1,520.
+- **Cure:** in the sort, and only there, such bookings go to the end and are equal among themselves (`OrphanOrder` in `crossplay_logistics_binding.h`). With this rule 0 of 7,500 lists differ. It applies with and without NEO, in every edition. The search passes over these bookings anyway.
+- **Seen in game with the cure (December 30, 2026, lab adapters, NEO on):** Steam and Gold played 24,302 turns with two computer players. The rule met such pairs 41 times in Steam and 55 times in Gold, no comparison was refused, and no turn checksum differed. Steam, Ubisoft and Gold together played 6,433 turns and 1,833 more after saving and loading, also without a difference; such pairs did not occur there. The counts differ because the two sorts compare different pairs. Not played with the cure: Ubisoft or Gold as host, a room without NEO.
+- No desync was ever traced to it. Copies with and without the rule must not share a room: the next release needs a new room catalog.
+
 ### Sorting policy
 
 - An ordinary request is sorted by its creation turn and the inherited wish of the player. Equal turns count as equal, so the stable original order stays.

@@ -156,7 +156,7 @@ Both History builds are x86 with image base `0x400000`.
 - The builder needs `--adapter` and `--gold-adapter` files that match the current pins.
 - Laboratory builds are never release inputs.
 - For mixed play an adapter must also be in `crossplay_session.ADAPTER_PINS` and the catalog in `crossplay_content.APPROVED_DIGESTS`. Change pins and catalog together. The product reads `Payload/Crossplay/catalog.json`.
-- Old and new lines can be mixed only when both sides know the same wire format: mixed rooms use the NEO feature mask 51 (19 up to rc4.22), History-only games NEO wire revision 7 (6 up to rc4.22).
+- Old and new lines can be mixed only when both sides know the same wire format: mixed rooms use the NEO feature mask 115 (51 in rc4.23-dev.1, 19 up to rc4.22), History-only games NEO wire revision 7 (6 up to rc4.22).
 
 Build ordinary adapters into a new folder:
 

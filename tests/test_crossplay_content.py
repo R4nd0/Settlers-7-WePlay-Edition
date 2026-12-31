@@ -25,7 +25,7 @@ class CrossplayContentTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(dir=ROOT / 'work')
         self.addCleanup(temporary.cleanup); self.root = Path(temporary.name)
-        self.data = {'format': content.FORMAT, 'native_protocol': 1, 'neo_features': 51, 'editions': []}
+        self.data = {'format': content.FORMAT, 'native_protocol': 1, 'neo_features': 115, 'editions': []}
         self.roots, self.exe_pins, self.adapter_pins = {}, {}, {}
         for edition in (1, 2, 3):
             root = self.root / str(edition); self.roots[edition] = root
@@ -288,7 +288,7 @@ class CrossplayContentTests(unittest.TestCase):
     def test_exact_schema_versions_types_and_complete_profile_order_are_required(self):
         changes = []
         for key, values in (('format', ('unknown', 1)), ('native_protocol', (True, '1', 2)),
-                            ('neo_features', (True, 19, '51')), ('editions', ([], {}, None))):
+                            ('neo_features', (True, 19, 51, '115')), ('editions', ([], {}, None))):
             for value in values:
                 changed = copy.deepcopy(self.data); changed[key] = value; changes.append(changed)
         changed = copy.deepcopy(self.data); changed['extra'] = 1; changes.append(changed)
@@ -340,7 +340,7 @@ class CrossplayContentTests(unittest.TestCase):
             with self.assertRaises(ValueError): content.Catalog(canonical)
         for raw in (b'', b'{}', b'[]', b'\xff', b'\xef\xbb\xbf' + canonical,
                     canonical + b'\n', json.dumps(self.data, indent=2).encode(),
-                    canonical.replace(b'"neo_features":51', b'"neo_features":51,"neo_features":51')):
+                    canonical.replace(b'"neo_features":115', b'"neo_features":115,"neo_features":115')):
             with self.assertRaisesRegex(ValueError, 'catalog_invalid'): content.Catalog(raw)
 
 

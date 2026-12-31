@@ -8,7 +8,7 @@ uint32_t logic[0x200/4]{},main_object[8]{},priority[0x1660/4]{},transfers[0x1b0/
 uintptr_t logic_pointer=0,comparator_pointer=0,left_pointer=0,right_pointer=0,invoke_pointer=0;
 uint32_t captured_eax=0,captured_edx=0,captured_right=0,captured_flags=0,captured_error=0,original_calls=0,policy_calls=0,decision=2;
 uint32_t out_eax=0,out_edx=0,out_ecx=0,out_ebx=0,out_esi=0,out_edi=0,out_ebp=0,out_flags=0,before_sp=0,after_sp=0,wanted_ebp=0;
-bool authenticated=true;
+bool authenticated=true;uint32_t from_sort=0;
 __declspec(align(16)) unsigned char out_fp[512]{};
 __declspec(align(16)) unsigned char original_fp[512]{};
 __declspec(align(16)) float vector[4]={1.25f,2.5f,3.75f,5.f};
@@ -44,6 +44,14 @@ __declspec(naked) void Invoke(){__asm {
  mov wanted_ebp,ebp
  movups xmm0,vector
  fld qword ptr [fp_seed]
+ mov eax,offset Returned
+ cmp from_sort,0
+ je Elsewhere
+ mov CrossplayLogisticsActive::orphan_caller,eax
+ jmp Asked
+ Elsewhere:
+ mov CrossplayLogisticsActive::orphan_caller,0
+ Asked:
  mov eax,0x11223344
  mov edx,right_pointer
  mov ecx,left_pointer
@@ -52,6 +60,7 @@ __declspec(naked) void Invoke(){__asm {
  mov edi,0x44556677
  clc
  call dword ptr [invoke_pointer]
+ Returned:
  mov out_eax,eax
  mov out_edx,edx
  mov out_ecx,ecx
@@ -108,5 +117,15 @@ int main(){
  task_registry[0]^=65536;if(!Run(1,false))return 5;task_registry[0]^=65536;
  record_registry[0]^=65536;if(!Run(1,false))return 6;record_registry[0]^=65536;
  tasks[0][0]=0xf4c5ec;if(!Run(1,false))return 7;tasks[0][0]=pin.request;
+ // A booking whose order is gone: last in the sort, also without NEO; the other caller keeps the original answer (1 here).
+ for(bool begun:{true,false}){
+  CrossplayLogisticsActive::begun=begun;from_sort=1;const auto before=CrossplayLogisticsActive::orphaned;
+  task_registry[0]^=65536;if(!Run(0,false))return 8;task_registry[0]^=65536;
+  task_registry[2]^=65536;if(!Run(1,false))return 9;
+  task_registry[0]^=65536;if(!Run(0,false))return 10;task_registry[0]^=65536;task_registry[2]^=65536;
+  if(CrossplayLogisticsActive::orphaned!=before+3 || !Run(1,begun))return 11;
+  from_sort=0;task_registry[0]^=65536;if(!Run(1,false) || CrossplayLogisticsActive::orphaned!=before+3)return 12;task_registry[0]^=65536;
+  authenticated=false;from_sort=1;task_registry[0]^=65536;if(!Run(1,false))return 13;task_registry[0]^=65536;authenticated=true;
+ }
  puts("PASS compiled History NEO comparator bridge; original called exactly once, AL-only policy override/fallback, authentication/class/generation/binding exclusions; original arguments, stack, all outputs, flags, FP controls and LastError retained. Synthetic only; no game hooks or NEO activation.");return 0;
 }

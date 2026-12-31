@@ -109,6 +109,8 @@ With both cures three Ubisoft copies ran the two original saves for 20:10 minute
 
 **A condition only Gold had (turn 17,486).** The Gold binding refused a booked request whose back reference `+0x70` was 0, and the original rank decided for it. Steam's brewer took water and grain in one trip, Gold's only the water. The cure is in [HISTORY-WORLD](../gold/HISTORY-WORLD.md#what-the-first-model-had-wrong). The desync saves showed it although the checksum broke only 95 turns later: 51 of 566,374 values differed, and the averages of the logistics told how long each request had taken.
 
+**Two original sorts, one comparison that is no order (2026-12-30, not in a release yet).** The game calls a transport booking equal to every other one when its order no longer exists. Gold and History merge their lists differently, so the same entries can end in another order. This is in the original code and needs no NEO. In the sort such bookings now go to the end in every edition, equal among themselves; details and numbers are in [HISTORY-WORLD](../gold/HISTORY-WORLD.md). Rooms carry feature mask 115, so copies with and without the rule do not meet. The proof is a CPU model of both original sorts; no recorded desync has been traced to it.
+
 **Rule:** a comparison or a query of ours must not write native state, it must refuse in every edition or in none, and every order must have a final tie-break that is equal on all copies.
 
 ## Support crash of 2026-11-17
