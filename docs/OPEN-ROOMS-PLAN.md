@@ -1980,7 +1980,8 @@ Open: rooms of three or more with two Golds, two PCs, Internet.
 ## Pictures of the computer players (2026-12-31, code reading and hidden games; branch `claude/ai-pictures`)
 
 - **Where they were right already (seen):** single player seat page, chooser, loading screen, player bar and session report
-  with the five WePlay AIs (Ubisoft; Gold without its loading screen), and the seat list of a fresh room.
+  (Ubisoft and Gold with all five WePlay AIs between their runs, Steam with three; the chooser in Ubisoft only), and the
+  seat list of a fresh room.
 - **The gap:** the lobby of a loaded save hid the picture of every seat without a present human, so of every computer player,
   the original ones too, in all three editions. `savedRows` in `mixed_lobby_page.lua` now looks the name of the save up in
   `MapSetup.GetAINamesListSorted` and sets its picture. Free seats, absent people and unknown names stay without one.
