@@ -39,6 +39,7 @@ def texts():
     result = shr_patch.load_texts()
     for entry in catalogue():
         result[entry['folder']] = entry['title']
+        result['WIPMaps\\Skirmish\\' + entry['folder']] = entry['title']  # save list, journal and final report ask by path
         result[entry['folder'] + '_MapDescription'] = entry['description']
     return result
 
