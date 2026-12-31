@@ -44,10 +44,13 @@ class AiPackTests(unittest.TestCase):
         first, second = ai_pack.build(shr, interface), ai_pack.build(shr, interface)
         self.assertEqual(first, second)
         result, original = Archive(first[0]), Archive(shr)
-        for name, data in ai_pack.contents(shr).items():
+        changed, added = ai_pack.parts(shr)
+        for name, data in {**changed, **added}.items():
             self.assertEqual(result.read(name), data)
+        # Shared goals leave reach; the original AIs get them as own copies (tests/test_play_styles.py).
+        self.assertTrue(all(name.startswith("Config/AI/Shared/Goals/") for name in changed))
         for name, entry in original.entries.items():
-            if entry.values[4] != 256:
+            if entry.values[4] != 256 and name not in changed:
                 self.assertEqual(result.read(name), original.read(name))
         lua = Archive(first[1]).read("Script/profiles/ainames.lua")
         for name in ai_pack.manifest(shr)["profiles"]:

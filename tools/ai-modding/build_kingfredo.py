@@ -206,7 +206,7 @@ TRADE_RESERVES = {
     'PaperPrefStock': ('0.00f', '4.00f'),
     'CoalPrefStock': ('0.00f', '10.00f'),
 }
-STRATEGY_REVISION = 21
+STRATEGY_REVISION = 22
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -354,14 +354,10 @@ def replace_shared_goals(shr, additions):
 
     The game loads every shared goal and every goal of the strategy; equal names
     do not replace each other, and a preference with the goal's name has no effect
-    (docs/AI-NATIVE-REFERENCE.md, section 4). So the shared goal gets a MinValidity
-    it can never reach, and every strategy without an own version receives the
-    original as Goals/Shared<Name>.xml; the original AIs keep all their goals.
-    Returns (changed shared files, additions). Lab switch
-    WEPLAY_REPLACE_SHARED_GOALS=1 or WEPLAY_PLAY_STYLES=1 (play_styles.py), off by default: it changes the balance and
-    files that the original AIs use."""
-    if '1' not in (os.environ.get('WEPLAY_REPLACE_SHARED_GOALS'), os.environ.get('WEPLAY_PLAY_STYLES')):
-        return {}, additions
+    (docs/AI-NATIVE-REFERENCE.md, section 4). So the shared goal gets a MinValidity it can never
+    reach, and every strategy without an own version receives the original as
+    Goals/Shared<Name>.xml; the original AIs keep all their goals.
+    Returns (changed shared files, additions)."""
     shared = 'Config/AI/Shared/Goals/'
     names = {*shr.entries, *additions}
     folders = sorted({name.split('/')[2] for name in names
@@ -385,6 +381,12 @@ def replace_shared_goals(shr, additions):
             if folder not in owners:
                 result[f'Config/AI/{folder}/Goals/Shared{goal}'] = raw
     return changed, result
+
+
+def finish(shr, additions):
+    """Last step of the pack, for the lab and the installers alike: (changed shared files, additions)."""
+    import fixed_layouts
+    return fixed_layouts.apply(shr, *replace_shared_goals(shr, additions))
 
 
 STONE_RESERVE = 8  # stone below which church and well wait for a stonecutter (starting stock is 16)
@@ -1941,7 +1943,7 @@ def build(source, destination, packer=None, variant=DEFAULT_STRATEGY):
             'portrait': {'index': other.portrait_index, 'file': other.portrait_entry, 'sha256': sha(image)},
         }
     interface_mod = build_interface(interface_raw, weplay_ais.PROFILES)
-    changed, additions = replace_shared_goals(shr, additions)
+    changed, additions = finish(shr, additions) if variant == DEFAULT_STRATEGY else ({}, additions)
     if changed:
         shr = Archive(shr.replace(changed))
     work = ROOT / 'work'

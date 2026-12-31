@@ -6,6 +6,7 @@ The engine's side (goals, plans, variables) is in [ENGINE-AI.md](ENGINE-AI.md); 
 
 - [The opponents](#the-opponents)
 - [How they are built](#how-they-are-built)
+- [Play styles and fixed layouts](#play-styles-and-fixed-layouts)
 - [Lab](#lab)
 - [Measuring](#measuring)
 - [Rules that came out of the tuning](#rules-that-came-out-of-the-tuning)
@@ -32,7 +33,9 @@ All default to **Hard**. The castle name selects a design in `Config/Castles.xml
 | --- | --- |
 | Builder, Kingfredo and all shared goals | `tools/ai-modding/build_kingfredo.py` |
 | The other four profiles and strategies | `tools/ai-modding/weplay_ais.py`, `tools/ai-modding/ais/*.py` (`BASE`, `REVISION`) |
-| Owner's values, applied last to every AI | `tools/ai-modding/owner-settings.json` (`null` removes a value; `_goal_policies` sets Low, Normal or High and copies missing goals from `Shared/Goals`) |
+| Play style of every AI (few `High` goals, house upgrades, quest points) | `tools/ai-modding/play_styles.py` |
+| Fixed groups of buildings, last step of the pack | `tools/ai-modding/fixed_layouts.py` (`build_kingfredo.finish`) |
+| Owner's values, applied to every AI before its play style | `tools/ai-modding/owner-settings.json` (`null` removes a value; `_goal_policies` sets Low, Normal or High and copies missing goals from `Shared/Goals`) |
 | Release pack and pinned hashes | `tools/ai-modding/ai_pack.py`, `ai-pack-pins.json` |
 | Portraits | `assets/modding/*_portrait.png` (256 × 256 atlas with three cut-outs) |
 
@@ -46,6 +49,41 @@ python tools/ai-modding/play_kingfredo.py work/my-copy outputs/Kingfredo work/ki
 - Kingfredo's default is `--strategy conqueror`. The others (`balanced`, `competitive`, `sausage`, `research-first`, `novice-supply`, `smaller-housing-buffer`, `fishing`, `economy`, `frontier-defence`) are older comparison builds; `variable-probe`, `native-noop` and `native-surplus` need the Gold bot lab adapter.
 - New files are added with `bba.Archive.add` (`tools/lan/bba.py`): gzip payloads, new entries at the end of the folder's sibling chain, filename hash table rebuilt (CRC32 of the backslash path, linear probing, S7Packer's table size). Existing entries stay byte for byte. Test: `tests/test_bba_add.py`. `--packer` still uses S7Packer.
 - The archives contain data from your own game. Distribute the builder, never the archives.
+
+## Play styles and fixed layouts
+
+Since December 31, 2026 the pack ends with two more steps. Both are XML only, the same in every edition; the original AIs keep every goal they had.
+
+**Play styles** (`play_styles.py`). The game runs two `High` goals at a time, so only the goals of an AI's style stay `High`. Preferences named after goals did nothing and are gone. Houses are upgraded before the street, quests are wanted, and the AIs with merchants keep 30 wool for the wool quest. Lady Ute's generals are defensive, the others attack.
+
+**Replaced shared goals** (`build_kingfredo.replace_shared_goals`). A shared goal and a goal of the same name in a strategy both run. A shared goal that a WePlay AI replaces therefore gets `MinValidity` 99, and every original AI gets the original as `Shared<Name>.xml`.
+
+**Fixed layouts** (`fixed_layouts.py`), a meat chain that feeds itself:
+
+| Stage | Starts with | Pig farms | Grain barns | Butchers |
+| --- | --- | --- | --- | --- |
+| 1 | the first pig farm goal | 1 | 2 | 3 |
+| 2 | 3 butchers and 18 fancy food, or 2 butchers and 25 grain | 2 | 4 | 6 |
+| 3 | 6 butchers and 30 fancy food, or 4 butchers and 25 grain | 3 | 6 | 9 |
+
+- Mills and breweries add grain barns. Every hunter adds two butchers.
+- Food is set per base building. A farm with pigs and a lodge with a hunter therefore refuse other workshops.
+- Butcher, pig farm, hunter, toolmaker and iron smelter get fancy food first, the others from 3 butchers or 20 fancy food in stock.
+- Three butchers are one order (`MultiBuild`), because the helper for refining workshops refuses a second one while the first works below 75 %.
+- Other buildings wait while 22 or more planks are requested. Wood, stone, storehouse, tools, iron and the chain never wait.
+
+Measured in the Gold lab with NEO Logistics, two WePlay AIs against two original AIs (December 31, 2026):
+
+| | Fixed layouts | Play styles with own copies of the shared goals |
+| --- | --- | --- |
+| Victory points in 6 pairs, WePlay to original | 21 to 15 | 21 to 19 |
+| Animals made per AI | 58 | 33 |
+| Fancy food made per AI | 172 | 117 |
+| Coins made per AI | 71 | 63 |
+
+The lead of +0.67 per match has a standard error of about 1.5, so better results are not proven. Rooms and the History editions have not been played with this pack.
+
+`tests/test_play_styles.py` pins the digest of the tested pack. The added files keep their order, because the game reads goals in the order of the archive directory.
 
 ## Lab
 
@@ -119,7 +157,7 @@ Score: points for what an AI does in **54,000 turns = 90 game minutes** (100 ms 
 10. **One iron mine and one smelter from the start** (`EARLY_IRON`), without a condition on the tool stock. Without tools no smelter gets a worker.
 11. **Toolmaker right behind the butcher** in the food list.
 12. **Early animal goals:** one pig farm, up to three hunters, up to four fishers, and one butcher per hunter or pig farm.
-13. **Attacking generals** for all five (`AttackMode` 7, `Aggressive` true).
+13. **Attacking generals** (`AttackMode` 7, `Aggressive` true) for all but Lady Ute, who is defensive since the play styles.
 
 ## What was measured
 
@@ -163,7 +201,7 @@ George depends on the map (6,711 on the first four maps, 10,596 on the other fou
 
 | Idea | Result |
 | --- | --- |
-| A second food boost goal for smelter and mines | about a third of all points lost; two such goals do not work together |
+| A second food boost goal for smelter and mines | about a third of all points lost. The second list of the fixed layouts has the same values for the same workshops and sits in `Low` |
 | Early goldsmith for George and Ute | George 8,561 → 6,588; it takes gold and iron from coins and weapons |
 | `Culture` 3.0 for George | 8,975 → 8,100; prestige buildings delay everything else |
 | George's early goals wait for the branch office | office 3,500 turns earlier, points 10,125 → 8,959 |

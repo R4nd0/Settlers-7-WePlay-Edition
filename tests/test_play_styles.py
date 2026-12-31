@@ -1,4 +1,4 @@
-"""The play styles of the WePlay AIs. Set S7_INSTALLATION to a game folder (read only), or S7_AI_SOURCE to a
+"""The play styles and fixed layouts of the WePlay AIs. Set S7_INSTALLATION to a game folder (read only), or S7_AI_SOURCE to a
 folder with the original Shr.bba and Interface.bba, to check the finished pack."""
 import os
 from pathlib import Path
@@ -6,7 +6,6 @@ import re
 import sys
 import tempfile
 import unittest
-from unittest import mock
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "ai-modding"))
@@ -45,8 +44,7 @@ class PackTests(unittest.TestCase):
         work.mkdir(exist_ok=True)
         cls.temp = tempfile.TemporaryDirectory(prefix="play-styles-", dir=work)
         cls.addClassCleanup(cls.temp.cleanup)
-        with mock.patch.dict(os.environ, {"WEPLAY_PLAY_STYLES": "1"}):
-            build_kingfredo.build(folder, Path(cls.temp.name) / "pack")
+        build_kingfredo.build(folder, Path(cls.temp.name) / "pack")
         cls.pack = build_kingfredo.Archive((Path(cls.temp.name) / "pack" / "Shr.bba").read_bytes())
         cls.goals = {}
         for name in cls.pack.entries:
@@ -61,7 +59,12 @@ class PackTests(unittest.TestCase):
                 self.assertEqual(self.goals["Shared"][name].findtext("Config/MinValidity"), "99", (folder, name))
             boosts = [name for name, goal in self.goals[folder].items()
                       if goal.find("PlanList/Plan[@classname='EAI::CPlanFoodBoost']") is not None]
-            self.assertEqual(boosts, ["FoodBoost"], folder)
+            # The second list has the same values for the same workshops and its own ten places (fixed_layouts._food).
+            self.assertEqual(sorted(boosts), sorted(["FoodBoost", f"{folder}ChainFoodLate"]), folder)
+            first, late = ({entry.findtext("GroupID").strip(): entry.findtext("Value").strip()
+                            for entry in self.goals[folder][name].iter("Entry")} for name in ("FoodBoost", f"{folder}ChainFoodLate"))
+            self.assertLess(first.items(), late.items(), folder)
+            self.assertEqual(self.goals[folder][f"{folder}ChainFoodLate"].findtext("Config/Policy"), "Low", folder)
 
     def test_original_ais_keep_every_shared_goal(self):
         prefix = "Config/AI/Shared/Goals/"
@@ -136,7 +139,47 @@ class PackTests(unittest.TestCase):
 
 
 # The pack digest of rc4.22; the pins of this branch are older.
-RC422_PACK = "315eaae32e8dd54413d83eaff9136e1c87bfb367c609374490413979415598a1"
+
+    def test_a_pig_farm_and_a_hunters_lodge_carry_nothing_else(self):
+        import fixed_layouts
+        for folder in fixed_layouts.AIS:
+            seen = set()
+            for name, goal in self.goals[folder].items():
+                for helper in goal.iter("PlacementHelper"):
+                    group = helper.findtext("Group")
+                    rules = {(rule.findtext("Mode"), rule.findtext("MapID")) for rule in helper.iter("Map")}
+                    for lone in ("Piggery", "HuntersHut"):
+                        others = {rule[3] for rule in fixed_layouts.PLACEMENT[lone] if rule[0] == "4"}
+                        if group == lone:
+                            self.assertLessEqual({("4", other) for other in others}, rules, (folder, name))
+                            seen.add(lone)
+                        elif group in fixed_layouts.PLACEMENT and group in others:
+                            self.assertIn(("4", lone), rules, (folder, name))
+            self.assertIn("Piggery", seen, folder)
+
+    def test_only_the_chain_places_butchers_and_pig_farms(self):
+        import fixed_layouts
+        for folder in fixed_layouts.AIS:
+            found = {"Butchery": set(), "Piggery": set()}
+            for name, goal in self.goals[folder].items():
+                if float(goal.findtext("Config/MinValidity") or 0) <= 1:
+                    for helper in goal.iter("PlacementHelper"):
+                        found.get(helper.findtext("Group"), set()).add(name)
+            self.assertEqual(len(found["Piggery"]), 1, (folder, found))
+            self.assertEqual(len(found["Butchery"]), 2, (folder, found))
+            self.assertIn(f"{folder}ChainButcherBlock", found["Butchery"])
+            block = self.goals[folder][f"{folder}ChainButcherBlock"]
+            self.assertEqual(block.findtext("PlanList/Plan/MultiBuild"), "3", folder)
+
+    def test_original_ais_get_no_rule_of_the_chain(self):
+        for folder in set(self.goals) - {"Shared", "Kingfredo", "QueenMarryX", "HighpriestFab", "LordGeorgeII", "LadyUte"}:
+            for name in self.goals[folder]:
+                raw = self.pack.read(f"Config/AI/{folder}/Goals/{name}.xml")
+                self.assertNotIn(b"SitesOpen", raw, (folder, name))
+                self.assertNotIn("Chain", name, folder)
+
+
+TESTED_PACK = "c22ed7a3611f7270eeb701e1645fa63e92442604ce156a2beac9a528c6bcbb07"  # lab pack open-16, December 31, 2026
 
 
 class ReleasePackTests(unittest.TestCase):
@@ -145,22 +188,18 @@ class ReleasePackTests(unittest.TestCase):
     def test_installers_ship_every_module_the_pack_imports(self):
         tools = Path(__file__).resolve().parents[1] / "tools"
         for name in ("installer/install.py", "gold/installer.py"):
-            self.assertIn("'play_styles.py'", (tools / name).read_text(encoding="utf-8"), name)
+            for module in ("play_styles.py", "fixed_layouts.py"):
+                self.assertIn(f"'{module}'", (tools / name).read_text(encoding="utf-8"), name)
 
-    def test_off_is_the_released_pack_and_on_also_replaces_the_shared_goals(self):
+    def test_installers_build_the_tested_pack(self):
         import ai_pack
         folder = source()
         shr = (folder / "Shr.bba").read_bytes()
-        with mock.patch.dict(os.environ, {"WEPLAY_PLAY_STYLES": "0", "WEPLAY_REPLACE_SHARED_GOALS": "0"}):
-            self.assertEqual(ai_pack.parts(shr)[0], {})
-            self.assertEqual(ai_pack.digest(shr), RC422_PACK)
-        with mock.patch.dict(os.environ, {"WEPLAY_PLAY_STYLES": "1"}):
-            changed, added = ai_pack.parts(shr)
-            self.assertTrue(changed)
-            self.assertTrue(any("/Goals/Shared" in name for name in added))
-            result = ai_pack.Archive(ai_pack.build(shr, (folder / "Interface.bba").read_bytes())[0])
-            for name, data in {**changed, **added}.items():
-                self.assertEqual(result.read(name), data, name)
+        changed, added = ai_pack.parts(shr)
+        self.assertEqual(ai_pack.digest(shr), TESTED_PACK)
+        result = ai_pack.Archive(ai_pack.build(shr, (folder / "Interface.bba").read_bytes())[0])
+        for name, data in {**changed, **added}.items():
+            self.assertEqual(result.read(name), data, name)
 
 
 if __name__ == "__main__":
