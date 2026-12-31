@@ -208,6 +208,20 @@ Game ports: UDP 3074, 6200, 9103. Lobby: TCP 9110, UDP 9111, discovery UDP 9112.
 Build both: `python -B tools/windows/build_helpers.py --dotnet <dotnet.exe> --output work/<new folder>` (needs the .NET 10 SDK, the C++ build tools for Native AOT, and NuGet). `tests/WindowsHelperLiveTests` creates and removes real rules and its own Wintun adapter; it is opt-in.
 The executables have no Authenticode signature. SmartScreen or company policy can still warn or block.
 
+**`weplay_network_policy.exe`** (native, x86, from `native/build_standalone.ps1`) sets the Windows filters of one game copy, see [How the network lock works](INSTALL-AND-UPDATE.md#how-the-network-lock-works). It asks for administrator rights through UAC, opens no connection of its own and leaves Windows Firewall and antivirus settings alone. Its SHA-256 is pinned as `POLICY` in `tools/installer/platform_standalone.py`.
+
+### Antivirus detections of the network helper
+
+| Build | Reported | State of the evidence |
+| --- | --- | --- |
+| `c40a3f55…` (rc4.17) | Norton: `Win32:MalwareX-gen [Adw]`, installation failed ([issue 3](https://github.com/R4nd0/Settlers-7-WePlay-Edition/issues/3), 2026-12-06) | VirusTotal, analysis of 2026-12-26: 29 of 67 engines, Microsoft not among them |
+| `964801ba…` (rc4.22, rc4.22-dev.1, rc4.23-dev.1) | Microsoft Defender: `Trojan:Win32/Wacatac.B!ml` with signatures 1.469.45.0, quarantined on a test PC (2026-12-30) | Not known to VirusTotal on 2026-12-31 |
+
+- `!ml` names a detection by machine learning. A false positive is likely, but only the vendor's analysis settles it. Report a detection to the vendor with the pinned hash.
+- The helper has no signature, no version information and no embedded manifest. Every new build has a new hash and starts without reputation.
+- Without the helper a finished copy does not start, and the launcher shows only the general `operation_failed`. The support package has `system_code` 2 (file missing), or 22 or 225 (Windows blocked access to the file).
+- Do not replace the file from another place and do not relax the pin.
+
 ## Windows network permissions
 
 | Permission | When | What stays |
