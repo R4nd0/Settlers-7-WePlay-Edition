@@ -73,8 +73,8 @@ def build_maps(maps, work):
     recipes = {entry['folder']: CATALOGUE.parent / entry['recipe'] for entry in entries}
     sources = {name for recipe in recipes.values() for name in json.loads(recipe.read_text(encoding='utf-8'))['sources']}
     with Mapped(maps) as archive:
-        for name in archive.entries:
-            if name.startswith(MAPS) and name[len(MAPS):].split('/')[0] in sources:
+        for name, entry in archive.entries.items():
+            if entry.values[4] != 256 and name.startswith(MAPS) and name[len(MAPS):].split('/')[0] in sources:  # 256: a folder
                 target = work / 'sources' / name[len(MAPS):]
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(archive.read(name))
