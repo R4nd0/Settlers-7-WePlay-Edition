@@ -104,6 +104,20 @@ local function write(slot,label,font,text)
         G.label.setContent(slot[label],{G.misc.shortenTranslatedText(font,text,slot.nameLabelSize),true})
     end
 end
+-- The picture of a computer player of the save. The save names only the player; the list of the computer players has its
+-- portrait. currentPortraitID is the original's own note of what the row shows: with it a later player gets his own picture.
+local function computerPortrait(slot,name)
+    if not slot.playerPortraitID then return false end
+    for _,player in _G.ipairs(G.MapSetup.GetAINamesListSorted()) do
+        if player.name==name and player.portraitIndex then
+            slot.currentPortraitID=player.portraitIndex
+            G.image.setMappingTexture(slot.playerPortraitID,
+                G.iconFactory.getPlayerPortraitIcon(player.portraitIndex,G.iconFactory.textureKeys.large))
+            return true
+        end
+    end
+    return false
+end
 -- Drawn over the original's rows. Until the save is there a guest still sits in its own lobby (seat 1): nothing to show.
 local function savedRows(State)
     if not State or not State.slots or not room() then return end
@@ -122,6 +136,7 @@ local function savedRows(State)
             local here=state==states.Human and name~=nil and name~=""
             if not here then
                 local label,kind
+                local portrait=seat.kind=="C" and computerPortrait(slot,seat.name)
                 if seat.kind=="H" then
                     label=seat.name~="" and seat.name or text("Spieler","Player")
                     kind=present[label] and text("Spieler aus dem Spielstand, beigetreten","Player from the save, joined")
@@ -134,7 +149,7 @@ local function savedRows(State)
                 end
                 write(slot,"nameLabelID",G.font.default,label)
                 write(slot,"relationLabelID",G.font.buttonSmall,kind)
-                show(slot.playerPortraitID,false);show(slot.playerPortraitClipID,false)
+                show(slot.playerPortraitID,portrait);show(slot.playerPortraitClipID,portrait)
                 show(slot.colorImageID,false)
                 show(slot.readyImageID,false);show(slot.readyBracketImageID,false)
             end

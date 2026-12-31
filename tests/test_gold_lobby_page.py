@@ -29,7 +29,8 @@ local G={require=function() return {weplayNeoLogistics={networkState=function() 
  ui={hide=function() C.hidden=C.hidden+1 end,show=function(id,v) C.shows[id]=v end,widgetList={[7]={texture="heads"}}},
  image={setMappingTexture=function(id,t) assert(t.name==C.G.ui.widgetList[id].texture);C.shown="part "..t.name..t.u end,
   setTexture=function(id,t) C.shown="file "..t.name..t.u end},
- iconFactory={getPlayerPortraitIcon=function(index) assert(index) return "icon"..index end},
+ MapSetup={GetAINamesListSorted=function() return C.computers or {} end},
+ iconFactory={textureKeys={large="large"},getPlayerPortraitIcon=function(index) assert(index) return "icon"..index end},
  font={default="big",buttonSmall="small",small="small"},
  label={setContent=function(id,t) C.labels[id]=t[1] end,create=function(f,p,t) C.made=(C.made or 0)+1;return "progress" end},
  misc={shortenTranslatedText=function(font,t) return t end},
@@ -99,6 +100,19 @@ class LobbyPageTests(unittest.TestCase):
         self.assertEqual([labels['teamImageID%d'%s] for s in (1,2,3)],[1,2,3])
         self.assertEqual([shows['teamImageID%d'%s] for s in (1,2,3,4)],[True,True,True,False])
         self.assertEqual([shows[n] for n in ('teamList1','computer3','open3','startPositionImageID1')],[False]*4)
+
+    def test_a_computer_player_of_the_save_has_its_picture(self):
+        self.saved_page(mode='room-host',host=True,me=1)
+        shows=self.c.shows
+        self.assertEqual((shows['playerPortraitID2'],shows['playerPortraitID3']),(False,False))  # not in the list here: no wrong picture
+        self.lua.execute('''C.computers={{name="Raspun",portraitIndex=5},{name="Marie",portraitIndex=23}}
+        C.G.iconFactory.getPlayerPortraitIcon=function(index,key) return key and {name=key..index,u=0} or "icon" end
+        C.G.image.setMappingTexture=function(id,t) C.labels[id]=t.name end
+        C.Panel.updatePlayerSlots()''')
+        self.assertEqual((self.c.labels['playerPortraitID2'],shows['playerPortraitID2']),('large23',True))
+        self.assertEqual(self.c.State.slots[2].currentPortraitID,23)  # the original draws a later player anew
+        self.assertEqual([shows['playerPortraitID%d'%s] for s in (3,4)],[False,False])  # an absent player, an empty seat
+        self.assertIsNone(shows['playerPortraitID1'])
 
     def test_a_player_who_takes_the_seat_of_the_save_replaces_its_line(self):
         self.saved_page(mode='room-host',host=True,me=1)

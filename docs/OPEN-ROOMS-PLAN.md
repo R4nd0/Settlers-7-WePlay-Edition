@@ -1976,3 +1976,19 @@ not join at all.
 
 Fault and cure were seen in games on one PC on 2026-12-26 (two players, four rooms, one with save and reload).
 Open: rooms of three or more with two Golds, two PCs, Internet.
+
+## Pictures of the computer players (2026-12-31, code reading and hidden games; branch `claude/ai-pictures`)
+
+- **Where they were right already (seen):** single player seat page, chooser, loading screen, player bar and session report
+  with the five WePlay AIs (Ubisoft; Gold without its loading screen), and the seat list of a fresh room.
+- **The gap:** the lobby of a loaded save hid the picture of every seat without a present human, so of every computer player,
+  the original ones too, in all three editions. `savedRows` in `mixed_lobby_page.lua` now looks the name of the save up in
+  `MapSetup.GetAINamesListSorted` and sets its picture. Free seats, absent people and unknown names stay without one.
+- **Seen on 2026-12-31** in a hidden three-edition room (Steam host, Ubisoft and Gold guests, Kingfredo as computer player):
+  his picture is in the fresh lobby and in the lobby of the save on all three pages; both matches without a checksum difference.
+  Lab package only, other editions as host not repeated.
+- **Still open:** on the host's page of a save, people who have joined show no picture and no colour before START.
+- **Not ours:** the loading screen of a loaded save shows no players at all, in the original too.
+- **For the next package:** the menu pins move (`65e48d19` to `c70672ce`, Gold `f5dd344b` to `0a25f97e`, with the AI pack
+  `ed284d24` to `cf36e542`, Gold `40ae1cc0` to `d60aa367`). With the released AI pack and NEO mask 115 the catalog digest
+  becomes `fcbea51a...`. It is not in `APPROVED_DIGESTS`: that needs the owner.
