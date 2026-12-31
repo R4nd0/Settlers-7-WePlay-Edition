@@ -101,7 +101,7 @@ inline bool Guards(Crossplay::Edition value){
 inline uintptr_t CallTarget(){return edition==Crossplay::Edition::Gold?reinterpret_cast<uintptr_t>(&GoldStockBridge):reinterpret_cast<uintptr_t>(&HistoryStockBridge);}
 inline void Branch(unsigned char* patch,unsigned char code,uintptr_t at,uintptr_t target){patch[0]=code;const auto delta=static_cast<uint32_t>(target-(at+5));memcpy(patch+1,&delta,4);}
 inline bool Holds(uintptr_t at,unsigned char code,uintptr_t target){
- unsigned char wanted[5];Branch(wanted,code,at,target);return Readable(reinterpret_cast<const void*>(at),5) && !memcmp(reinterpret_cast<const void*>(at),wanted,5);
+ unsigned char wanted[5],found[5];Branch(wanted,code,at,target);return CrossplayGuardedRead::Copy(found,at,5) && !memcmp(found,wanted,5);
 }
 inline bool Installed(Crossplay::Edition value,DWORD thread){
  const auto p=Pin(value);

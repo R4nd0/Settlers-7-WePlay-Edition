@@ -1,5 +1,6 @@
 #pragma once
 #include "crossplay_load_progress_codec.h"
+#include "crossplay_guarded_read.h"
 #include "crossplay_guard_regions.h"
 // Read-only cross-edition logistics binding. No hooks or native calls.
 // Caller must bind the exact supported executable, its authenticated owned world
@@ -14,8 +15,7 @@ struct ErrorScope {DWORD value=GetLastError();~ErrorScope(){SetLastError(value);
 struct World {uint32_t logic=0,main=0,priority=0,transfers=0;};
 struct Request {uint32_t record=0,reservation=0,task=0,id=0,birth=0,priority=0,player=0,group=0,bucket=0,parent_id=0,parent_pointer=0;bool ordinary_request=false;};
 inline bool Word(uintptr_t at,uint32_t& value) {
- if(at<0x10000 || at>UINT32_MAX-3 || !Detail::Readable(reinterpret_cast<const void*>(at),4))return false;
- memcpy(&value,reinterpret_cast<const void*>(at),4);return true;
+ return CrossplayGuardedRead::Word(at,value);
 }
 inline bool Registry(uintptr_t begin_at,uintptr_t end_at,uint32_t id,uint32_t& object) {
  uint32_t begin=0,end=0,identity=0;object=0;

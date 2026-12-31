@@ -1,5 +1,6 @@
 #pragma once
 #include "crossplay_load_progress_codec.h"
+#include "crossplay_guarded_read.h"
 
 // Experimental Gold gameplay arithmetic port. Caller must bind the exact supported
 // executable, admitted fresh-world owner and its already-guarded movement wrapper.
@@ -19,8 +20,7 @@ inline constexpr uintptr_t logic_global=0x10f8354;
 inline bool Guard();
 struct Binding {uint32_t object=0,id=0,registry=0,begin=0;};inline Binding cache[512]{};inline unsigned next_cache=0;
 inline bool Word(uintptr_t at,uint32_t& value) {
- if(at<0x10000 || at>UINT32_MAX-3 || !Detail::Readable(reinterpret_cast<const void*>(at),4))return false;
- memcpy(&value,reinterpret_cast<const void*>(at),4);return true;
+ return CrossplayGuardedRead::Word(at,value);
 }
 inline uint64_t Hash(uintptr_t at,unsigned bytes) {
  if(!Detail::Readable(reinterpret_cast<const void*>(at),bytes))return 0;

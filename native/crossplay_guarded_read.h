@@ -1,0 +1,24 @@
+#pragma once
+#include <windows.h>
+#include <cstdint>
+#include <cstring>
+// Reads game memory inside the simulation. Detail::Readable asks Windows before every read, 0.4 to 0.9 us each; one
+// comparison of two bookings reads about 150 words, a turn makes about 140 comparisons (docs/CORE-PERFORMANCE.md). Here
+// the read itself is tried, and a page that cannot be read answers false as before.
+// Not for stack addresses that are not known to be in use: touching a guard page uses it up.
+namespace CrossplayGuardedRead {
+inline int Filter(DWORD code){
+ return code==EXCEPTION_ACCESS_VIOLATION || code==EXCEPTION_GUARD_PAGE || code==EXCEPTION_IN_PAGE_ERROR?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH;
+}
+inline bool Word(uintptr_t at,uint32_t& value){
+ if(at<0x10000 || at>UINT32_MAX-3)return false;
+ __try{value=*reinterpret_cast<const volatile uint32_t*>(at);return true;}
+ __except(Filter(GetExceptionCode())){return false;}
+}
+// False may leave a part of the bytes in output.
+inline bool Copy(void* output,uintptr_t at,size_t size){
+ if(at<0x10000 || !size || at+size<at)return false;
+ __try{memcpy(output,reinterpret_cast<const void*>(at),size);return true;}
+ __except(Filter(GetExceptionCode())){return false;}
+}
+}
