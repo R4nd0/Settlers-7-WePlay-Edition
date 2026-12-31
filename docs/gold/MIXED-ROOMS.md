@@ -18,7 +18,13 @@ All addresses assume the preferred image base `0x400000`. "U" is Ubisoft History
 
 ## Room and transport
 
-A room has 2 to 8 seats at the transport. The editions may repeat and any edition may host. The original maps have 2 to 4 seats.
+A room has 2 to 8 seats at the transport. The editions may repeat and any edition may host. The original maps have 2 to 4 seats, new maps up to 8; the game itself takes no more than 8 players.
+
+The limit 8 stands in one place per language: `CrossplaySeats::Maximum` (`native/crossplay_seats.h`) and `MAX_MEMBERS` (`tools/installer/lobby_directory.py`). Everything else counts the seats of the map. A lobby opened from the running game starts with 8 seats and keeps as many as the host's map has castles. The parts with a fixed 4 or 2 that remain belong to the older way for two members and are not used by rooms.
+
+Every member sends each turn frame to every other member, and the host PC's broker passes the guests' frames on. With 8 people the host PC sends 49 frames per turn, with 4 people 9.
+
+New maps lie in `WIPMaps\Skirmish`, the original ones in `Maps\Skirmish`. Both are accepted, also in saves.
 
 | Part | Where |
 | --- | --- |
