@@ -1,6 +1,6 @@
 //! Tests against the shipped maps. Set MAPSMITH_MAPS to an unpacked Maps/Skirmish folder; without it
 //! they pass without checking anything, because game files are not part of the repository.
-use crate::{check, map::Map, mirror, mirror::Cut, Axis};
+use crate::{check, map::Map, mirror, mirror::Cut, settle, Axis};
 use std::path::PathBuf;
 
 fn each(test: impl Fn(PathBuf) + Sync) {
@@ -55,5 +55,24 @@ fn a_mirrored_map_equals_its_own_mirror_image() {
             check::rules(&once, &mut errors, &mut warnings);
             assert!(errors.is_empty(), "{folder:?}: {errors:?}");
         }
+    });
+}
+
+#[test]
+fn a_neutral_sector_becomes_a_start() {
+    each(|folder| {
+        let mut map = Map::load(&folder).unwrap();
+        let players = map.castles.len();
+        let towns = check::towns(&map.config);
+        // take the first sector with room for a castle; small maps may have none
+        let neutral: Vec<usize> = (1..64).filter(|&i| map.sectors.list[i].player == 13 && !towns.contains(&i)).collect();
+        let Some(sector) = neutral.into_iter().find(|&i| settle::settle(&mut map, i).is_ok()) else { return };
+        assert_eq!((map.castles.len(), map.sectors.list[sector].player as usize), (players + 1, players + 1));
+        let name = format!("StartStoreHousePlayer{}", players + 1);
+        assert_eq!(map.objects.kinds.iter().flatten().filter(|o| o.script == name).count(), 1);
+        assert!(check::garrisons(&map.config).contains(&(sector, players + 1)));
+        let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+        check::rules(&map, &mut errors, &mut warnings);
+        assert!(errors.is_empty(), "{}: {errors:?}", folder.display());
     });
 }

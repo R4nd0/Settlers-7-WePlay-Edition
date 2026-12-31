@@ -116,6 +116,18 @@ fn round_trip(folder: &Path, map: &Map) -> Res<()> {
     same("SectorData.xml", map.sectors.write().into_bytes())
 }
 
+pub fn objects(map: &Map, sector: usize) -> Value {
+    let mut list = Vec::new();
+    for (kind, objects) in KINDS.iter().zip(&map.objects.kinds) {
+        for o in objects.iter().filter(|o| map.sectors.at_world(o.x, o.y) == sector) {
+            list.push(json!({
+                "kind": kind, "name": o.name, "x": o.x, "y": o.y, "rotation": o.rotation, "end": o.end, "party": o.party, "script": o.script,
+            }));
+        }
+    }
+    json!({ "sector": sector, "objects": list })
+}
+
 pub fn folder(folder: &Path) -> Value {
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned());
     let map = match Map::load(folder) {

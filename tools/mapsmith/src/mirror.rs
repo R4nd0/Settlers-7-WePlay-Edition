@@ -255,7 +255,7 @@ impl Plan {
         let flip = |(x, y): (f32, f32)| if axis == Axis::X { (size - x, y) } else { (x, size - y) };
         let kept: Vec<_> = self.slots.keys().map(|&s| m.castles[s - 1]).collect();
         out.castles = kept.iter().copied().chain(kept.iter().map(|&c| flip(c))).collect();
-        out.info = self.info(m, &out.castles)?;
+        out.info = players_info(m, &out.castles)?;
         out.config = self.config(m)?;
         out.global = m.global.clone();
         for ((_, old), (_, new)) in check::monasteries(&m.global).iter().zip(&self.monasteries) {
@@ -362,18 +362,6 @@ impl Plan {
         }
     }
 
-    fn info(&self, m: &Map, castles: &[(f32, f32)]) -> Res<String> {
-        let list = map::tag(&m.info, "CampOwners").ok_or("Info.xml: no CampOwners")?;
-        let mut players = String::from("\r\n");
-        let profiles: Vec<&str> =
-            map::tags(list, "Player").iter().filter_map(|p| map::tag(p, "AIProfile")).filter(|p| *p != "0").collect();
-        for (i, (x, y)) in castles.iter().enumerate() {
-            let (profile, kind) = if i == 0 { ("0", "Player") } else { (profiles.get((i - 1) % profiles.len().max(1)).copied().unwrap_or("2"), "AI") };
-            players += &format!("   <Player>\r\n    <BlockVersion name=\"Player\" version=\"1\"/>\r\n    <PlayerId>{}</PlayerId>\r\n    <CastlePos>\r\n     <BlockVersion name=\"CastlePos\" version=\"1\"/>\r\n     <X>{x}</X>\r\n     <Y>{y}</Y>\r\n    </CastlePos>\r\n    <AIProfile>{profile}</AIProfile>\r\n    <PlayerType>{kind}</PlayerType>\r\n   </Player>\r\n", i + 1);
-        }
-        Ok(m.info.replacen(list, &(players + "  "), 1))
-    }
-
     fn config(&self, m: &Map) -> Res<String> {
         let section = |name: &str| map::tag(&m.config, name).ok_or(format!("MapConfigData.xml: no {name}"));
         let element = |name: &str, body: &str| format!("  <{name}>{body}</{name}>\r\n");
@@ -382,7 +370,7 @@ impl Plan {
             Ok(text.replacen(&format!("<{name}>{old}</{name}>"), &format!("<{name}>{value}</{name}>"), 1))
         };
 
-        let (points, garrisons, setup) = (section("VictoryPointList")?, section("SectorInfoList")?, section("PlayerSetup")?);
+        let (points, garrisons) = (section("VictoryPointList")?, section("SectorInfoList")?);
         let mut new_points = String::from("\r\n");
         for p in map::tags(points, "VictoryPoint") {
             if map::tag(p, "ProfileName") != Some("TownSector") {
@@ -410,19 +398,34 @@ impl Plan {
                 new_garrisons += &element("SectorInfo", &text);
             }
         }
-        let profiles = map::tag(setup, "AIProfiles").unwrap_or("");
-        let names: Vec<&str> = map::tags(profiles, "Profile").iter().filter_map(|p| map::tag(p, "ProfileName")).collect();
-        let mut new_profiles = String::from("\r\n");
-        for i in 2..=2 * self.castles {
-            let name = names.get((i - 2) % names.len().max(1)).copied().unwrap_or("Profile2");
-            new_profiles += &format!("   <Profile>\r\n    <BlockVersion name=\"Profile\" version=\"1\"/>\r\n    <ProfileName>{name}</ProfileName>\r\n    <CastleSlot>{i}</CastleSlot>\r\n    <Team>{i}</Team>\r\n   </Profile>\r\n");
-        }
-        let new_setup = set(setup, "AIProfiles", new_profiles + "  ")?;
-        Ok(m.config
-            .replacen(points, &(new_points + " "), 1)
-            .replacen(garrisons, &(new_garrisons + " "), 1)
-            .replacen(setup, &new_setup, 1))
+        let config = m.config.replacen(points, &(new_points + " "), 1).replacen(garrisons, &(new_garrisons + " "), 1);
+        player_profiles(&config, 2 * self.castles)
     }
+}
+
+/// Info.xml with these castles, the first one for the player.
+pub fn players_info(m: &Map, castles: &[(f32, f32)]) -> Res<String> {
+    let list = map::tag(&m.info, "CampOwners").ok_or("Info.xml: no CampOwners")?;
+    let mut players = String::from("\r\n");
+    let profiles: Vec<&str> =
+        map::tags(list, "Player").iter().filter_map(|p| map::tag(p, "AIProfile")).filter(|p| *p != "0").collect();
+    for (i, (x, y)) in castles.iter().enumerate() {
+        let (profile, kind) = if i == 0 { ("0", "Player") } else { (profiles.get((i - 1) % profiles.len().max(1)).copied().unwrap_or("2"), "AI") };
+        players += &format!("   <Player>\r\n    <BlockVersion name=\"Player\" version=\"1\"/>\r\n    <PlayerId>{}</PlayerId>\r\n    <CastlePos>\r\n     <BlockVersion name=\"CastlePos\" version=\"1\"/>\r\n     <X>{x}</X>\r\n     <Y>{y}</Y>\r\n    </CastlePos>\r\n    <AIProfile>{profile}</AIProfile>\r\n    <PlayerType>{kind}</PlayerType>\r\n   </Player>\r\n", i + 1);
+    }
+    Ok(m.info.replacen(list, &(players + "  "), 1))
+}
+
+/// MapConfigData.xml with computer players for the slots from 2 on.
+pub fn player_profiles(config: &str, players: usize) -> Res<String> {
+    let old = map::tag(config, "AIProfiles").ok_or("MapConfigData.xml: no AIProfiles")?;
+    let names: Vec<&str> = map::tags(old, "Profile").iter().filter_map(|p| map::tag(p, "ProfileName")).collect();
+    let mut new = String::from("\r\n");
+    for i in 2..=players {
+        let name = names.get((i - 2) % names.len().max(1)).copied().unwrap_or("Profile2");
+        new += &format!("   <Profile>\r\n    <BlockVersion name=\"Profile\" version=\"1\"/>\r\n    <ProfileName>{name}</ProfileName>\r\n    <CastleSlot>{i}</CastleSlot>\r\n    <Team>{i}</Team>\r\n   </Profile>\r\n");
+    }
+    Ok(config.replacen(&format!("<AIProfiles>{old}<"), &format!("<AIProfiles>{new}  <"), 1))
 }
 
 fn shared_party(party: i32) -> i32 {
@@ -449,7 +452,7 @@ fn other_hand(name: &str) -> String {
 }
 
 /// Copies the files that stay as they are and writes the rest.
-pub fn save(source: &Path, m: &Map, cut: Cut, target: &Path) -> Res<()> {
+pub fn save(source: &Path, m: &Map, cut: Option<Cut>, target: &Path) -> Res<()> {
     if target.exists() {
         return Err(format!("{} exists already", target.display()));
     }
@@ -461,7 +464,10 @@ pub fn save(source: &Path, m: &Map, cut: Cut, target: &Path) -> Res<()> {
         }
     }
     let blocking = [&map::BLOCKING[..], &m.blocking].concat();
-    let picture = minimap(&map::read(source, "Minimap.dds")?, cut)?;
+    let mut picture = map::read(source, "Minimap.dds")?;
+    if let Some(cut) = cut {
+        picture = minimap(&picture, cut)?;
+    }
     let files: [(&str, Vec<u8>); 10] = [
         ("TerrainData.bin.gz", m.terrain.write()),
         ("SectorData.xml", m.sectors.write().into_bytes()),

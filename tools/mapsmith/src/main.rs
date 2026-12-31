@@ -7,6 +7,7 @@ mod objects;
 mod render;
 mod scenery;
 mod sectors;
+mod settle;
 mod terrain;
 #[cfg(test)]
 mod tests;
@@ -44,10 +45,12 @@ impl Axis {
 }
 
 const USAGE: &str = "mapsmith inspect <map>
+mapsmith objects <map> <sector>                      everything that stands in a sector
 mapsmith check <map>...
 mapsmith render <map> <out.png>
 mapsmith survey <map>...                             mirror cuts that work, best first
-mapsmith mirror <map> <new map> <x|y> <low|high>     keep one half, mirror it into the other";
+mapsmith mirror <map> <new map> <x|y> <low|high>     keep one half, mirror it into the other
+mapsmith settle <map> <new map> <sector>...          make neutral sectors to starts of further players";
 
 fn load_all(folders: &[&str]) -> Res<Vec<Map>> {
     std::thread::scope(|s| {
@@ -82,7 +85,7 @@ fn mirror_map(folder: &str, target: &str, axis: &str, keep: &str) -> Res<(Value,
     };
     let map = Map::load(Path::new(folder))?;
     let plan = mirror::plan(&map, cut)?;
-    mirror::save(Path::new(folder), &plan.build(&map)?, cut, Path::new(target))?;
+    mirror::save(Path::new(folder), &plan.build(&map)?, Some(cut), Path::new(target))?;
     let report = check::folder(Path::new(target));
     let good = report["errors"].as_array().is_some_and(|e| e.is_empty());
     Ok((json!({ "written": target, "plan": plan.summary(&map), "check": report }), good))
@@ -92,6 +95,10 @@ fn run(args: &[String]) -> Res<(Value, bool)> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
         ["inspect", folder] => Ok((check::inspect(&Map::load(Path::new(folder))?), true)),
+        ["objects", folder, sector] => {
+            let sector = sector.parse().map_err(|_| "the sector is a number")?;
+            Ok((check::objects(&Map::load(Path::new(folder))?, sector), true))
+        }
         ["check", ref folders @ ..] if !folders.is_empty() => {
             let mut good = true;
             let results: Vec<Value> = std::thread::scope(|s| {
@@ -110,6 +117,16 @@ fn run(args: &[String]) -> Res<(Value, bool)> {
         }
         ["survey", ref folders @ ..] if !folders.is_empty() => Ok((survey(folders)?, true)),
         ["mirror", folder, target, axis, keep] => mirror_map(folder, target, axis, keep),
+        ["settle", folder, target, ref sectors @ ..] if !sectors.is_empty() => {
+            let mut map = Map::load(Path::new(folder))?;
+            for sector in sectors {
+                settle::settle(&mut map, sector.parse().map_err(|_| "a sector is a number")?)?;
+            }
+            mirror::save(Path::new(folder), &map, None, Path::new(target))?;
+            let report = check::folder(Path::new(target));
+            let good = report["errors"].as_array().is_some_and(|e| e.is_empty());
+            Ok((json!({ "written": target, "players": map.castles.len(), "check": report }), good))
+        }
         _ => Err(USAGE.into()),
     }
 }

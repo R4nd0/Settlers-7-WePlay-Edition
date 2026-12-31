@@ -37,10 +37,12 @@ No public editor and no description of the Settlers 7 map files was found (searc
 cargo build --release --manifest-path tools/mapsmith/Cargo.toml
 
 mapsmith inspect <map>                               sectors, camps, deposits, neighbours
+mapsmith objects <map> <sector>                      everything that stands in a sector
 mapsmith check <map>...                              rules below, and an unchanged round trip
 mapsmith render <map> <out.png>                      overview picture
 mapsmith survey <map>...                             mirror cuts that work, best first
 mapsmith mirror <map> <new map> <x|y> <low|high>     keep one half, mirror it into the other
+mapsmith settle <map> <new map> <sector>...          make neutral sectors to starts of further players
 python tools/mapsmith/pack.py Maps.bba new-Maps.bba <new map>...
 ```
 
