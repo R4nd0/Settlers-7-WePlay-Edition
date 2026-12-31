@@ -80,6 +80,9 @@ python tools/mapsmith/pack.py Maps.bba new-Maps.bba <new map>...
 nothing, and it does not write into a folder that exists. It needs no network and no Visual C++ runtime, so the players' PCs can
 build the maps from their own `Maps.bba`.
 
+For a release build the program with `python tools/mapsmith/build_release.py <folder>`. It links the C runtime in, removes the paths of the
+building PC from the program and stops if one is left. The program itself is never committed.
+
 A map is an unpacked folder `Maps/Skirmish/<name>` of `Maps.bba`. Unpacked and new maps belong below `work/`: they contain
 game data and are never committed. Names of new maps start with `WP_` and are plain ASCII with less than 32 characters. The recommended
 game stands in brackets in the title only.
