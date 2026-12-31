@@ -33,6 +33,7 @@ Start with [development](DEVELOPMENT.md): folders, build, tests, rules. Then one
 | **Launcher and installation** | [launcher](launcher/LAUNCHER.md) · [installation and updates](launcher/INSTALL-AND-UPDATE.md) · [platform independence](PLATFORM-STANDALONE.md) (German) · [Discord](DISCORD-INTEGRATION.md) |
 | **Tests** | [laboratory](launcher/LAB.md) · [lessons from the release notes](launcher/HISTORY-NOTES.md) (faults that could come back) |
 | **Releases** | [channels](RELEASE-CHANNELS.md) · [signed updates](UPDATES.md) · [reload gate](RC4-RELOAD-RELEASE-GATE.md) |
+| **New maps** | [new multiplayer maps](MAPS.md): decision, map file formats, `tools/mapsmith` |
 | **Computer opponents** | [the game's AI and logistics](ai/ENGINE-AI.md) · [the five WePlay AIs](ai/WEPLAY-AIS.md) · [release of the AI pack](WEPLAY-AIS-RELEASE.md) · [Lua tools](ai/LUA-TOOLS.md) |
 
 A fault you have seen before? Look first in [desyncs and crashes](network/DESYNC-AND-CRASHES.md) and

@@ -1,0 +1,17 @@
+[package]
+name = "mapsmith"
+version = "0.1.0"
+edition = "2021"
+description = "Reads, checks and builds Settlers 7 map folders"
+publish = false
+
+[dependencies]
+png = "0.17"
+roxmltree = "0.20"
+serde_json = "1"
+
+[profile.release]
+debug = false
+
+[profile.dev]
+opt-level = 2
