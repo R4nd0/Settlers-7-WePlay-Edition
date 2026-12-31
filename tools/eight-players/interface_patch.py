@@ -191,14 +191,20 @@ def ranking(script):
                           f'l["ui"]["setSize"](weplayPole,{m[1]},{m[2]}+170)l["ui"]["setPosition"](weplayPole,0,-170)end ')
 
 
-def victory_points(script, table):
-    # The podium has five steps; one more to the left and right each time, the last ones lower.
-    def step(rank, x):
-        texture, (u, v, w, h) = ('gui_01', (1166, 1081, 47, 19)) if rank == 6 else ('wp_colours', table[0, 'rank', rank])
-        return (f'[{rank - 1}]={{["x"]={x},["y"]=30,["playerBack"]={{["name"]="gui_lines2",["u"]=0,["v"]=0,["w"]=69,["h"]=60,}},'
-                f'["number"]={{["name"]="{texture}",["u"]={u},["v"]={v},["w"]={w},["h"]={h},}}}},')
-    steps = step(6, -283) + step(7, 307) + step(8, -369)
-    script.once(r'\["rankPositionValues"\]=\{(?=\[0\]=)', lambda m: m[0] + steps)
+def victory_points(script):
+    # The podium has five steps, and there is no room for more between the buttons: from six players on all stand in one
+    # row, the first one left, with the flag below the portrait instead of the step. The game still asks for every step.
+    script.once(r'\["rankPositionValues"\]=\{(\[0\]=\{.*?\}\},)(?=\[1\]=)', lambda m: (
+        '["rankPositionValues"]={' + ''.join(m[1].replace('[0]=', f'[{rank}]=', 1) for rank in (5, 6, 7)) + m[1]))
+    script.once(r'(?<=\["criteriaNrLabel"\]=nil,\})(?=local \w=function\(\)local \w=\w\["colorText"\])',
+                lambda m: 'local weplayRow=#l["player"]["getActivePlayers"]() weplayRow=weplayRow>5 and weplayRow ')
+    script.once(r'(l\["ui"\]\["setPosition"\]\(o\["frame"\],\w\["x"\],\w\["y"\],l\["UI"\]\["Anchor"\]\["Top"\],'
+                r'l\["UI"\]\["Anchor"\]\["Center"\]\))(?=end)', lambda m: (
+        m[1] + 'if weplayRow then l["ui"]["show"](o["back"],false)l["ui"]["show"](o["rankNr"],false)'
+        'l["ui"]["setPosition"](o["frame"],13+76*(o["playerElement"]["rank"]-(weplayRow-1)/2),-65,'
+        'l["UI"]["Anchor"]["Top"],l["UI"]["Anchor"]["Center"])end '))
+    script.once(r'\{\["x"\]=50,\["y"\]=12\}', lambda m: '{["x"]=weplayRow and 8 or 50,["y"]=weplayRow and 62 or 12}')
+    script.once(r'\{\["x"\]=70,\["y"\]=-20\}', lambda m: '{["x"]=weplayRow and 28 or 70,["y"]=weplayRow and 30 or -20}')
 
 
 def statistics(script):
@@ -262,7 +268,7 @@ def build(raw, table):
     change('Script/local/menu/panel/tradeBoard.lua', trade_board)
     change('Script/local/menu/panel/loadingScreen.lua', loading_screen)
     change('Script/local/menu/panel/game/ranking.lua', ranking)
-    change('Script/local/menu/panel/victoryPoints.lua', lambda script: victory_points(script, table))
+    change('Script/local/menu/panel/victoryPoints.lua', victory_points)
     change('Script/local/menu/panel/game/statisticsTemplate.lua', statistics)
     change('Script/local/menu/panel/gameEnd.lua', game_end)
     change(MENU + 'commonStatics.lua', common_statics)

@@ -85,27 +85,6 @@ def recolour(six):
     return orange, white
 
 
-# The rank numbers I to VI stand in gui_01; VII and VIII are put together from V with II and III.
-RANK_SIZE, RANK_FIVE, RANKS = (47, 19), 1119, {7: 978, 8: 1025}
-RANK_ROW = 1081
-
-
-def rank_number(rows, second):
-    w, h = RANK_SIZE
-    def glyph(u):
-        used = [x for x in range(u, u + w) if any(rows[RANK_ROW + y][x * 4 + 3] for y in range(h))]
-        return range(used[0], used[-1] + 1)
-    columns = [*glyph(RANK_FIVE), *glyph(second)][:w]
-    left = (w - len(columns)) // 2
-    result = []
-    for y in range(h):
-        row = bytearray(w * 4)
-        for at, x in enumerate(columns, left):
-            row[at * 4:at * 4 + 4] = rows[RANK_ROW + y][x * 4:x * 4 + 4]
-        result.append(row)
-    return result
-
-
 def layout():
     """{(colour, key, size): (u, v, w, h)}, rows from tall to flat with two pixels between."""
     table, x, y, tall = {}, 0, 0, 0
@@ -115,17 +94,14 @@ def layout():
                 x, y, tall = 0, y + tall + 2, 0
             table[colour, key, size] = (x, y, w, h)
             x, tall = x + w + 2, max(tall, h)
-    top = y + tall + 2
-    for at, rank in enumerate(RANKS):
-        table[0, 'rank', rank] = (at * (RANK_SIZE[0] + 2), top, *RANK_SIZE)
-    return table, top + RANK_SIZE[1]
+    return table, y + tall
 
 
 def build(sheet):
     """sheet(name) returns the bytes of Graphics/Textures/GUI/<name>.png."""
     table, height = layout()
     page = [bytearray(WIDTH * 4) for _ in range(height + 3 & ~3)]
-    needed = {'gui_01': RANK_ROW + RANK_SIZE[1]}
+    needed = {}
     for _, _, name, _, h, six in places():
         needed[name] = max(needed.get(name, 0), max(v for _, v in six) + h)
     sheets = {name: decode(sheet(name), rows) for name, rows in needed.items()}
@@ -135,8 +111,4 @@ def build(sheet):
             for colour, row in zip((7, 8), result):
                 u, v, _, _ = table[colour, key, size]
                 page[v + line][u * 4:(u + w) * 4] = row
-    for rank, second in RANKS.items():
-        u, v, w, _ = table[0, 'rank', rank]
-        for line, row in enumerate(rank_number(sheets['gui_01'], second)):
-            page[v + line][u * 4:(u + w) * 4] = row
     return encode(WIDTH, page), table
