@@ -316,7 +316,7 @@ The transferred stream is the uncompressed `SaveGame.s7` member, not the archive
 
 ## Loading a saved match
 
-**Who sits where.** `crossplay_saved_players.h` reads the 25 saved rows (prefix version 8). Kind 1 with controller 3 is a human. A person gets the seat with the same name, everybody else the first free one. The offer appears only when all human seats of the save are taken. Teams, computer profiles, difficulty and "peaceful" come from the save, not from lobby defaults. Gold shows saved computer players as state 4 with Ready 1.
+**Who sits where.** `crossplay_saved_players.h` reads the 25 saved rows (prefix version 8). Kind 1 with controller 3 is a human. The table ends with one row of kind 8 per seat of the map: 21 to 24 for four seats, 17 to 24 for eight. A person gets the seat with the same name, everybody else the first free one. The offer appears only when all human seats of the save are taken. Teams, computer profiles, difficulty and "peaceful" come from the save, not from lobby defaults. Gold shows saved computer players as state 4 with Ready 1.
 
 **Start.** `SessionStarted` can arrive without a save name. The menu script then asks the native context and calls `StartMPSaveGame` with the slot number. Otherwise a fresh map starts.
 
@@ -365,6 +365,8 @@ One PC, loopback, Monhaim Valley, turns of 100 ms, original replay checksums, no
 | NEO7: Gold host with Ubisoft, two computer players / after save and reload | 20,104 / 1,512 |
 | rc4.23-dev.1: Steam host with Gold, two computer players, NEO7 | 24,017 |
 | rc4.23-dev.1: Gold host with Ubisoft and Steam, NEO7 / after save and reload | 6,135 / 1,756 |
+| 6 seats, WP_Two Mesas: Ubisoft host with Steam and Gold / Steam host after a guest left and after a reload | 600 / 1,209 |
+| 8 seats, WP_Four Volcanoes: Steam host with five computer players / Gold host with four, after save and reload | 600 / 1,126 |
 | Same pairs after a reload | 440 / 477 |
 | Same pairs, second reload | 1,824 / 2,220 |
 | Three editions and one computer player, Steam host: fresh / with saving / reload | 207 / 252 / 357 |
