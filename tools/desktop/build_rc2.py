@@ -17,8 +17,8 @@ import compatibility as content
 import install
 
 RELEASE_GUIDE = REPO/'docs/RC4.23-DEV.1-RELEASE-NOTES.md'
-RELEASE_TAG = 'rc4.23-dev.1'
-UPDATE_SEQUENCE = 91
+RELEASE_TAG = 'rc4.23-dev.2'
+UPDATE_SEQUENCE = 92
 UPDATE_CHANNEL = 'preview'
 # Version of NEO logistics in History-only rooms: NeoWireVersion in native/neo_logistics_wire.inc (NEO7).
 NEO_WIRE_REVISION = 7

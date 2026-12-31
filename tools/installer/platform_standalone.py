@@ -117,12 +117,12 @@ HISTORY_SMOOTH_LOD = '04bc2496946d506770e0721263f09788e68d03603a75fa42cc7b24fa97
 HISTORY_SCARCE_GOODS = '316d7fe4312c1a58472e153ad77bb3b5dd7516592c1a514e2a9edea023c5407c'
 # Hooks read game memory guarded instead of asking Windows before every read (list comparison, room readiness, movement;
 # docs/CORE-PERFORMANCE.md), and transport bookings whose order is gone sort alike in Gold and History (NEO feature mask 115).
-# One adapter for Ubisoft and Steam. Clean build of the native tree of 13d57aa9 at G:/Claude/Projects/Weplay/adapter-build-fastcmp
-# with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4 -CrossplayRoom -GameDirectory -NeoLogistics (three builds, same
-# hash). One-PC lab fastmove1: Ubisoft and Gold with this pair as guests of a Steam host with the build before it (53005895),
-# NEO on, one AI, save and reload, equal turn records. Not played yet: a Steam copy with this file, and either file as host.
-# Owner approved in chat 2026-12-31 for the next Development release.
-HISTORY_GUARDED_READ = '577a29b9eada95675416f55b6aa5fecc6973daa6c675382e8b7b5b564a698a0b'
+# Rooms, saves and player colours for up to eight seats (docs/EIGHT-PLAYERS-PLAN.md).
+# One adapter for Ubisoft and Steam. Built from the native tree of c1854589 at G:/Claude/Projects/Weplay/eight/build
+# with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4 -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same
+# hash). One-PC lab: rooms with six and eight seats, Ubisoft, Steam and Gold as host, computer players, save and reload, equal
+# turn records. It replaces 577a29b9, which was never in a public package. Owner approved in chat 2026-12-31 for rc4.23-dev.2.
+HISTORY_GUARDED_READ = 'a34d704f24227150422f55223051285345946af1d47efe8a2fd0ab933b936108'
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
                 (False,True):'393b1cb398b09c47aa93839b512222afdb7375dbe31e373fd6dad2c91ccf895a',
@@ -223,10 +223,10 @@ GOLD_TURN_START = 'ea1db6e7d887d88fb5fcfbd7421174aac09f9ef410733128d10844389d19c
 # the same folder with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom (three builds, same hash). It replaces
 # ef41ec1e, which was never in a public package. Approval: as HISTORY_SCARCE_GOODS.
 GOLD_SCARCE_GOODS = '15e1add6f387a669e0b6a9e243f48bc1d71a8e0bbf092b37a77a140eb11403b5'
-# Same reads and sorting rule as HISTORY_GUARDED_READ for Gold; its movement hooks take 0.2 instead of 5 ms per turn. Clean
-# build in the same folder with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom (three builds, same hash).
-# Lab and approval: as HISTORY_GUARDED_READ.
-GOLD = '286042fec5cd9146ae0acb3f16219c1129a556e44425fc9beb7437f1187ada31'
+# Same reads, sorting rule and seats as HISTORY_GUARDED_READ for Gold; its movement hooks take 0.2 instead of 5 ms per turn. Built
+# in the same folder with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom (two builds, same hash). It replaces
+# 286042fe, which was never in a public package. Lab and approval: as HISTORY_GUARDED_READ.
+GOLD = '7cb73a8c5da7166f635c79aa18c9da01e5a1ba6d7a8a156a7f82d5fd57b04bf8'
 # These adapters know the switches of on12_pipeline.SMOOTH_LOD; the launcher sets them for no other.
 SMOOTH_LOD_ADAPTERS = frozenset((HISTORY_GUARDED_READ,HISTORY_SCARCE_GOODS,HISTORY_SMOOTH_LOD, GOLD_SCARCE_GOODS,GOLD_TURN_START,GOLD_SAVED_TASKS,GOLD_SMOOTH_LOD, GOLD))
 # Adapters that carry bind-room (late room binding); a plain start of these may take a room later.
