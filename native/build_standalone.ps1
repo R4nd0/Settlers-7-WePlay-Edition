@@ -40,8 +40,15 @@ try {
         '/Fe:standalone_entry_fixture.dll','/link','/EXPORT:WePlayInitializeStandalone=_WePlayInitializeStandalone@4')
     Compile-Standalone @((Join-Path $source 'standalone_entry_fixture.cpp'),'/Fe:standalone_entry_fixture.exe')
     }
-    Compile-Standalone @((Join-Path $source 'standalone_network_policy.cpp'),(Join-Path $source 'standalone_peer_policy.cpp'),(Join-Path $source 'standalone_image.cpp'),
-        '/Fe:weplay_network_policy.exe','/link','fwpuclnt.lib','bcrypt.lib','advapi32.lib','rpcrt4.lib')
+    # The released helper says what it is (version resource, manifest) and carries no code of the game adapters.
+    # It runs elevated: DLLs come from System32 only.
+    # The C runtime comes from Windows (ucrtbase.dll, part of Windows 10 and later) instead of a copy inside the program.
+    & rc.exe /nologo /fo weplay_network_policy.res (Join-Path $source 'weplay_network_policy.rc')
+    if ($LASTEXITCODE -ne 0) { throw 'Network helper resource failed.' }
+    Compile-Standalone @('/DS7_STANDALONE_DIGEST_ONLY',(Join-Path $source 'standalone_network_policy.cpp'),(Join-Path $source 'standalone_peer_policy.cpp'),(Join-Path $source 'standalone_image.cpp'),
+        '/Fe:weplay_network_policy.exe','/link','weplay_network_policy.res','fwpuclnt.lib','bcrypt.lib','advapi32.lib','rpcrt4.lib',
+        '/NODEFAULTLIB:libucrt.lib','/DEFAULTLIB:ucrt.lib','/OPT:REF','/OPT:ICF',
+        '/DYNAMICBASE','/NXCOMPAT','/DEPENDENTLOADFLAG:0x800','/MANIFEST:EMBED',"/MANIFESTUAC:level='asInvoker' uiAccess='false'")
     Compile-Standalone @('/DS7_NETWORK_POLICY_LIBRARY',(Join-Path $source 'standalone_peer_policy_tests.cpp'),
         (Join-Path $source 'standalone_network_policy.cpp'),(Join-Path $source 'standalone_image.cpp'),
         '/Fe:standalone_peer_policy_tests.exe','/link','fwpuclnt.lib','bcrypt.lib','advapi32.lib','rpcrt4.lib',

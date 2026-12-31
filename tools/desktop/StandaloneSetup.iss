@@ -195,7 +195,7 @@ begin
     ShowPreparing(CustomMessage('UpdateStatusPackage'));
     if Result = '' then
       try
-        if not ExtractVerifiedPackage then Result := CustomMessage('PackageFailed');
+        if not ExtractVerifiedPackage then Result := PackageFailureText;
       except Result := CustomMessage('PackageFailed'); end;
     exit;
   end;
@@ -204,7 +204,7 @@ begin
     ShowPreparing(CustomMessage('UpdateStatusPackage'));
     if Result = '' then
       try
-        if not ExtractVerifiedPackage then Result := CustomMessage('PackageFailed');
+        if not ExtractVerifiedPackage then Result := PackageFailureText;
       except Result := CustomMessage('PackageFailed'); end;
     exit;
   end;
@@ -240,7 +240,7 @@ begin
   if Result = '' then ShowPreparing(CustomMessage('UpdateStatusPackage'));
   if Result = '' then
     try
-      if not ExtractVerifiedPackage then Result := CustomMessage('PackageFailed');
+      if not ExtractVerifiedPackage then Result := PackageFailureText;
     except Result := CustomMessage('PackageFailed'); end;
 end;
 

@@ -14,6 +14,13 @@ import stat
 import sys
 
 
+HELPER='weplay_network_policy.exe'
+
+
+class HelperBlocked(ValueError):
+    """An antivirus program took the network helper or refuses access to it."""
+
+
 def plain(path):
     path=Path(os.path.abspath(path))
     for part in (path,*path.parents):
@@ -60,8 +67,13 @@ def verify(package,expected):
                 elif path.is_file():
                     relative=path.relative_to(package).as_posix().lower()
                     if relative in actual or len(actual)>=30000:raise ValueError('Duplicate package entry')
-                    actual[relative]=digest(path)
+                    try:actual[relative]=digest(path)
+                    except OSError as error:
+                        if path.name.lower()==HELPER:raise HelperBlocked('Network helper is blocked') from error
+                        raise
                 else:raise ValueError('Invalid package file')
+    if any(name.endswith('/'+HELPER) and name not in actual for name in value['files']):
+        raise HelperBlocked('Network helper is missing')
     if actual!=value['files']:raise ValueError('Staged package is incomplete or modified')
     sys.path.insert(0,str(package/'Tools/installer'))
     import install
@@ -184,7 +196,8 @@ def main():
             print('Verified complete staged package')
         return 0
     except (OSError,ValueError,TypeError,KeyError,ImportError) as error:
-        print('Package check failed: '+str(error));return 2
+        # Setup names the antivirus program for code 3.
+        print('Package check failed: '+str(error));return 3 if isinstance(error,HelperBlocked) else 2
 
 
 if __name__=='__main__':raise SystemExit(main())

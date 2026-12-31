@@ -112,7 +112,7 @@ class NetworkIsolationDiagnosticsTests(unittest.TestCase):
         folder=Path(__file__).resolve().parents[1]/'tools/desktop'
         for language in ('de','en'):
             strings=json.loads((folder/f'Strings.{language}.json').read_text(encoding='utf-8-sig'))
-            for code in ('network_isolation_cloud_path','network_isolation_unavailable'):
+            for code in ('network_isolation_cloud_path','network_isolation_unavailable','network_helper_blocked'):
                 self.assertTrue(strings.get(code),language+' '+code)
 
 

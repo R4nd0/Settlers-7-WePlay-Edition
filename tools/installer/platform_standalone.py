@@ -1,4 +1,5 @@
 """Fingerprint-bound, platform-independent Windows runtime and portable profile."""
+import errno
 import json
 from pathlib import Path
 import re
@@ -237,7 +238,12 @@ POLICY_REFRESH_V1 = '48f32b7461648bf04c9b990a1cc1261f3087c471381aeb2263081d352ef
 POLICY_PEER_LEASE_V1 = '2a9287059240198819a52865fe7ad329b989888e9723e5024fc2a7ad7dffcd83'
 POLICY_PEER_GRANTS_V1 = 'c40a3f55a2713ff18ae65fb8bb2ec4724c7ae7643d451d5033107d11cd48af51'
 # Accepts WePlay's own WFP sublayer whatever weight Windows reports (code 13 report, 2026-12-07).
-POLICY = '964801bad3d46d03c07ad3f7012fdbf7fa365b5ac29bf55e765fe377debf5979'
+POLICY_SUBLAYER_V1 = '964801bad3d46d03c07ad3f7012fdbf7fa365b5ac29bf55e765fe377debf5979'
+# Same filters and commands; version resource, manifest, the C runtime of Windows and no code of the game adapters
+# (antivirus detections, docs/launcher/LAUNCHER.md). Clean git-archive build of 47df3d0f at
+# G:/Claude/Projects/Weplay/helper-build-47df3d0f-a with build_standalone.ps1 -Target PolicyTests (two builds in two
+# folders, same hash). Elevated run of every command in Windows Sandbox passed. Owner approved in chat 2026-12-31.
+POLICY = '0ff7a12b1b943a383d29f7a234f44367419d18711c82714f0d7f9931463bdb47'
 POLICY_FILE = 'Launcher/weplay_network_policy.exe'
 PAYLOAD = {'steam_api.dll': STEAM_API, 'mss32.dll': MILES_GATE, 'weplay_network_policy.exe': POLICY}
 
@@ -259,6 +265,45 @@ class NetworkPolicyError(RuntimeError):
         self.code = code
         self.winerror = winerror
         self.reason = reason
+
+
+class NetworkHelperError(NetworkPolicyError, ValueError):
+    """The network helper is gone or Windows refuses to open it, as after an antivirus detection.
+
+    Also a ValueError: a copy without its helper was always reported as one.
+    """
+    def __init__(self, winerror):
+        super().__init__('network_helper_blocked',
+                         'Der WePlay-Netzhelfer fehlt oder wird von einem Virenscanner blockiert.', winerror)
+
+
+# ERROR_VIRUS_INFECTED, ERROR_VIRUS_DELETED. Python's open() reports the first one only as EINVAL.
+BLOCKED_BY_ANTIVIRUS = (225, 226)
+
+
+def require_helper(helper):
+    """Name a missing or blocked helper before a hash check calls the copy changed."""
+    try:
+        with content.plain(helper).open('rb') as stream:
+            stream.read(1)
+    except FileNotFoundError as error:
+        raise NetworkHelperError(2) from error
+    except OSError as error:
+        number = getattr(error, 'winerror', None) or error.errno
+        if number in (errno.EINVAL, *BLOCKED_BY_ANTIVIRUS):
+            raise NetworkHelperError(number) from error
+        raise
+
+
+def run_helper(helper, action, executable, **options):
+    try:
+        return subprocess.run([str(helper), action, str(executable)], capture_output=True, **options)
+    except OSError as error:
+        if isinstance(error, FileNotFoundError):
+            raise NetworkHelperError(2) from error
+        if getattr(error, 'winerror', None) in BLOCKED_BY_ANTIVIRUS:
+            raise NetworkHelperError(error.winerror) from error
+        raise
 
 
 def policy_reason(output):
@@ -302,7 +347,7 @@ def require_scopable(executable):
 
 
 def policy_pins(*, refresh=False):
-    current = (POLICY,POLICY_PEER_GRANTS_V1,POLICY_PEER_LEASE_V1,POLICY_REFRESH_V1)
+    current = (POLICY,POLICY_SUBLAYER_V1,POLICY_PEER_GRANTS_V1,POLICY_PEER_LEASE_V1,POLICY_REFRESH_V1)
     return current if refresh else (*current,POLICY_V1)
 
 
@@ -383,6 +428,7 @@ def load(root):
     expected_adapter=value['files'].get(adapter_name)
     if expected_adapter not in adapter_pins(gold=gold):
         raise ValueError('Ungeprüftes Standalone-Adapterprofil.')
+    require_helper(root/POLICY_FILE)
     expected_policy=value['files'].get(POLICY_FILE)
     if expected_policy not in policy_pins():
         raise ValueError('Die Standalone-Laufzeit ist unvollständig oder ungeprüft.')
@@ -482,7 +528,7 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
         raise ValueError('crossplay_configuration_invalid')
     helper=root/POLICY_FILE
     require_scopable(executable)
-    result=subprocess.run([str(helper),'check',str(executable)],capture_output=True,timeout=15)
+    result=run_helper(helper,'check',executable,timeout=15)
     if result.returncode and lan is None:
         print('Windows-Netzisolation für diese Kopie wird eingerichtet ...',flush=True)
         configure(root,'install')
@@ -616,8 +662,8 @@ def configure(root, action='install', elevate=True):
         raise ValueError('Unbekannte Netzisolationsaktion.')
     helper = root/POLICY_FILE
     if action != 'remove':require_scopable(executable)
-    result = subprocess.run([str(helper), action, str(executable)], timeout=30,capture_output=True,
-                            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    result = run_helper(helper, action, executable, timeout=30,
+                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if result.returncode == 5 and action in ('install','remove','refresh'):
         if not elevate:raise PermissionError('cleanup_permission')
         import network_elevation
@@ -644,8 +690,8 @@ def diagnose(root):
         root = content.plain(root)
         _, executable, _ = load(root)
         require_scopable(executable)
-        result = subprocess.run([str(root/POLICY_FILE), 'check', str(executable)], timeout=30, capture_output=True,
-                                creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        result = run_helper(root/POLICY_FILE, 'check', executable, timeout=30,
+                            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     except NetworkPolicyError as error:
         return error
     except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):

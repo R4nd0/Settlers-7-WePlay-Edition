@@ -5,6 +5,7 @@ var
   PackagePublished: Boolean;
   PackagePrepared: Boolean;
   PackageVerifierReady: Boolean;
+  PackageHelperBlocked: Boolean;
   PackageRetained: TArrayOfString;
 
 function PackageFileAttributes(Path: String): LongWord;
@@ -166,6 +167,13 @@ begin
   PackagePrepared := Result;
 end;
 
+{ check_package.py returns 3 when the network helper is gone or blocked. }
+function PackageFailureText: String;
+begin
+  if PackageHelperBlocked then Result := CustomMessage('PackageHelperBlocked')
+  else Result := CustomMessage('PackageFailed');
+end;
+
 function ExtractVerifiedPackage: Boolean;
 var App, Python, Helper, Expected: String;
     TemporaryPackage: String;
@@ -173,6 +181,7 @@ var App, Python, Helper, Expected: String;
 begin
   Result := False;
   PackageVerifierReady := False;
+  PackageHelperBlocked := False;
   App := ExpandConstant('{app}');
   ExtractTemporaryFile('WePlay-Package-Check.py');
   ExtractTemporaryFile('WePlay-New-Package.json');
@@ -192,6 +201,7 @@ begin
   for I := 0 to GetArrayLength(Output.StdOut) - 1 do Log(Output.StdOut[I]);
   for I := 0 to GetArrayLength(Output.StdErr) - 1 do Log(Output.StdErr[I]);
   Result := Started and (ResultCode = 0) and not Output.Error;
+  PackageHelperBlocked := Started and (ResultCode = 3);
   PackageVerifierReady := Result;
 end;
 

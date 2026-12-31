@@ -242,8 +242,12 @@ def package_manifest(root):
         raise ValueError('Unbekannte Discord-Verzeichnisversion.')
     for capability in ('update_patcher','achievement_notifications_disabled','cartographer_context','windows_helpers','multiplayer_castles','standalone_export','multiplayer_resume','game_directory','public_game_directory','neo_logistics','linux_native','midsummer_profile','platform_independent','main_package','gold_standalone','crossplay_mixed','alternate_renderers','compat_smaa_probe','native_graphics','weplay_ais','on12'):
         if type(manifest.get(capability,False)) is not bool:raise ValueError('Unbekannte Paketfunktion.')
-    actual = content.inventory(root, ('Payload', 'Runtime', 'Tools'))
     expected = manifest['files']
+    if manifest.get('platform_independent',False):
+        from platform_standalone import require_helper
+        for name in expected:
+            if name.endswith('/weplay_network_policy.exe'):require_helper(root/name)
+    actual = content.inventory(root, ('Payload', 'Runtime', 'Tools'))
     if actual != expected:
         raise ValueError('Das Installationspaket ist unvollstaendig oder veraendert.')
     if manifest.get('native_graphics',False):

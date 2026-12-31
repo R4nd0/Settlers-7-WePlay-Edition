@@ -14,6 +14,7 @@ struct Hash {
     BCRYPT_HASH_HANDLE handle = nullptr;
     ~Hash() { if (handle) BCryptDestroyHash(handle); }
 };
+#ifndef S7_STANDALONE_DIGEST_ONLY
 struct Key {
     BCRYPT_KEY_HANDLE handle = nullptr;
     ~Key() { if (handle) BCryptDestroyKey(handle); }
@@ -32,6 +33,7 @@ struct SecretHeader {
     std::array<unsigned char, 240> bytes{};
     ~SecretHeader() { SecureZeroMemory(bytes.data(), bytes.size()); }
 };
+#endif
 }
 
 bool Digest(const void* bytes, size_t size, std::array<unsigned char, 32>& output) {
@@ -77,6 +79,8 @@ bool ReadLockedFile(HANDLE file, size_t maximum, std::vector<unsigned char>& byt
         && before.nFileSizeHigh == after.nFileSizeHigh && before.nFileSizeLow == after.nFileSizeLow
         && CompareFileTime(&before.ftLastWriteTime, &after.ftLastWriteTime) == 0;
 }
+// The elevated network helper needs only the hash and file functions above.
+#ifndef S7_STANDALONE_DIGEST_ONLY
 bool AesDecrypt(const unsigned char* key, size_t key_size, const unsigned char* input,
     size_t size, const unsigned char* iv, std::vector<unsigned char>& output) {
     output.clear();
@@ -187,4 +191,5 @@ bool InstallSteam(uintptr_t image, const SteamText& text, Error& error) {
     error = Error::None;
     return true;
 }
+#endif
 }
