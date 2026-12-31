@@ -364,14 +364,13 @@ nothing stood mostly in mode 2 from turn 4,000 to 12,000, while a goal switched 
 and without a butcher there is probably no `AnimalNeed` *(not logged)*. With `AnimalPrefStock` 6 the pig farm stayed
 in mode 3 in every sample (ch10-open-8-00, one match).
 
-*Building sites wait for a constructor, not for planks.* A site gets material only after a constructor has been assigned to it.
-**Measured** in 11 hidden matches (series ch10 to ch13, `site` rows, all four players): without a constructor goods arrived in 0 of 9,985
-sample steps, with one in 761 of 1,708. On average 2 to 3 constructors were at work while 3 to 5 sites had none, and in 85 to 94 % of these
-samples the stock held enough planks for one more site (whether some of them were booked is not logged). One farm waited 13,000 turns for three planks.
-Every player starts with three constructors. The original AIs still have about 3.4 at turn 16,000, the WePlay AIs 4 to 5. A new
-`ConstructionBuilding` waits in the same queue (7,500 turns in ch13-open-12-00). Its unlock `Constructor` has no prerequisite.
-Earlier observation, same cause: in 22,586 samples, sites older than 4,000 turns are rare (about 1 per AI) while the open sites lack fewer than
-18 planks together, 3 to 4 at 25 to 35 planks and 8 at 35 to 50. How the game chooses the next site for a constructor is not known yet.
+*Too many building sites.* A site gets a constructor only when every unit it needs is reserved (see "Building sites: when a builder comes"),
+so many open sites block each other. In 22,586 samples of lab matches, sites older than 4,000 turns are rare (about 1 per AI) while the open sites
+lack fewer than 18 planks together, 3 to 4 at 25 to 35 planks and 8 at 35 to 50. The stock of planks is the same in all cases: the planks are spread
+over the sites. **Measured** in 11 hidden matches (ch10 to ch13): goods arrived at sites without a constructor in 0 of 9,985 sample steps, while the
+stock held enough planks for one more site in 85 to 94 % of the samples. Those planks are reserved for other sites. More constructors do not help:
+in ch14-crew-2-00 (unlock `Constructor` first) an AI had ten of them, none at work, beside 25 to 38 open sites and 19 to 51 planks from turn 20,000 to the end.
+Such a full stop (no constructor at work for 4,000 turns, 5 or more sites, 15 or more planks) hit 12 of 1,046 WePlay AI players and 10 of 1,046 original ones.
 
 *When the refiner rule counts an ingredient.* An ingredient is free of charge for the price check when its free stock is above `PrefStock` or its
 production covers 1.2 x consumption. Otherwise its `Value` counts. `Value` is `PrefValue` x `Need`: with `GrainPrefValue` 0.6 against
