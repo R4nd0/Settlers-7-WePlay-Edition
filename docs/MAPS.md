@@ -135,14 +135,16 @@ The shipped maps have at most four castles. The game itself is built for eight.
 | Owner numbers | 1–8 are castle slots; from 10 on they mean special places | map files |
 | Player table of the core | 25 entries | code |
 | Network session | **8**: creating a session with more slots is refused, the session message has 8 places | code (Gold and Ubisoft) |
-| Computer players | **8**: with 10 and 12 castles the match runs offline, but the AIs on seats 9 to 12 never build | seen in game |
+| Computer players | **8**: with 10 and 12 castles the match runs offline, but the AIs on seats 9 to 12 never build. The same sectors work on seats 5 to 8 | seen in game |
 | Trade board | 5 places for flags. With more players a check fails and the **loading screen never closes** | seen in game |
 | Colours | 6 and grey; players 7 and 8 are both grey | `PlayerColors.xml`, seen in game |
 | Lobby | row height is made for up to 5 players; more rows leave the frame | interface script, not seen |
 | WePlay rooms | transport 8 seats; several checks accept 2–4 only | our code |
 
 Choose sectors for `settle` that do not touch another start: two AIs whose new start lay next to an old one were conquered
-within 2,500 turns.
+within 2,500 turns. Not every sector works: on one with hardly any blocked cells (2 of 15,000) the AI failed to connect
+a single building to the roads and stood still. So let AIs play every new start and compare the population per seat;
+pictures and `check` do not show this.
 
 Checks to widen for rooms with 5 to 8 seats: `CrossplayDiag::PlayerCount`, `ReadSelected` in `crossplay_room_ai.h`,
 `crossplay_preparation_positions.h`, `crossplay_production_context.cpp`, and the published room record in
