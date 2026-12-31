@@ -127,13 +127,43 @@ class PlatformStandaloneTests(unittest.TestCase):
         (root/platform.RECORD).write_text(json.dumps(record),encoding='utf-8')
         runtime=self.fixture.package/'Payload/Platform'
         (runtime/'weplay_network_policy.exe').write_bytes(old)
-        for version in ('POLICY_V1','POLICY_REFRESH_V1','POLICY_PEER_LEASE_V1','POLICY_PEER_GRANTS_V1'):
+        for version in ('POLICY_V1','POLICY_REFRESH_V1','POLICY_PEER_LEASE_V1','POLICY_PEER_GRANTS_V1',
+                        'POLICY_SUBLAYER_V1'):
             with self.subTest(version=version), patch.object(platform,version,legacy_hash):
                 self.assertEqual(platform.load(root)[0]['files'][platform.POLICY_FILE],legacy_hash)
                 self.assertEqual(platform.payload(runtime,allow_legacy=True),runtime.resolve())
                 self.assertEqual(legacy_hash in platform.policy_pins(refresh=True),version!='POLICY_V1')
                 with self.assertRaisesRegex(ValueError,'Ungeprüfte Standalone-Laufzeit'):
                     platform.payload(runtime)
+
+    def test_a_missing_or_blocked_helper_is_named_in_the_copy_and_in_the_package(self):
+        import desktop_backend as backend
+        root=self.prepare();helper=root/platform.POLICY_FILE;data=helper.read_bytes()
+        desktop=backend.Desktop.__new__(backend.Desktop)
+        def code(call):
+            with self.assertRaises(platform.NetworkHelperError) as raised:call()
+            return backend.error_code(raised.exception),backend.diagnostic_failure(raised.exception)['system_code']
+        helper.unlink()
+        self.assertEqual(code(lambda:desktop.verify_instance(root)),('network_helper_blocked',2))
+        self.assertEqual(code(lambda:platform.load(root)),('network_helper_blocked',2))
+        helper.write_bytes(data)
+        real=Path.open
+        def refuse(path,*args,**kwargs):
+            if path.name==helper.name:raise OSError(22,'Invalid argument',str(path))
+            return real(path,*args,**kwargs)
+        with patch.object(Path,'open',refuse):
+            self.assertEqual(code(lambda:platform.load(root)),('network_helper_blocked',22))
+        blocked=OSError(22,'infected',str(helper),225)
+        with patch.object(platform.subprocess,'run',side_effect=blocked), \
+                patch.object(platform,'reparse_ancestor',return_value=False):
+            self.assertEqual(code(lambda:platform.configure(root,'check')),('network_helper_blocked',225))
+            self.assertEqual(code(lambda:platform.launch(root,environment={})),('network_helper_blocked',225))
+        # A changed helper stays a changed copy, not an antivirus report.
+        helper.write_bytes(b'changed')
+        with self.assertRaises(ValueError) as raised:platform.load(root)
+        self.assertNotIsInstance(raised.exception,platform.NetworkHelperError)
+        (self.fixture.package/'Payload/Platform/weplay_network_policy.exe').unlink()
+        self.assertEqual(code(lambda:install.package_manifest(self.fixture.package)),('network_helper_blocked',2))
 
     def test_known_tcp_isolation_error_refreshes_and_retries_only_once(self):
         from standalone_entry import NETWORK_PROBE_EXIT_PREFIX, NativeStartupError

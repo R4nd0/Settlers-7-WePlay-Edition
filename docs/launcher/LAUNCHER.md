@@ -218,8 +218,8 @@ The executables have no Authenticode signature. SmartScreen or company policy ca
 | `964801ba…` (rc4.22, rc4.22-dev.1, rc4.23-dev.1) | Microsoft Defender: `Trojan:Win32/Wacatac.B!ml` with signatures 1.469.45.0, quarantined on a test PC (2026-12-30) | Not known to VirusTotal on 2026-12-31 |
 
 - `!ml` names a detection by machine learning. A false positive is likely, but only the vendor's analysis settles it. Report a detection to the vendor with the pinned hash.
-- The helper has no signature, no version information and no embedded manifest. Every new build has a new hash and starts without reputation.
-- Without the helper a finished copy does not start, and the launcher shows only the general `operation_failed`. The support package has `system_code` 2 (file missing), or 22 or 225 (Windows blocked access to the file).
+- The two builds above have no signature, no version information and no embedded manifest. `7563ecd0…` (pinned 2026-12-31, not released yet) has the same filters and commands, but names itself in a version resource and manifest, is compiled without the AES and memory functions of the game adapters, and loads DLLs from System32 only. It is not signed either. Whether scanners judge it better is open: every new build has a new hash and starts without reputation.
+- A missing or blocked helper is reported as `network_helper_blocked`, by the launcher for the game copy and the package, and by Setup with its own message (`check_package.py` exit code 3). The support package has `system_code` 2 (file missing), or 22, 225 or 226 (Windows refused access). Up to rc4.23-dev.1 the launcher said `game_copy_changed` or `operation_failed` instead.
 - Do not replace the file from another place and do not relax the pin.
 
 ## Windows network permissions

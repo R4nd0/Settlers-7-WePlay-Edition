@@ -43,6 +43,21 @@ class PackageTests(unittest.TestCase):
         self.f.manifest()
         with self.assertRaises(ValueError):check.verify(self.f.package,self.expected)
 
+    def test_missing_or_blocked_network_helper_has_its_own_exit_code(self):
+        helper=self.f.package/'Payload/Platform/weplay_network_policy.exe'
+        self.f.write(self.f.package,'Payload/Platform/weplay_network_policy.exe',b'authored helper')
+        self.f.manifest();shutil.copyfile(self.f.package/'package.json',self.expected)
+        arguments=['check_package.py','--package',str(self.f.package),'--expected',str(self.expected)]
+        def code():
+            with patch.object(sys,'argv',arguments),patch('builtins.print'):return check.main()
+        real=check.digest
+        def refuse(path):
+            if Path(path).name==helper.name:raise OSError(22,'Invalid argument')
+            return real(path)
+        with patch.object(check,'digest',refuse):self.assertEqual(code(),3)
+        helper.write_bytes(b'changed');self.assertEqual(code(),2)
+        helper.unlink();self.assertEqual(code(),3)
+
     def test_staging_uses_new_bounded_slot_and_leaves_current_package_intact(self):
         self.f.write(self.f.package,'Runtime/notices/GPL-3.0.txt',b'license notice')
         self.f.manifest();shutil.copyfile(self.f.package/'package.json',self.expected)

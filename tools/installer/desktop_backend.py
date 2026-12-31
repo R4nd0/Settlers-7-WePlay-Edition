@@ -523,12 +523,14 @@ class Desktop:
         return record
 
     def verify_instance(self,root,full=False):
+        import platform_standalone
+        if (Path(root)/platform_standalone.RECORD).is_file():
+            platform_standalone.require_helper(Path(root)/platform_standalone.POLICY_FILE)
         if self.is_gold(root):
             import gold_support
             value=verified_copy.gold_verify(gold_support,self.package,root,record=self.verify_record(root),full=full,progress=self.verify_progress)
         else:value=verified_copy.verify(root,progress=self.verify_progress,full=full,record=self.verify_record(root))
         if self.package_manifest().get('platform_independent',False):
-            import platform_standalone
             platform_standalone.load(root)
         return value
 
@@ -860,7 +862,8 @@ class Desktop:
                 except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
                     platform_standalone.configure(root)
         except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired) as error:
-            failures.append('network_isolation_cloud_path' if getattr(error,'code',None)=='network_isolation_cloud_path'
+            code=getattr(error,'code',None)
+            failures.append(code if code in ('network_isolation_cloud_path','network_helper_blocked')
                             else 'network_isolation_setup_failed')
         try:
             level=windows_system.capability(None,'network_rules')
@@ -3079,7 +3082,7 @@ def error_code(error):
     if getattr(error,'code',None) in ('lan_unreachable','lan_version','lan_multiple','lan_full','lan_changing',
                                     'memory_commit_low','memory_status_failed','source_steam_unsupported',
                                     'source_gold_adapter_unavailable','network_isolation_cloud_path',
-                                    'network_isolation_unavailable'):
+                                    'network_isolation_unavailable','network_helper_blocked'):
         return error.code
     if isinstance(error,ProfileFileError):return 'profile_file_unreadable'
     if disk_full(error):return 'disk_low'

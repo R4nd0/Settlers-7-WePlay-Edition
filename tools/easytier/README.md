@@ -36,7 +36,11 @@ service; they limit the network services reachable through the managed tunnel.
 
 The stock Windows core has a hard dependency on its supplied Npcap `Packet.dll`.
 The modified core and CLI were started and connected without that DLL. Do not
-ship it or the unused `WinDivert64.sys` driver in this runtime.
+ship it or the unused `WinDivert64.sys` driver in this runtime. RC3.13 to
+rc4.23-dev.1 contained both by mistake; the inventory refuses them now. The core
+imports neither. It opens WinDivert only for its UDP broadcast relay, which the
+generated configuration switches off (`enable_udp_broadcast_relay = false`).
+Some antivirus programs flag a package because of that driver.
 
 ## Runtime assembly and source availability
 
