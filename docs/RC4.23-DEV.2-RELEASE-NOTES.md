@@ -13,7 +13,7 @@ Mit dieser Version spielen **bis zu acht Spieler** in einer Partie, auf **sechs 
 
 **Bitte testen:** eine Partie mit fünf bis acht Menschen. Wie flüssig läuft sie spät im Spiel? Sind die Startplätze fair? Auf den Karten für fünf ist der fünfte Platz etwas schwerer.
 
-**Noch offen:** Mit acht Plätzen haben wir höchstens drei echte Spiele gleichzeitig geprüft, den Rest spielten Computerspieler. Nicht geprüft sind lange Partien bis zum Sieg, acht Menschen, eine Partie über das Internet und zwischen zwei PCs im LAN.
+**Noch offen:** Mit acht Plätzen haben wir höchstens drei echte Spiele gleichzeitig geprüft, den Rest spielten Computerspieler. Nicht geprüft sind die neuen Karten mit D3D12, Räume mit mehr als vier Plätzen, in denen alle dieselbe Edition haben, lange Partien bis zum Sieg, acht Menschen, eine Partie über das Internet und zwischen zwei PCs im LAN.
 
 **WePlay Online und Im LAN spielen:** Alle Spieler brauchen rc4.23-dev.2. Mit älteren Versionen könnt ihr nicht zusammen in einen Raum.
 
@@ -34,7 +34,7 @@ With this version **up to eight players** play one match, on **six new maps** fo
 
 **Please test:** a match with five to eight people. How smooth is it late in the game? Are the starts fair? On the maps for five, the fifth seat is a little harder.
 
-**Still open:** With eight seats we tested at most three real games at once, computer players took the rest. Long matches to a victory, eight people, a match over the Internet and between two PCs on a LAN have not been tested.
+**Still open:** With eight seats we tested at most three real games at once, computer players took the rest. The new maps with D3D12, rooms with more than four seats where everyone has the same edition, long matches to a victory, eight people, a match over the Internet and between two PCs on a LAN have not been tested.
 
 **WePlay Online and Play on LAN:** All players need rc4.23-dev.2. You cannot share a room with older versions.
 
