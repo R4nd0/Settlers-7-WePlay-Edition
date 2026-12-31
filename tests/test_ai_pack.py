@@ -26,7 +26,7 @@ class PinFileTests(unittest.TestCase):
         import install
         editions = ai_pack.pins()["editions"]
         for edition, pinned in editions.items():
-            self.assertEqual(set(pinned), {"folder", "interface", "shr"}, edition)
+            self.assertEqual(set(pinned), {"folder", "interface", "shr", "videos"}, edition)
         history = editions["history"]["interface"]
         self.assertIn(install.BOARD_RECOVERY_ARCHIVE, history)
         self.assertEqual(len(set(history.values())), len(history))
@@ -72,7 +72,7 @@ class InstallerStepTests(unittest.TestCase):
             target = Path(temporary) / folder
             target.mkdir(parents=True)
             for path in (root / folder).iterdir():
-                if path.name.lower() in ("shr.bba", "interface.bba"):
+                if path.name.lower() in ("shr.bba", "interface.bba", "videos3.bba", "gfx.bba", "maps.bba"):
                     shutil.copyfile(path, target / path.name)
             if edition == "history":
                 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "installer"))
@@ -86,6 +86,7 @@ class InstallerStepTests(unittest.TestCase):
             files = {path.name.lower(): path for path in target.iterdir()}
             self.assertEqual(hashlib.sha256(files["interface.bba"].read_bytes()).hexdigest(), expected["interface"])
             self.assertEqual(hashlib.sha256(files["shr.bba"].read_bytes()).hexdigest(), expected["shr"])
+            self.assertEqual(hashlib.sha256(files["videos3.bba"].read_bytes()).hexdigest(), expected["videos"])
             self.assertEqual(sorted(written.values()), sorted(expected.values()))
             with self.assertRaises(ValueError):  # already installed: the inputs no longer match the pins
                 ai_pack.apply(Path(temporary), edition)
