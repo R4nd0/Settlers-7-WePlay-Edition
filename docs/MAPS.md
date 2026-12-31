@@ -120,6 +120,29 @@ have no common direction. The region lists of the shipped maps are partly stale,
 - Owner 0: nobody, 1–8: castle slot, 11: monastery, 12: trading post, 13: neutral, 10 and 14–17: special places.
 - Every castle in `Info.xml` stands in a starting sector of its slot (`AssignedCastleSlot`).
 - Town victory points and monasteries name existing sectors.
+- Storehouse and construction yard of a start face a road node: the door points to 270° minus the rotation, the node is 406
+  to 659 units away on all shipped maps (castle: 900 to 1,562). On a start whose houses stood farther off the road, the AI
+  did not build anything for a whole match. `settle` places houses by this rule and `check`
+  tests the distance.
+
+## More than four players
+
+The shipped maps have at most four castles. The game itself is built for eight.
+
+| Part | Limit | Source |
+| --- | --- | --- |
+| Map (`CampOwners`) | list without a fixed length; `PlayerSlotCount` is 8 in all 50 shipped maps | map files, code |
+| Owner numbers | 1–8 are castle slots; from 10 on they mean special places | map files |
+| Player table of the core | 25 entries | code |
+| Network session | **8**: creating a session with more slots is refused, the session message has 8 places | code (Gold) |
+| Trade board | 5 places for flags. With more players a check fails and the **loading screen never closes** | seen in game |
+| Colours | 6 and grey; players 7 and 8 are both grey | `PlayerColors.xml`, seen in game |
+| Lobby | row height is made for up to 5 players; more rows leave the frame | interface script, not seen |
+| WePlay rooms | transport 8 seats; several checks accept 2–4 only | our code |
+
+Checks to widen for rooms with 5 to 8 seats: `CrossplayDiag::PlayerCount`, `ReadSelected` in `crossplay_room_ai.h`,
+`crossplay_preparation_positions.h`, `crossplay_production_context.cpp`, and the published room record in
+`tools/gold/local_gatherings.py`. Trade board, colours and lobby need a change of `Interface.bba` and `Shr.bba`, so new pins.
 
 ## Next steps
 

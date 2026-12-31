@@ -71,6 +71,12 @@ fn a_neutral_sector_becomes_a_start() {
         let name = format!("StartStoreHousePlayer{}", players + 1);
         assert_eq!(map.objects.kinds.iter().flatten().filter(|o| o.script == name).count(), 1);
         assert!(check::garrisons(&map.config).contains(&(sector, players + 1)));
+        // both houses have a road node at the door, as on every shipped map
+        for o in map.objects.kinds.iter().flatten().filter(|o| o.script.ends_with(&format!("Player{}", players + 1))) {
+            let (x, y) = settle::front(o);
+            let nodes = settle::nodes(&map, sector);
+            assert!(nodes.iter().any(|n| (n.0 - o.x - x).hypot(n.1 - o.y - y) < 5.0), "{}: {}", folder.display(), o.script);
+        }
         let (mut errors, mut warnings) = (Vec::new(), Vec::new());
         check::rules(&map, &mut errors, &mut warnings);
         assert!(errors.is_empty(), "{}: {errors:?}", folder.display());

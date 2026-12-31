@@ -184,6 +184,14 @@ pub fn rules(map: &Map, errors: &mut Vec<String>, warnings: &mut Vec<String>) {
             errors.push(format!("castle {} stands in sector {sector}, its slot starts in {:?}", i + 1, starts[i + 1]));
         }
     }
+    // a house away from the roads is not connected, and its owner cannot build anything
+    for o in map.objects.kinds.iter().flatten().filter(|o| o.script.starts_with("StartStoreHouse") || o.script.starts_with("StartConstruction")) {
+        let ends = map.objects.kinds[STREETS].iter().flat_map(|s| [(s.x, s.y), s.end.unwrap()]);
+        let road = ends.map(|(x, y)| (x - o.x).hypot(y - o.y)).fold(f32::MAX, f32::min);
+        if road > 700.0 {
+            errors.push(format!("{} stands {road:.0} away from the next road node, 700 are allowed", o.script));
+        }
+    }
     for camp in map.objects.camps() {
         let party = sectors.list[sectors.at_world(camp.x, camp.y)].player;
         if party != camp.party as i32 {

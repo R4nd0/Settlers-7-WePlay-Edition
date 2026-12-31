@@ -1,8 +1,9 @@
 //! Turns neutral sectors into starting sectors, for maps with more players.
 //!
 //! The nearest shipped start is the pattern: its castle, its storehouse and its construction yard are
-//! copied. The castle keeps the pattern's position to the road that leads to the old camp, the ground
-//! below the buildings becomes level, and whatever stood there is removed.
+//! copied. Every building faces a node of the road network, as on the shipped maps: a
+//! building away from the roads is not connected and its owner cannot do anything. The ground below the
+//! buildings becomes level, and whatever stood there is removed.
 use crate::{check, map, map::Map, mirror, objects::Object, objects::CAMPS, objects::STREETS, Res};
 
 const CONSTRUCTION: usize = 5;
@@ -12,6 +13,11 @@ const NEUTRAL: i32 = 13;
 const CASTLE_GROUND: f32 = 14.0;
 const HOUSE_GROUND: f32 = 5.0;
 const SLOPE: f32 = 5.0;
+/// Least distance of a house from the castle and from the other house.
+const CASTLE_GAP: f32 = 2300.0;
+const HOUSE_GAP: f32 = 1400.0;
+/// Distance of a house from the road node at its door: 406 to 659 on the shipped maps.
+const DOOR: f32 = 540.0;
 
 type Point = (f32, f32);
 
@@ -32,15 +38,75 @@ fn rotate((x, y): Point, degrees: f32) -> Point {
     (x * c - y * s, x * s + y * c)
 }
 
-/// The end of a road in this sector that lies nearest to the camp, relative to it.
-fn road_end(m: &Map, sector: usize, camp: Point) -> Res<Point> {
-    m.objects.kinds[STREETS]
-        .iter()
-        .flat_map(|s| [(s.x, s.y), s.end.unwrap()])
-        .filter(|&(x, y)| m.sectors.at_world(x, y) == sector)
-        .map(|p| from(p, camp))
-        .min_by(|a, b| length(*a).total_cmp(&length(*b)))
-        .ok_or(format!("sector {sector} has no road"))
+/// The ends of all roads in this sector: the nodes that buildings connect to.
+pub fn nodes(m: &Map, sector: usize) -> Vec<Point> {
+    let ends = m.objects.kinds[STREETS].iter().flat_map(|s| [(s.x, s.y), s.end.unwrap()]);
+    ends.filter(|&(x, y)| m.sectors.at_world(x, y) == sector).collect()
+}
+
+/// The node of a sector that lies nearest to a castle, relative to it.
+fn door(m: &Map, sector: usize, building: Point) -> Res<Point> {
+    let near = nodes(m, sector).into_iter().map(|p| from(p, building));
+    near.min_by(|a, b| length(*a).total_cmp(&length(*b))).ok_or(format!("sector {sector} has no road"))
+}
+
+/// Where the door of a house leads to, relative to the house.
+pub fn front(house: &Object) -> Point {
+    rotate((0.0, -DOOR), -house.rotation)
+}
+
+/// Moves a building so that its door, given relative to it, meets the node, turned by some degrees.
+/// The game counts rotations clockwise.
+fn put(o: &mut Object, door: Point, node: Point, turn: f32) {
+    let back = rotate(door, turn);
+    (o.x, o.y) = from(node, back);
+    o.rotation = (o.rotation - turn).rem_euclid(360.0);
+}
+
+/// Distance of a point from a road.
+fn road_distance(p: Point, street: &Object) -> f32 {
+    let (a, b) = ((street.x, street.y), street.end.unwrap());
+    let (way, to) = (from(b, a), from(p, a));
+    let t = ((to.0 * way.0 + to.1 * way.1) / length(way).powi(2).max(1.0)).clamp(0.0, 1.0);
+    length((to.0 - way.0 * t, to.1 - way.1 * t))
+}
+
+/// The best place for a house: at a node of the sector, off all roads, on ground that is nearly level,
+/// not far from the castle.
+fn site(m: &Map, sector: usize, house: &Object, door: Point, castle: Point, others: &[Point]) -> Option<Object> {
+    let streets = &m.objects.kinds[STREETS];
+    let mut best: Option<(f32, Object)> = None;
+    for node in nodes(m, sector) {
+        for step in 0..24 {
+            let mut o = house.clone();
+            put(&mut o, door, node, step as f32 * 15.0);
+            let p = (o.x, o.y);
+            let away = length(from(p, castle));
+            if away < CASTLE_GAP || others.iter().any(|&h| length(from(p, h)) < HOUSE_GAP) {
+                continue;
+            }
+            let around = (0..16).map(|i| rotate((HOUSE_GROUND * 100.0 + 200.0, 0.0), i as f32 * 22.5)).chain([(0.0, 0.0)]);
+            let around: Vec<Point> = around.map(|q| (p.0 + q.0, p.1 + q.1)).collect();
+            if around.iter().any(|q| m.sectors.at_world(q.0, q.1) != sector) {
+                continue;
+            }
+            if streets.iter().any(|s| road_distance(p, s) < length(door) * 0.9) {
+                continue;
+            }
+            let heights = around.iter().map(|&q| height(m, q));
+            let (low, high) = heights.fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v), h.max(v)));
+            let score = (high - low) * 4.0 + away;
+            if best.as_ref().is_none_or(|b| score < b.0) {
+                best = Some((score, o));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+fn height(m: &Map, p: Point) -> f32 {
+    let v = |w: f32| (w / 100.0).round().clamp(0.0, m.n as f32) as usize;
+    m.terrain.heights[v(p.1) * (m.n + 1) + v(p.0)]
 }
 
 fn camp_of(m: &Map, sector: usize) -> Res<usize> {
@@ -70,38 +136,40 @@ pub fn settle(m: &mut Map, sector: usize) -> Res<()> {
     let home = m.sectors.at_world(centre.0, centre.1);
     let mut castle = m.objects.camps()[camp_of(m, home)?].clone();
 
-    let (door, end) = (road_end(m, home, centre)?, road_end(m, sector, old)?);
-    let turn = angle(end) - angle((-door.0, -door.1)) + 180.0;
-    let place = {
-        let back = rotate(door, turn);
-        (old.0 + end.0 - back.0, old.1 + end.1 - back.1)
-    };
-    let put = |o: &mut Object| {
-        let p = rotate(from((o.x, o.y), centre), turn);
-        (o.x, o.y) = (place.0 + p.0, place.1 + p.1);
-        o.rotation = (o.rotation + turn).rem_euclid(360.0);
+    let (gate, end) = (door(m, home, centre)?, door(m, sector, old)?);
+    let node = (old.0 + end.0, old.1 + end.1);
+    put(&mut castle, gate, node, angle(end) - angle(gate));
+    let place = (castle.x, castle.y);
+    if m.sectors.at_world(place.0, place.1) != sector {
+        return Err(format!("sector {sector}: no room for the castle at {:.0}, {:.0}", place.0, place.1));
+    }
+    let mut taken = Vec::new();
+    let mut built = Vec::new();
+    for (kind, house) in houses {
+        let entrance = front(&house);
+        let house = site(m, sector, &house, entrance, place, &taken).ok_or(format!("sector {sector}: no room for a {}", house.name))?;
+        taken.push((house.x, house.y));
+        built.push((kind, house));
+    }
+    for o in built.iter_mut().map(|(_, h)| h).chain([&mut castle]) {
         o.party = slot as u8;
         o.script = o.script.replace(&format!("Player{model}"), &format!("Player{slot}"));
-    };
-    put(&mut castle);
-    let mut houses = houses;
-    houses.iter_mut().for_each(|(_, h)| put(h));
-    for p in houses.iter().map(|(_, h)| (h.x, h.y)).chain([place]) {
-        if m.sectors.at_world(p.0, p.1) != sector {
-            return Err(format!("sector {sector}: no room for the start at {:.0}, {:.0}", p.0, p.1));
-        }
     }
 
-    let grounds: Vec<(Point, f32)> =
-        houses.iter().map(|(_, h)| ((h.x, h.y), HOUSE_GROUND)).chain([(place, CASTLE_GROUND)]).collect();
-    level(m, &grounds, (old.0 + end.0, old.1 + end.1));
+    // the ground of a building is as high as the road at its door
+    let mut grounds = vec![(place, CASTLE_GROUND, height(m, node))];
+    for (_, h) in &built {
+        let entrance = front(h);
+        grounds.push(((h.x, h.y), HOUSE_GROUND, height(m, (h.x + entrance.0, h.y + entrance.1))));
+    }
+    level(m, &grounds);
     for (kind, list) in m.objects.kinds.iter_mut().enumerate() {
         if kind != STREETS && kind != CAMPS {
-            list.retain(|o| grounds.iter().all(|&(p, r)| length(from((o.x, o.y), p)) > r * 100.0));
+            list.retain(|o| grounds.iter().all(|&(p, r, _)| length(from((o.x, o.y), p)) > r * 100.0));
         }
     }
     m.objects.kinds[CAMPS][camp] = castle;
-    for (kind, house) in houses {
+    for (kind, house) in built {
         m.objects.kinds[kind].push(house);
     }
     for o in m.objects.kinds.iter_mut().flatten() {
@@ -116,16 +184,14 @@ pub fn settle(m: &mut Map, sector: usize) -> Res<()> {
     Ok(())
 }
 
-/// Levels the ground to the height of the road, with a slope around it, and frees it for buildings.
-fn level(m: &mut Map, grounds: &[(Point, f32)], road: Point) {
+/// Levels round grounds to their height, with a slope around them, and frees them for buildings.
+fn level(m: &mut Map, grounds: &[(Point, f32, f32)]) {
     let n = m.n;
-    let v = |w: f32| (w / 100.0).round().clamp(0.0, n as f32) as usize;
-    let height = m.terrain.heights[v(road.1) * (n + 1) + v(road.0)];
     for y in 0..=n {
         for x in 0..=n {
-            let weight = |&(p, r): &(Point, f32)| 1.0 - (length(from((x as f32, y as f32), (p.0 / 100.0, p.1 / 100.0))) - r).max(0.0) / SLOPE;
-            let w = grounds.iter().map(weight).fold(0.0, f32::max);
-            if w > 0.0 {
+            let weight = |p: Point, r: f32| 1.0 - (length(from((x as f32, y as f32), (p.0 / 100.0, p.1 / 100.0))) - r).max(0.0) / SLOPE;
+            let near = grounds.iter().map(|&(p, r, h)| (weight(p, r), h)).max_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((w, height)) = near.filter(|g| g.0 > 0.0) {
                 let h = &mut m.terrain.heights[y * (n + 1) + x];
                 *h += (height - *h) * w;
                 if w >= 1.0 && x < n && y < n {
