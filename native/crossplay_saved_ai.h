@@ -2,6 +2,7 @@
 #include "crossplay_ai_preparation_source.h"
 #include "crossplay_saved_session_config.h"
 #include "crossplay_saved_players.h"
+#include "crossplay_seats.h"
 
 // Original saved preparation rows, bound by the caller to its retained source.
 // Fresh chooser/catalog permissions are deliberately not reused for a load.
@@ -21,6 +22,7 @@ inline bool Valid(const Row& row){return row.slot>=1 && row.slot<=CrossplaySessi
 // seats: the room's seat bits (bit n = seat n). A CPU may sit in any seat that
 // is not human; a seat closed in the lobby or by the original Start keeps its
 // own index with the neutral kind; all other rows stay unassigned neutrals.
+// The table ends with one row of kind 8 per seat of the map: 21 to 24 for four seats, 17 to 24 for eight.
 inline bool FromArchive(const CrossplaySavedPlayers::Snapshot& source,unsigned& mask,Rows& rows,
                         unsigned human_mask=6,unsigned seats=0x1e){
     mask=0;rows={};if(!source.bytes)return false;unsigned observed=0;Rows result{};
@@ -35,7 +37,7 @@ inline bool FromArchive(const CrossplaySavedPlayers::Snapshot& source,unsigned& 
             result[slot-1]=row;observed|=1u<<slot;
         }else if(seat && value.kind==4 && value.controller==1 && value.index==slot){
             continue;
-        }else if((value.kind!=4 && !(slot>=21 && value.kind==8)) || value.controller || value.index!=UINT32_MAX)return false;
+        }else if((value.kind!=4 && !(slot>=25-CrossplaySeats::Maximum && value.kind==8)) || value.controller || value.index!=UINT32_MAX)return false;
     }
     mask=observed;rows=result;return true;
 }

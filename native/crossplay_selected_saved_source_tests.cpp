@@ -111,6 +111,10 @@ int main(){
     room=archived;room.rows[5]={24,5,1,4,0,0};REQUIRE(!CrossplaySavedAI::FromArchive(room,mask,ai,6,0x1e));
     room=archived;room.rows[4]={24,3,1,4,0,0};REQUIRE(!CrossplaySavedAI::FromArchive(room,mask,ai,6,0x1e));
     REQUIRE(!CrossplaySavedAI::FromArchive(archived,mask,ai,6,0x0e));
+    // A map for eight: every seat taken, and one more row per seat at the end of the table.
+    room=archived;for(unsigned slot=5;slot<=8;++slot)room.rows[slot]={24,slot,1,2,0,0};for(unsigned slot=17;slot<25;++slot)room.rows[slot].kind=8;
+    REQUIRE(CrossplaySavedAI::FromArchive(room,mask,ai,6,0x1fe) && mask==0x1f8 && ai[7].slot==8);
+    room.rows[16].kind=8;REQUIRE(!CrossplaySavedAI::FromArchive(room,mask,ai,6,0x1fe));
     // Preparation diagnostics retain their narrow cache semantics, independently
     // of the file-derived authority used by the actual saved source above.
     // A source with one closed position derives its mask from that real saved
