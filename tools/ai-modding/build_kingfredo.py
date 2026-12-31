@@ -337,12 +337,54 @@ def trade_research_goals(archive):
 
 
 def add_goal_weights(raw, weights):
-    """Goal names used as preferences multiply that goal's significance."""
+    """Add preferences with the names of goals.
+
+    The original comment says they multiply the significance of the goal. They do not:
+    the game never sets the reference this needs (docs/AI-NATIVE-REFERENCE.md, section 5).
+    Kept because the shipped packs contain these entries and their digests are pinned."""
     present = {entry.findtext('Name') for entry in ET.fromstring(raw).findall('Variable')}
     entries = b''.join(b'    <Variable>' + preference(name, value) + b'</Variable>\n'
                        for name, value in weights.items() if name not in present)
     closing = b'</VariableList>'
     return replace_xml(raw, closing, entries + closing)
+
+
+def replace_shared_goals(shr, additions):
+    """Let own goals really replace the shared goals of the same file name.
+
+    The game loads every shared goal and every goal of the strategy; equal names
+    do not replace each other, and a preference with the goal's name has no effect
+    (docs/AI-NATIVE-REFERENCE.md, section 4). So the shared goal gets a MinValidity
+    it can never reach, and every strategy without an own version receives the
+    original as Goals/Shared<Name>.xml; the original AIs keep all their goals.
+    Returns (changed shared files, additions). Lab switch
+    WEPLAY_REPLACE_SHARED_GOALS=1 or WEPLAY_PLAY_STYLES=1 (play_styles.py), off by default: it changes the balance and
+    files that the original AIs use."""
+    if '1' not in (os.environ.get('WEPLAY_REPLACE_SHARED_GOALS'), os.environ.get('WEPLAY_PLAY_STYLES')):
+        return {}, additions
+    shared = 'Config/AI/Shared/Goals/'
+    names = {*shr.entries, *additions}
+    folders = sorted({name.split('/')[2] for name in names
+                      if name.startswith('Config/AI/') and name.endswith('/Functors.xml')} - {'Shared', 'Empty'})
+    changed, result = {}, dict(additions)
+    for name in sorted(shr.entries):
+        goal = name.removeprefix(shared)
+        if goal == name or not goal.endswith('.xml'):
+            continue
+        owners = {folder for folder in folders if f'Config/AI/{folder}/Goals/{goal}' in names}
+        if not owners:
+            continue
+        raw = shr.read(name)
+        off, count = re.subn(rb'(<MinValidity>)[^<]*(</MinValidity>)', rb'\g<1>99\g<2>', raw)
+        if count == 0:
+            off, count = re.subn(rb'(<Config[^>]*>)', rb'\g<1><MinValidity>99</MinValidity>', raw)
+        if count != 1:
+            raise ValueError(f'{name}: no single MinValidity')
+        changed[name] = off
+        for folder in folders:
+            if folder not in owners:
+                result[f'Config/AI/{folder}/Goals/Shared{goal}'] = raw
+    return changed, result
 
 
 STONE_RESERVE = 8  # stone below which church and well wait for a stonecutter (starting stock is 16)
@@ -1659,6 +1701,9 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     apply_stone_gate(source, archive)
     source['Preferences.xml'] = apply_owner_settings('Kingfredo', source['Preferences.xml'])
     apply_owner_goals('Kingfredo', source, archive)
+    if variant == DEFAULT_STRATEGY:
+        import play_styles
+        play_styles.apply('Kingfredo', source, archive)
     if variant == 'variable-probe':
         if os.environ.get('KINGFREDO_PROBE_SET') == 'vp':
             # Victory point status (CAnalyzeVPStatus, CAnalyzeTradeBoard): which
@@ -1896,6 +1941,9 @@ def build(source, destination, packer=None, variant=DEFAULT_STRATEGY):
             'portrait': {'index': other.portrait_index, 'file': other.portrait_entry, 'sha256': sha(image)},
         }
     interface_mod = build_interface(interface_raw, weplay_ais.PROFILES)
+    changed, additions = replace_shared_goals(shr, additions)
+    if changed:
+        shr = Archive(shr.replace(changed))
     work = ROOT / 'work'
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix='kingfredo-', dir=work) as temp:

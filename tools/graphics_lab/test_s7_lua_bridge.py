@@ -75,6 +75,16 @@ class ProtocolTests(unittest.TestCase):
         thread.join()
         self.assertGreaterEqual(first, 1)
 
+    def test_number_is_never_given_twice(self):
+        """The answer is there, the state file still names the number before."""
+        (self.case / 'lua-bridge-live.private.json').write_text('{"last_sequence": 7}')
+        numbers = []
+        for _ in range(3):
+            thread = self.answer(0, 0, b'')
+            numbers.append(self.client.run('return nil')['sequence'])
+            thread.join()
+        self.assertEqual(numbers, [8, 9, 10])
+
     def test_query_decodes_json(self):
         thread = self.answer(0, 3, b'{"a":1}')
         self.assertEqual(self.client.query('return {a=1}'), {'a': 1})

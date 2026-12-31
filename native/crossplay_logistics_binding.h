@@ -14,9 +14,18 @@ inline Profile pin{};
 struct ErrorScope {DWORD value=GetLastError();~ErrorScope(){SetLastError(value);}};
 struct World {uint32_t logic=0,main=0,priority=0,transfers=0;};
 struct Request {uint32_t record=0,reservation=0,task=0,id=0,birth=0,priority=0,player=0,group=0,bucket=0,parent_id=0,parent_pointer=0;bool ordinary_request=false;};
+#ifdef S7_GOLD_LAB_NEO
+// Lab: the same answer without asking Windows before every read, for matches at x20.
+inline bool Word(uintptr_t at,uint32_t& value) {
+ if(at<0x10000 || at>UINT32_MAX-3)return false;
+ __try{value=*reinterpret_cast<const volatile uint32_t*>(at);return true;}
+ __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+#else
 inline bool Word(uintptr_t at,uint32_t& value) {
  return CrossplayGuardedRead::Word(at,value);
 }
+#endif
 inline bool Registry(uintptr_t begin_at,uintptr_t end_at,uint32_t id,uint32_t& object) {
  uint32_t begin=0,end=0,identity=0;object=0;
  if(!Word(begin_at,begin) || !Word(end_at,end) || begin<0x10000 || begin>end || (end-begin)%8 || (end-begin)/8>65536 || (id&65535u)>=(end-begin)/8)return false;

@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$OutputDirectory,
       [string]$IsolatedLabExecutable,
       [switch]$LocalSimulation, [switch]$LocalLogin, [switch]$AccountLogin, [switch]$PlatformIndependent,
       [switch]$CrossplayRoomLobbyLab, [switch]$CrossplayRoomWorldLab, [switch]$CrossplayRoom,
-      [switch]$GoldBotLab)
+      [switch]$GoldBotLab, [switch]$LabNeo, [switch]$LabSources, [switch]$LabComplete, [switch]$LabTake, [switch]$LabHelp, [switch]$LabBound, [switch]$LabUrgent, [switch]$LabShare)
 $ErrorActionPreference = 'Stop'
 $nativeSource = $PSScriptRoot
 $nativeOutput = [System.IO.Path]::GetFullPath($OutputDirectory)
@@ -30,6 +30,22 @@ if ($CrossplayRoom -or $CrossplayRoomWorldLab) { $common += '/DS7_CROSSPLAY_ROOM
 if ($LocalSimulation) { $common += '/DS7_GOLD_LOCAL_SIMULATION' }
 if ($LocalLogin -or $AccountLogin) { $common += '/DS7_GOLD_LOCAL_LOGIN' }
 if ($AccountLogin) { $common += '/DS7_GOLD_ACCOUNT_LOGIN' }
+if ($LabNeo -and !$GoldBotLab) { throw 'LabNeo switches NEO logistics on in the Gold bot lab only.' }
+if ($LabSources -and !$GoldBotLab) { throw 'LabSources changes the source choice in the Gold bot lab only.' }
+if ($LabSources) { $common += '/DS7_GOLD_LAB_SOURCES' }
+if ($LabComplete -and !$GoldBotLab) { throw 'LabComplete changes who gets a scarce good in the Gold bot lab only.' }
+if ($LabComplete) { $common += '/DS7_GOLD_LAB_COMPLETE' }
+if ($LabTake -and !$GoldBotLab) { throw 'LabTake changes who may take a booked good in the Gold bot lab only.' }
+if ($LabTake) { $common += '/DS7_GOLD_LAB_TAKE' }
+if ($LabBound -and !$GoldBotLab) { throw 'LabBound is a measurement with fast empty carriers; Gold bot lab only, never for players.' }
+if ($LabBound) { $common += '/DS7_GOLD_LAB_BOUND' }
+if ($LabHelp -and !($GoldBotLab -and $LabNeo)) { throw 'LabHelp changes what carriers load; Gold bot lab with LabNeo only.' }
+if ($LabHelp) { $common += '/DS7_GOLD_LAB_HELP' }
+if ($LabUrgent -and !($GoldBotLab -and $LabNeo)) { throw 'LabUrgent changes the order of waiting goods; Gold bot lab with LabNeo only.' }
+if ($LabUrgent) { $common += '/DS7_GOLD_LAB_URGENT' }
+if ($LabShare -and !($LabUrgent -and $LabComplete)) { throw 'LabShare extends LabComplete and LabUrgent.' }
+if ($LabShare) { $common += '/DS7_GOLD_LAB_SHARE' }
+if ($LabNeo) { $common += '/DS7_GOLD_LAB_NEO' }
 $standaloneSources = @()
 $productionSources = @()
 if ($GoldBotLab) {

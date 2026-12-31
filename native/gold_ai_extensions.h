@@ -24,6 +24,15 @@
 
 #include <intrin.h>
 #include "request_task_guard.h"
+#ifdef S7_GOLD_LAB_TAKE
+#include "gold_lab_take.h"
+#endif
+#ifdef S7_GOLD_LAB_NEO
+#include "gold_lab_neo.h"
+#endif
+#ifdef S7_GOLD_LAB_BOUND
+#include "gold_lab_bound.h"
+#endif
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
@@ -525,11 +534,23 @@ inline bool Install(uintptr_t base) {
         && Patch(&table[5], reinterpret_cast<uintptr_t>(&NameToIdHook))
         && Patch(&table[6], reinterpret_cast<uintptr_t>(&OtherHook));
     AddVectoredExceptionHandler(0, &FaultReporter);
+#ifdef S7_GOLD_LAB_NEO  // before the deletion watch, which changes a checked table
+    Report(GoldLabNeo::Install(base, &Report) ? "neo logistics installed\n" : "neo logistics failed\n");
+#ifdef S7_GOLD_LAB_HELP
+    Report(GoldLabHelp::Install(base, &Report) ? "carrier help installed\n" : "carrier help failed\n");
+#endif
+#endif
+#ifdef S7_GOLD_LAB_BOUND
+    Report(GoldLabBound::Install(base) ? "MEASUREMENT ONLY: empty carriers walk fast\n" : "fast empty carriers failed\n");
+#endif
     Report(PatchStaleEntityLookups(base) ? "stale entity guard installed\n" : "stale entity guard failed\n");
     Report(WatchDeletions(base) ? "deletion watch installed\n" : "deletion watch failed\n");
 #ifndef S7_REQUEST_TASK_GUARD_OFF  // lab: the original comparison, to measure the crash itself
     RequestTaskGuard::notify = &ReportParentTake;
     Report(RequestTaskGuard::Install(RequestTaskGuard::Edition::Gold, base) ? "request task guard installed\n" : "request task guard failed\n");
+#ifdef S7_GOLD_LAB_TAKE
+    Report(GoldLabTake::Install(base, &Report) ? "take by usefulness installed\n" : "take by usefulness failed\n");
+#endif
 #endif
     Report(patched ? "native extensions installed\n" : "native extensions failed\n");
     return patched;

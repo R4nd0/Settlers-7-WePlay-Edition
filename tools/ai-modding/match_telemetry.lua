@@ -27,13 +27,18 @@
 --   nloss,turn,owner_id,group,0,lost_total          (soldier losses of owners outside the match; owner 13 = neutrals)
 --   huts,turn,team,woodcutters,foresters,stonecutters (woodcutter, forester and stonecutter huts standing)
 --   stonesites,turn,team,sector:huts;...             (sector of every stonecutter hut; on every change)
+--   shop,turn,team,group,id,mode,staff,workload_percent,food,missing  (every 1000 turns: the workshops of the meat chain;
+--                                                    mode 3 = always; missing = what the game says the workshop lacks)
 --   storehouses,turn,team,sector:count;...           (sector of every storehouse and castle; on every change)
 --   staffing,turn,team,group,count,staffed            (toolmakers, smelters, iron/gold mines, mints, paper mills, bookbinderies, goldsmiths, stables, wheelmakers, weavers, tailors)
 --   bldgs,turn,team,standing,produced_total,free_sites,constructors,residences  (all buildings, completed so far, AI free sites)
+--   site,turn,team,group,age,constructor,progress,status,needed;...  (every building under construction, upgrade or repair; age in turns since first seen,
+--                                                    needed = good id=units still missing; u before the age = upgrade)
 --   prestige,turn,team,points,level,deployed,culture,used_culture   (Data.GetPrestige*, emitted on change)
 --   upgrades,turn,team,group,count,max_level,max_possible,upgradable   (church, stronghold, branch office, cathedral)
 --   upgradecost,turn,team,group,cost    (lab probe: GetBuildingUpgradeCost while an upgrade is possible)
 --   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
+--   goodid,turn,id,name                             (once; the numbers used by the site rows and the native code)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
 local teams
@@ -380,6 +385,44 @@ local function sampleStoneSites(lines, turn)
     end
 end
 
+-- Where the workshops, storehouses and houses of the four players stand, every 8,000 turns:
+-- layout,<turn>,<team>,<group>,x:y:e:f;...   e = share of the time the workshop worked in percent, f = food of its base building (2 plain, 3 fancy).
+local LAYOUT = {"Castle", "Building_Storehouse", "Residence", "NobleResidence", "Lodge", "Farm", "Shelter",
+    "WoodcuttersHut", "ForestersHut", "Sawmill", "StonecuttersHut", "HuntersHut", "FishersHut", "GrainBarn", "Windmill",
+    "Bakery", "Brewery", "Piggery", "Butchery", "ShepherdsHut", "WeavingMill", "TailorsShop", "IronMinersHut",
+    "CoalMinersHut", "GoldMinersHut", "IronSmelt", "ToolmakersShop", "BlacksmithsShop", "Coinage", "GoldsmithsShop",
+    "WheelmakersShop", "Stable", "PaperMill", "Bookbindery", "EcoBldgWell", "Church", "Stronghold", "BranchOffice",
+    "ConstructionBuilding"}
+local layoutDone = 0
+local function sampleLayout(lines, turn)
+    local due = turn - turn % 8000
+    if due <= layoutDone then return end
+    layoutDone = due
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, name in ipairs(LAYOUT) do
+                local parts, known, group = {}, _G.KingfredoProtect(function() return G.Data.Groups[name] end)
+                for _, building in pairs(known and group and G.village.getBuildings(group, player) or {}) do
+                    local x, y = G.village.getPosition(building)
+                    local text = (x - x % 1) .. ":" .. (y - y % 1)
+                    if building.category == 13 then
+                        local ok, share = _G.KingfredoProtect(G.Buildings.GetWorkshopEfficiency, building.category, building.id)
+                        if ok and type(share) == "number" then share = share * 100 text = text .. ":" .. (share - share % 1) end
+                        -- Food is set per base building.
+                        local fed, food = _G.KingfredoProtect(function()
+                            return G.village.getFoodType(G.village.getBaseBuildingOfWorkshop(building))
+                        end)
+                        if ok and fed and type(food) == "number" then text = text .. ":" .. food end
+                    end
+                    parts[#parts + 1] = text
+                end
+                if parts[1] then row(lines, {"layout", turn, team, name, table.concat(parts, ";")}) end
+            end
+        end
+    end
+end
+
 local storeState = {}
 local function sampleStorehouses(lines, turn)
     local groups = G.Data.Groups
@@ -408,13 +451,54 @@ local function sampleStorehouses(lines, turn)
     end
 end
 
+local function plain(value, depth)
+    if type(value) ~= "table" then return tostring(value) end
+    if depth > 2 then return "..." end
+    local parts = {}
+    for key, item in pairs(value) do parts[#parts + 1] = tostring(key) .. "=" .. plain(item, depth + 1) end
+    table.sort(parts)
+    return "{" .. table.concat(parts, " ") .. "}"
+end
+
+local shopsDone = 0
+local function sampleShops(lines, turn)
+    local due = turn - turn % 1000
+    if due <= shopsDone then return end
+    shopsDone = due
+    local B = G.Buildings
+    local function ask(call, ...)
+        if not call then return "-" end
+        local ok, value = _G.KingfredoProtect(call, ...)
+        return ok and string.gsub(string.sub(plain(value, 0), 1, 160), "[,\r\n]", " ") or "?"
+    end
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, name in ipairs({"Piggery", "Butchery", "HuntersHut", "GrainBarn", "ToolmakersShop"}) do
+                for _, building in pairs(G.village.getBuildings(G.Data.Groups[name], player) or {}) do
+                    if building.category == 13 then
+                        local kind, id, staff = building.category, building.id, 0
+                        local ok, settlers = _G.KingfredoProtect(B.GetSettlers, kind, id)
+                        for _ in pairs(ok and settlers or {}) do staff = staff + 1 end
+                        local ok2, share = _G.KingfredoProtect(B.GetWorkshopEfficiency, kind, id)
+                        share = ok2 and type(share) == "number" and share * 100 or -1
+                        local ok3, base = _G.KingfredoProtect(G.village.getBaseBuildingOfWorkshop, building)
+                        row(lines, {"shop", turn, team, name, plain(id, 0), (ask(G.Data.GetProductionMode, kind, id)), staff, share - share % 1,
+                            ok3 and base and (ask(G.village.getFoodType, base)) or "-", (ask(B.GetWorkshopMissingGoods, kind, id))})
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function sampleStaffing(lines, turn)
     local groups = G.Data.Groups
     for team = 1, 4 do
         local player = teams[team]
         if player then
             for _, name in ipairs({"ToolmakersShop", "IronSmelt", "IronMinersHut", "GoldMinersHut", "Coinage", "PaperMill", "Bookbindery",
-                    "GoldsmithsShop", "Stable", "WheelmakersShop", "WeavingMill", "TailorsShop"}) do
+                    "GoldsmithsShop", "Stable", "WheelmakersShop", "WeavingMill", "TailorsShop", "Sawmill"}) do
                 local total, staffed = 0, 0
                 for _, building in pairs(G.village.getBuildings(groups[name], player) or {}) do
                     if building.category == 13 then
@@ -441,6 +525,55 @@ local function sampleBuildings(lines, turn)
             local constructors = groups.Constructor and stats.GetSettlerCount(groups.Constructor, player, 0) or ""
             local residences = groups.Residence and count(G.village.getBuildings(groups.Residence, player)) or ""
             row(lines, {"bldgs", turn, team, standing, ok and tostring(produced) or "", free, constructors, residences})
+        end
+    end
+end
+
+-- Building sites that do not get finished: what do they wait for?
+local siteSeen, groupNames = {}, nil
+
+local function flat(value)
+    if type(value) ~= "table" then return tostring(value) end
+    local parts = {}
+    for key, item in pairs(value) do
+        parts[#parts + 1] = tostring(key) .. "=" .. flat(item)
+    end
+    table.sort(parts)
+    return "(" .. table.concat(parts, " ") .. ")"
+end
+
+local function sampleSites(lines, turn)
+    local groups, B = G.Data.Groups, G.Buildings
+    local function ask(call, kind, id)
+        if not call then return "-" end
+        local result = {_G.KingfredoProtect(call, kind, id)}
+        if not result[1] then return "?" end
+        local parts = {}
+        for index = 2, #result do parts[#parts + 1] = flat(result[index]) end
+        return table.concat(parts, ";")
+    end
+    if not groupNames then
+        groupNames = {}
+        for name, id in pairs(groups) do groupNames[id] = name end
+    end
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, building in pairs(G.village.getBuildings(groups.Building, player) or {}) do
+                local kind, id = building.category, building.id
+                local ok, finished = _G.KingfredoProtect(B.IsBuildingFinished, kind, id)
+                local ok2, busy = _G.KingfredoProtect(B.IsBuildingConstructionInProgress, kind, id)
+                local key = tostring(kind) .. ":" .. flat(id)
+                if not (ok and not finished or ok2 and busy) then
+                    siteSeen[key] = nil
+                else
+                    siteSeen[key] = siteSeen[key] or turn
+                    local good, group = _G.KingfredoProtect(B.GetBuildingProfileGroup, kind, id)
+                    row(lines, {"site", turn, team, good and groupNames[group] or tostring(group), (finished and "u" or "") .. (turn - siteSeen[key]),
+                        ask(B.GetAssignedConstructor, kind, id), ask(B.GetBuildingConstructionProgress, kind, id),
+                        ask(B.GetConstructionSiteStatus, kind, id), ask(B.GetBuildingConstructionNeededGoods, kind, id)})
+                end
+            end
         end
     end
 end
@@ -710,7 +843,12 @@ return function()
         teams = {}
         guarded(lines, turn, "players", function() teams = discoverTeams(lines, turn) end)
     end
-    if not goods then guarded(lines, turn, "goods-list", function() goods = goodList() end) end
+    if not goods then
+        guarded(lines, turn, "goods-list", function()
+            goods = goodList()
+            for _, good in ipairs(goods) do row(lines, {"goodid", turn, good.id, good.name}) end
+        end)
+    end
     if goods then guarded(lines, turn, "goods", function() sampleGoods(lines, turn) end) end
     guarded(lines, turn, "tech", function() sampleTechnologies(lines, turn) end)
     guarded(lines, turn, "trade", function() sampleTrade(lines, turn) end)
@@ -722,8 +860,11 @@ return function()
     guarded(lines, turn, "huts", function() sampleHuts(lines, turn) end)
     guarded(lines, turn, "stonesites", function() sampleStoneSites(lines, turn) end)
     guarded(lines, turn, "storehouses", function() sampleStorehouses(lines, turn) end)
+    guarded(lines, turn, "layout", function() sampleLayout(lines, turn) end)
     guarded(lines, turn, "staffing", function() sampleStaffing(lines, turn) end)
+    guarded(lines, turn, "shop", function() sampleShops(lines, turn) end)
     guarded(lines, turn, "bldgs", function() sampleBuildings(lines, turn) end)
+    guarded(lines, turn, "sites", function() sampleSites(lines, turn) end)
     guarded(lines, turn, "prestige", function() samplePrestige(lines, turn) end)
     guarded(lines, turn, "upgrades", function() sampleUpgrades(lines, turn) end)
     guarded(lines, turn, "geology", function() sampleGeology(lines, turn) end)

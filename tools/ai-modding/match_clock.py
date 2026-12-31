@@ -58,6 +58,12 @@ class MatchClock:
         duration = struct.unpack('<d', self.read(clock + 0x18, 8))[0]
         return {'turn_duration_ms': duration, 'turn': (self.uint(clock + 0x2C) - 1) & 0xFFFFFFFF}
 
+    def state(self):
+        """Raw fields of world and clock: tells a match that stands still from a running one."""
+        world, clock = self.uint(self.base + 0xCF8310), self.uint(self.base + 0xCF83F0)
+        return {'world_180': self.read(world + 0x180, 0x40).hex(' ', 4) if world else None,
+                'clock_00': self.read(clock, 0x80).hex(' ', 4) if clock else None}
+
     def population(self, player):
         root = self.uint(self.base + 0xCF834C)
         page = self.read(root + 4, 1)[0]

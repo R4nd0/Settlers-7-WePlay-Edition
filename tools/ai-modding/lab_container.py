@@ -93,6 +93,15 @@ def _work_path(path):
     return path
 
 
+def _granted_path(path):
+    """A lab directory, or a game copy in one of the permitted lab folders."""
+    from hidden_lab import LAB_FOLDERS
+    path = Path(path).resolve()
+    if len(path.parents) > 3 and path.parents[1].name == 'i' and path.parents[2].name in LAB_FOLDERS:
+        return path
+    return _work_path(path)
+
+
 def create(build_directory):
     """Create the profile (or reuse it) and write the pin for a GoldBotLab build."""
     directory = _work_path(build_directory)
@@ -132,7 +141,7 @@ def _icacls(path, *arguments):
 def grant(paths):
     """Let the container read, run and write inside the given lab folders."""
     container = container_sid()
-    for path in map(_work_path, paths):
+    for path in map(_granted_path, paths):
         path.mkdir(parents=True, exist_ok=True)
         _icacls(path, '/grant', f'*{container}:(OI)(CI)M', '/T', '/C', '/Q')
 
@@ -140,7 +149,7 @@ def grant(paths):
 def remove(paths):
     """Revoke folder access and delete the container profile."""
     container = container_sid()
-    for path in map(_work_path, paths):
+    for path in map(_granted_path, paths):
         if path.exists():
             _icacls(path, '/remove:g', f'*{container}', '/T', '/C', '/Q')
     result = _userenv.DeleteAppContainerProfile(NAME)

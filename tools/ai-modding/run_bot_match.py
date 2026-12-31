@@ -15,9 +15,11 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -31,11 +33,32 @@ from match_clock import MatchClock, POPULATION_GETTERS
 from execution_probe import job_flags
 from lab_container import read_pin
 from lab_channel import Channel
+import hidden_lab
 
 NO_PROGRESS_SECONDS = 105
 END_GRACE_SECONDS = 10
 POPULATION_EVERY_TURNS = 1000
 CHANNEL_SECONDS = 3
+
+
+def load_copy(source):
+    """platform.load for an offline skirmish: only the network helper may be absent.
+
+    The match runs in an AppContainer without network rights and never starts the
+    helper, which only sets the rules for LAN and WePlay rooms. Every other file is
+    checked as usual, and a helper that is present still has to match its pin.
+    """
+    platform = game.platform
+    helper = platform.content.plain(source / platform.POLICY_FILE)
+    if os.path.lexists(helper):
+        return platform.load(source)
+    digest = platform.content.digest
+    recorded = json.loads((source / platform.RECORD).read_text(encoding='utf-8'))['files'][platform.POLICY_FILE]
+    with mock.patch.object(platform.content, 'digest',
+                           lambda path: recorded if Path(path) == helper else digest(path)):
+        loaded = platform.load(source)
+    print(json.dumps(dict(event='network-helper-absent', use='offline skirmish only')), flush=True)
+    return loaded
 
 
 def close_hung_window(owned, window):
@@ -65,10 +88,10 @@ def close_hung_window(owned, window):
 
 def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False,
         telemetry=True, policies=True, roster=DEFAULT_ROSTER, max_minutes=None, map_name=MAP,
-        stalemate_turns=None, town_focus=None, teams=None, global_script=None, max_turns=None):
+        stalemate_turns=None, town_focus=None, teams=None, global_script=None, max_turns=None,
+        buyers=None):
     roster = tuple(roster)
-    kingfredo_slot = roster.index('Kingfredo') + 1 if 'Kingfredo' in roster else None
-    source = game.lab_path(source)
+    source = hidden_lab.game_copy(source)
     case = game.lab_path(case)
     adapter_directory = game.lab_path(adapter_directory)
     if source == case or case.is_relative_to(source) or source.is_relative_to(case):
@@ -77,7 +100,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     case.mkdir()
     adapter = game.recovery.plain(adapter_directory / 'weplay_gold_bot_startup.dll')
     adapter_pin = game.digest(adapter)
-    edition, executable, original_adapter = game.platform.load(source)
+    edition, executable, original_adapter = load_copy(source)
     executable_pin = game.digest(executable)
     profile = game.isolated_process.PROFILES[executable_pin]
     if edition['edition'] != 'gold' or profile[0] != 3:
@@ -88,13 +111,15 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     telemetry_name = 'telemetry' if telemetry else None
     receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed,
                       telemetry=telemetry_name, policies=policies, roster=roster, map_name=map_name, teams=teams,
-                      global_script=global_script,
+                      global_script=global_script, buyers=buyers,
                       town_focus=(town_sectors((source / 'Data/Base/BBA/Maps.bba').read_bytes(), map_name), town_focus)
                       if town_focus else None)
     variant = receipt.get('strategy')
     targets = files(source / 'Data/Base/BBA')
-    backup = case / 'archive-before'
-    backup.mkdir()
+    # Files are moved into the copy, so the backups have to lie on the copy's drive.
+    swap = case if case.drive.casefold() == source.drive.casefold() else source / 'LocalData' / f'bot-lab-{case.name}'
+    backup = swap / 'archive-before'
+    backup.mkdir(parents=True)
     backups = files(backup)
     monitor = owned = None
     progress = None
@@ -113,7 +138,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     channel = Channel(outputs)
     immutable = {str(p): game.digest(p) for p in (executable, original_adapter, adapter)}
     renderer = executable.with_name('d3d9.dll')
-    renderer_package = case / 'renderer-backup'
+    renderer_package = swap / 'renderer-backup'
     renderer_staged = False
     if native_renderer:
         immutable[str(renderer)] = game.graphics_profile.DXVK_SHA256
@@ -226,16 +251,16 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                         (case / 'clock.private.json').write_text(json.dumps(observed) + '\n', encoding='utf-8')
                         previous_clock = observed
                         turn = observed['turn']
-                        if (capacity_available and kingfredo_slot and turn < 0xFFFFFFFF
-                                and turn >= capacity_turn + POPULATION_EVERY_TURNS):
-                            try:
-                                capacity = clock.population(kingfredo_slot)
-                            except OSError:
-                                capacity = None
-                            if capacity:
-                                with (case / 'population.private.jsonl').open('a', encoding='utf-8') as stream:
-                                    stream.write(json.dumps(dict(turn=turn, slot=kingfredo_slot, **capacity)) + '\n')
-                                capacity_turn = turn
+                        if capacity_available and turn < 0xFFFFFFFF and turn >= capacity_turn + POPULATION_EVERY_TURNS:
+                            for slot in range(1, len(roster) + 1):
+                                try:
+                                    capacity = clock.population(slot)
+                                except OSError:
+                                    capacity = None
+                                if capacity:
+                                    with (case / 'population.private.jsonl').open('a', encoding='utf-8') as stream:
+                                        stream.write(json.dumps(dict(turn=turn, slot=slot, **capacity)) + '\n')
+                                    capacity_turn = turn
                 if time.monotonic() - channel_read >= CHANNEL_SECONDS:
                     channel_read = time.monotonic()
                     try:
@@ -281,13 +306,15 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                     owned.terminate()
                     stopped = True
                     break
-                if not user_stop and not progress and time.monotonic() - sampled >= 12:
+                if not user_stop and (not progress or previous_clock and previous_clock['turn'] <= 1) and time.monotonic() - sampled >= 12:
                     sampled = time.monotonic()
                     try:
                         actual_cpu = cpu_ticks(owned)
-                        if actual_cpu > previous_cpu:
+                        # A match that stands at turn 1 is recorded but not waited for (see configureSpeed in observe_match.lua).
+                        if actual_cpu > previous_cpu and not progress:
                             last = sampled
-                        print(json.dumps(dict(event='entry-observation', cpu_100ns=actual_cpu, **sample(owned))),
+                        print(json.dumps(dict(event='entry-observation', cpu_100ns=actual_cpu, **sample(owned),
+                                              **(clock.state() if clock and progress else {}))),
                               flush=True)
                         previous_cpu = actual_cpu
                     except (OSError, RuntimeError) as error:
@@ -336,6 +363,8 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
             if any(game.digest(Path(path)) != pin for path, pin in immutable.items()):
                 raise RuntimeError('A guarded binary changed.')
             result['restored'] = True
+            if swap != case:
+                shutil.rmtree(swap, ignore_errors=True)
             (case / 'result.private.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
             record('cleanup-finished')
             print(json.dumps(result), flush=True)
@@ -345,7 +374,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('game_copy', type=Path, help='Gold test copy under work/')
+    parser.add_argument('game_copy', type=Path, help='Gold test copy under work/ or in a permitted lab folder')
     parser.add_argument('adapter_directory', type=Path,
                         help='GoldBotLab build directory under work/ with weplay_gold_bot_startup.dll')
     parser.add_argument('built_archives', type=Path, help='Kingfredo build of that copy (build_kingfredo.py)')
@@ -368,16 +397,27 @@ def main():
                         help='Lab only: multiply the value of the town sectors for every AI by this factor')
     parser.add_argument('--roster', default=','.join(DEFAULT_ROSTER),
                         help='Four AI display names in slot order, separated by commas')
+    parser.add_argument('--sector-buyers', type=json.loads,
+                        help='JSON {player name: bribe|clerics|both}: these computer players also take neutral sectors without soldiers')
     parser.add_argument('--global-script', help='Lua module under tools/ai-modding run each turn in the global state')
+    parser.add_argument('--hidden', action='store_true',
+                        help='Run on a desktop that is never shown; the copy must lie in a permitted lab folder')
     parser.add_argument('--teams', help='Team number per slot, e.g. 1,1,2,2 (default: one team each)')
     args = parser.parse_args()
+    if args.hidden:
+        hidden_lab.require_no_firewall_question(args.game_copy)
+        container, _ = read_pin(game.lab_path(args.adapter_directory))
+        log = game.lab_path(args.case_directory.with_name(args.case_directory.name + '.hidden.private.log'))
+        command = [Path(__file__).resolve(), *(item for item in sys.argv[1:] if item != '--hidden')]
+        raise SystemExit(hidden_lab.run_hidden(log, command, container))
     run(args.game_copy, args.adapter_directory, args.built_archives, args.case_directory,
         user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer,
         telemetry=not args.no_telemetry, policies=not args.no_lab_policies,
         roster=[name.strip() for name in args.roster.split(',')], max_minutes=args.max_minutes,
         map_name=args.map, stalemate_turns=args.stalemate_turns, town_focus=args.town_focus,
         teams=[int(team) for team in args.teams.split(',')] if args.teams else None,
-        global_script=args.global_script, max_turns=args.max_turns)
+        global_script=args.global_script, max_turns=args.max_turns,
+        buyers=args.sector_buyers)
 
 
 if __name__ == '__main__':

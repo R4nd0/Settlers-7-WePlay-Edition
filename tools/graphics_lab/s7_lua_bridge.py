@@ -113,6 +113,7 @@ def assemble_stub(code_base, data_base, export_offset, config_offset, load_libra
 class Bridge:
     def __init__(self, case):
         self.case = Path(case).resolve()
+        self.last_number = 0
 
     # -- owned process --------------------------------------------------
     def _open(self, access):
@@ -233,7 +234,10 @@ class Bridge:
         request = self.case / 'lua-bridge.private.request'
         if request.exists():
             used.append(REQUEST.unpack_from(request.read_bytes())[2])
-        return max([live.get('last_sequence', 0), *used]) + 1
+        # The game writes its state file after the answer, so the file can still name the number before. A number that was
+        # already answered is ignored there: the caller would wait for nothing.
+        self.last_number = max([live.get('last_sequence', 0), self.last_number, *used]) + 1
+        return self.last_number
 
     def run(self, code, timeout=15.0):
         """Run one chunk; return dict(status, type, value) for its first result."""

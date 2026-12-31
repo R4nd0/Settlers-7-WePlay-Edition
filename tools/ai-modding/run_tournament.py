@@ -134,6 +134,8 @@ class Tournament:
                    str(build), str(case), '--speed', str(self.args.speed), '--native-renderer', '--no-lab-policies',
                    '--roster', ','.join(seats), '--map', map_name,
                    '--max-minutes', str(self.args.max_minutes), '--stalemate-turns', str(self.args.stalemate_turns)]
+        if self.args.hidden:
+            command += ['--hidden']
         if self.args.max_turns:
             command += ['--max-turns', str(self.args.max_turns)]
         if teams:
@@ -206,8 +208,11 @@ def main():
     parser.add_argument('--global-script', help='Lua module run each turn in the global state (see run_bot_match.py)')
     parser.add_argument('--town-focus', type=float, help='Lab only: town sector value factor for every AI')
     parser.add_argument('--results-dir', help='Write each match analysis (Markdown) here')
+    parser.add_argument('--hidden', action='store_true', help='Matches run on a desktop that is never shown')
     parser.add_argument('--stagger', type=float, default=90, help='Seconds between starting the copies')
     args = parser.parse_args()
+    if args.hidden and len(args.copies) != 1:
+        parser.error('--hidden runs one match at a time: name one copy.')
     tournament = Tournament(args)
     threads = [threading.Thread(target=tournament.worker, args=(copy, i * args.stagger))
                for i, copy in enumerate(args.copies)]
