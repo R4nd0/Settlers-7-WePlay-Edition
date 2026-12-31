@@ -81,10 +81,11 @@ class PrefaceTests(unittest.TestCase):
         self.assertEqual(lobby.map_slots(2, 3), (2, 1, 3))
         self.assertEqual(lobby.map_slots(3, 3), (2, 3, 1))
 
-    def test_any_edition_mix_starts_with_two_to_four_players(self):
-        for editions in ([1, 2], [2, 1, 3, 3], [2, 3], [2, 2], [3, 3], [1, 1], [1, 1, 1, 1]):
+    def test_any_edition_mix_starts_with_two_to_eight_players(self):
+        for editions in ([1, 2], [2, 1, 3, 3], [2, 3], [2, 2], [3, 3], [1, 1], [1, 1, 1, 1],
+                         [1, 2, 3, 2, 3], [3, 1, 1, 2, 3, 1], [2] * 7, [1, 2, 3, 1, 2, 3, 1, 2]):
             self.assertTrue(lobby.startable(editions), editions)
-        for editions in ([], [1], [2], [1, 2, 3, 2, 3]):
+        for editions in ([], [1], [2], [1, 2, 3] * 3):
             self.assertFalse(lobby.startable(editions), editions)
 
 
@@ -207,12 +208,33 @@ class RosterTests(unittest.TestCase):
         with self.assertRaisesRegex(lobby.LobbyError, 'crossplay_lobby_full'):
             roster.join(None, self.hello(3, 'C'))
 
-    def test_at_most_four_humans_even_with_more_capacity(self):
-        roster = self.roster(capacity=8)
-        for index in range(3):
-            roster.join(None, self.hello(1, f'P{index}'))
-        with self.assertRaisesRegex(lobby.LobbyError, 'full'):
-            roster.join(None, self.hello(1, 'P9'))
+    def test_as_many_humans_as_the_map_has_castles(self):
+        for capacity in range(2, 9):
+            roster = self.roster(capacity=capacity)
+            for index in range(capacity - 1):
+                roster.join(None, self.hello(1 + index % 3, f'P{index}'))
+            with self.assertRaisesRegex(lobby.LobbyError, 'full'):
+                roster.join(None, self.hello(1, 'P9'))
+            self.assertEqual(len(roster.freeze()), capacity)
+        for capacity in (1, 9):
+            with self.assertRaises(lobby.LobbyError):
+                self.roster(capacity=capacity)
+
+    def test_open_seats_are_taken_and_left_in_any_order_up_to_eight(self):
+        for seats in (5, 6, 7, 8):
+            roster = lobby.Roster(edition=1, name='Host', content=CONTENT, map_path='WIPMaps\\Skirmish\\WP_Example (4vs4)', capacity=seats, seats=seats)
+            for index in range(2, seats + 1):
+                self.assertEqual(roster.join(None, self.hello(2, f'P{index}')).slot, index)
+            for slot in (seats, 3, 5):
+                roster.leave(slot)
+            free = sorted({seats, 3, 5})
+            self.assertEqual([roster.join(None, self.hello(3, f'N{slot}')).slot for slot in free], free)
+            with self.assertRaisesRegex(lobby.LobbyError, 'full'):
+                roster.join(None, self.hello(1, 'P9'))
+            self.assertTrue(lobby.valid_roster(roster.public()) and roster.public()['full'])
+        for capacity, seats in ((8, 9), (6, 7), (9, 9)):
+            with self.assertRaises(lobby.LobbyError):
+                lobby.Roster(edition=1, name='Host', content=CONTENT, map_path='Maps\\Skirmish\\a', capacity=capacity, seats=seats)
 
     def test_leave_keeps_slots_dense_and_host_stays(self):
         roster = self.roster()
@@ -784,6 +806,23 @@ class EndToEndTests(Fixture):
         self.assertEqual((host.roster.seats, host.roster.state, host.roster.map_path), (2, 'running', r'Maps\Skirmish\s00_m04_Amber_Coast'))
         self.assertEqual(host.lock(), 2)  # asked again (its first answer was late): the same answer
 
+    def test_the_hosts_map_decides_how_many_of_the_eight_seats_the_room_keeps(self):
+        self.stack.enter_context(patch.object(crossplay_content, 'Catalog', FakeCatalog))
+        self.stack.enter_context(patch.object(lobby, '_local_services', lambda *a, **k: (Mock(pump=Mock(return_value=None)), {})))
+        self.stack.enter_context(patch('platform_standalone.load', return_value=None))
+        for players in range(2, 9):
+            host = lobby.LobbyHost(Path('host'), FakeCatalog(), edition=2, name='Host', map_path=lobby.HOST_CHOICE_MAP,
+                                   overlay=overlay(True), capacity=lobby.MAX_HUMANS, seats=lobby.MAX_HUMANS)
+            self.addCleanup(host.close)
+            self.assertEqual((host.open_binding.capacity, host.open_binding.map_slots), (8, tuple(range(1, 9))))
+            for wrong in (1, 9):
+                with self.assertRaisesRegex(lobby.LobbyError, 'lock_refused'):
+                    host.choose_map('WIPMaps\\Skirmish\\WP_Example (4vs4)', wrong)
+            self.assertTrue(host.choose_map('WIPMaps\\Skirmish\\WP_Example (4vs4)', players))
+            self.assertEqual((host.roster.seats, host.map_capacity, host.map_slots, host.room.broker.bound),
+                             (players, players, tuple(range(1, players + 1)), players))
+            host.close()
+
     def test_seats_given_to_computer_players_make_the_lobby_full(self):
         import crossplay_directory
         roster = lobby.Roster(edition=2, name='Host', content=CONTENT, map_path='Maps\\Skirmish\\a', capacity=4, seats=4)
@@ -804,6 +843,14 @@ class EndToEndTests(Fixture):
         self.assertEqual(row(), ('full', 2, 2, 0))
         roster.places = 4
         self.assertEqual(row(), ('open', 2, 4, 2))
+        # Eight castles: five seats for people, the others are computer players or closed.
+        roster = lobby.Roster(edition=2, name='Host', content=CONTENT, map_path='Maps\\Skirmish\\a', capacity=8, seats=8)
+        self.assertEqual(row(), ('open', 1, 8, 7))
+        roster.places = 5
+        self.assertEqual(row(), ('open', 1, 5, 4))
+        for index in range(4):
+            roster.join(None, dict(guest, name='G%d' % index))
+        self.assertEqual(row(), ('full', 5, 5, 0))
 
     def test_a_room_without_a_map_refuses_joins_until_the_host_reported_its_map(self):
         def local_services(resources, root, edition, name, launch, session):

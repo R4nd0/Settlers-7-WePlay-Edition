@@ -17,6 +17,7 @@ static bool Kept(const char* line){
 }
 
 int main(){
+    for(unsigned count=0;count<=10;++count)if(CrossplayDiag::PlayerCount(count)!=(count>=2 && count<=8))return 30;
     char line[128]{};
     CrossplayDiag::fail_line=1234;CrossplayDiag::failed_at=790;CrossplayDiag::bound=12;
     if(!CrossplayDiag::FailureLine(line,sizeof(line),4,CrossplayDiag::Offer|CrossplayDiag::Host,1,10234))return 1;

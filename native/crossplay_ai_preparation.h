@@ -1,15 +1,16 @@
 #pragma once
 #include "crossplay_ai_profile.h"
+#include "crossplay_seats.h"
 #include <algorithm>
 
-// Narrow four-slot preparation record. The caller authenticates the channel;
+// Narrow preparation record of one computer player. The caller authenticates the channel;
 // framing alone supplies no ownership, setup agreement or start permission.
 namespace CrossplayAIPreparation {
 inline constexpr unsigned char Magic[8]={'S','7','A','I','P','R','E',1};
 struct Value {uint32_t slot=0,profile=0,difficulty=0,peaceful=0;Crossplay::Digest catalog{};};
 inline bool Valid(const Value& v) {
 // A room CPU can take any seat but the host's; the two-player records below also pin the slot to their revision.
- return v.slot>=2 && v.slot<=4 && v.profile>=1 && v.profile<=255 && v.difficulty<=2 && v.peaceful<=1
+ return CrossplaySeats::Computer(v.slot) && v.profile>=1 && v.profile<=255 && v.difficulty<=2 && v.peaceful<=1
   && std::any_of(v.catalog.begin(),v.catalog.end(),[](auto b){return b!=0;});
 }
 inline bool Frame(const Crossplay::Peer& peer,uint32_t revision,const Value& v,std::vector<unsigned char>& frame) {

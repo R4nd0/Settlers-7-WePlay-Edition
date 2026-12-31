@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from discord_credentials import DiscordError,load,origin
 from lan_control import request
+from lobby_directory import MAX_MEMBERS
 try:
     # Fully verified HTTPS that lets a fresh Windows fetch a missing root once.
     from windows_system import TrustedHTTPSConnection as HTTPS_CONNECTION
@@ -50,7 +51,7 @@ def native_games(value,expected):
                 game['title']!=game['title'].strip() or not printable_title(game['title']) or
                 any(x in game['title'].lower() for x in ('@','://','weplay1.','discord.gg')) or
                 any(type(game[k]) is not int for k in ('players','capacity','free_slots')) or
-                not 1<=game['players']<=game['capacity']<=4 or not 0<=game['free_slots']<=game['capacity']-game['players'] or
+                not 1<=game['players']<=game['capacity']<=MAX_MEMBERS or not 0<=game['free_slots']<=game['capacity']-game['players'] or
                 game['state'] not in ('open','full','started') or
                 (game['free_slots']==0 if game['state']=='open' else game['free_slots']!=0)):
             raise DiscordError('discord_status_invalid')

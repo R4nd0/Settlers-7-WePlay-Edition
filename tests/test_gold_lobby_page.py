@@ -34,7 +34,7 @@ local G={require=function() return {weplayNeoLogistics={networkState=function() 
  label={setContent=function(id,t) C.labels[id]=t[1] end,create=function(f,p,t) C.made=(C.made or 0)+1;return "progress" end},
  misc={shortenTranslatedText=function(font,t) return t end},
  player={getPlayerNameForNetworkSlot=function(s) return {C.seats[s][2]} end},
- Network={Services={SessionConfig={PlayerSlotState={Human="H",CPU="C",Open="o",Closed="x"}}},SessionIsInSession=function() return C.session end,IsHost=function() return C.host end,GetNbPlayerSlots=function() return 4 end,
+ Network={Services={SessionConfig={PlayerSlotState={Human="H",CPU="C",Open="o",Closed="x"}}},SessionIsInSession=function() return C.session end,IsHost=function() return C.host end,GetNbPlayerSlots=function() return #C.State.slots end,
   GetLocalPlayerSlot=function() return C.me end,GetPlayerSlotState=function(s) return C.seats[s][1] end,
   GetPlayerNameForNetworkSlot=function(s) return C.seats[s][2] end,GetPlayerPortraitID=function(s) return C.seats[s][3] end,
   GetPlayerColor=function(s) return s+1 end,GetTeamID=function(s) return C.seats[s][4] or s end,GetStartPosition=function(s) return s end,
@@ -72,9 +72,10 @@ class LobbyPageTests(unittest.TestCase):
         for _ in range(5):self.c.Panel.update()
         self.assertEqual(self.c.draws,draws)  # nothing changed, nothing drawn
 
-    def saved_page(self,**values):
+    def saved_page(self,roster=None,seats=4,**values):
+        self.lua.globals().seats=seats
         self.lua.execute('''
-        for s=1,4 do
+        for s=1,seats or 4 do
          local slot={nameLabelSize=100}
          for _,n in ipairs({"nameLabelID","relationLabelID","teamImageID","teamBracketImageID","startPositionImageID","colorImageID","readyImageID","playerPortraitID"}) do
           slot[n]=n..s;C.G.ui.widgetList[slot[n]]={texture="gui_icons_02"} end
@@ -84,8 +85,8 @@ class LobbyPageTests(unittest.TestCase):
         end
         C.G.image.setMappingTexture=function(id,t) C.labels[id]=t.u/48+1 end
         C.State.chatOutput={addChatMsg=function(t) C.chat[#C.chat+1]=t end}
-        C.seats={{"H","Host",1},{"o",""},{"o",""},{"x",""}}''')
-        self.c.roster='1:H:1:486f7374|2:C:2:4d61726965|3:H:3:4a6f7b7d|4:N:2:'
+        C.seats={{"H","Host",1},{"o",""},{"o",""},{"x",""},{"o",""},{"o",""},{"x",""},{"o",""}}''')
+        self.c.roster=roster or '1:H:1:486f7374|2:C:2:4d61726965|3:H:3:4a6f7b7d|4:N:2:'
         for name,value in values.items():setattr(self.c,name,value)
         self.c.Panel.updatePlayerSlots()
 
@@ -99,6 +100,14 @@ class LobbyPageTests(unittest.TestCase):
         self.assertEqual([labels['teamImageID%d'%s] for s in (1,2,3)],[1,2,3])
         self.assertEqual([shows['teamImageID%d'%s] for s in (1,2,3,4)],[True,True,True,False])
         self.assertEqual([shows[n] for n in ('teamList1','computer3','open3','startPositionImageID1')],[False]*4)
+
+    def test_a_save_with_eight_seats_shows_every_row(self):
+        roster='1:H:1:486f7374|2:C:2:4d61726965|3:H:3:4a6f|4:N:4:|5:H:5:416e6e|6:C:6:426f|7:N:7:|8:H:8:457661'
+        self.saved_page(roster=roster,seats=8,mode='room-host',host=True,me=1)
+        labels,shows=self.c.labels,self.c.shows
+        self.assertEqual([labels['nameLabelID%d'%s] for s in range(2,9)],['Marie','Jo','Leerer Platz','Ann','Bo','Leerer Platz','Eva'])
+        self.assertEqual([labels['teamImageID%d'%s] for s in (1,2,3,5,6,8)],[1,2,3,5,6,8])
+        self.assertEqual([shows['teamImageID%d'%s] for s in (4,7)],[False,False])
 
     def test_a_player_who_takes_the_seat_of_the_save_replaces_its_line(self):
         self.saved_page(mode='room-host',host=True,me=1)

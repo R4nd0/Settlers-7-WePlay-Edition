@@ -72,6 +72,13 @@ class ProjectionTests(unittest.TestCase):
                         status([dict(game(),title='weplay1.private')]),status([game(),game()])):
             with self.assertRaises(credentials.DiscordError):directory.native_games(changed,CONTENT)
 
+    def test_a_game_has_at_most_eight_players(self):
+        for capacity in (5,6,7,8):
+            for value in (dict(game(),capacity=capacity,free_slots=capacity-1),dict(game(),players=capacity,capacity=capacity,state='full',free_slots=0)):
+                self.assertEqual(directory.native_games(status([value]),CONTENT),[value])
+        for change in (dict(capacity=9,free_slots=8),dict(players=9,capacity=9,state='full',free_slots=0),dict(players=6,capacity=5,state='full',free_slots=0)):
+            with self.assertRaises(credentials.DiscordError):directory.native_games(status([dict(game(),**change)]),CONTENT)
+
     def test_full_and_started_are_distinct_and_consistent_with_reported_slots(self):
         for state in ('full','started'):
             value=dict(game(),state=state,free_slots=0)

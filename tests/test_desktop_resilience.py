@@ -71,6 +71,9 @@ class DesktopResilienceTests(unittest.TestCase):
         self.assertEqual(self.desktop.diagnostics()['last_game_load'],
                          {'phase':'no_match_load','tail_truncated':False})
         match=b'Loading map: Maps\\Skirmish\\private fixture map using template (none)\n'
+        log.write_bytes(menu+match.replace(b'Maps',b'WIPMaps'))
+        self.assertEqual(self.desktop.diagnostics()['last_game_load'],
+                         {'phase':'map_loading','tail_truncated':False})
         log.write_bytes(menu+match)
         self.assertEqual(self.desktop.diagnostics()['last_game_load'],
                          {'phase':'map_loading','tail_truncated':False})

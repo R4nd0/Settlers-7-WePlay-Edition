@@ -389,7 +389,9 @@
         const auto edition=launch.channel.edition;
         using CrossplayWorldEvents::Kind;
         using namespace CrossplayNativeCodec;
-        for(unsigned budget=0;budget<16 && !room_world_events.Empty();++budget){
+        const auto* members=channel.GetRoom();
+        const unsigned most=(std::max)(16u,members?4u*members->member_count:0u);
+        for(unsigned budget=0;budget<most && !room_world_events.Empty();++budget){
             if(room_world_events.Front()==Kind::Departed){
                 if(!RoomLeaverSettled())break;
                 if(!room_world_events.DeliverDeparture([&](unsigned char source){return room_admission.Depart(source);}))

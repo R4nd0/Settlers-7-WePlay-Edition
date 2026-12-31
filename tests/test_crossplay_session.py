@@ -109,6 +109,15 @@ class CrossplaySessionTests(unittest.TestCase):
         self.assertTrue(path.is_dir())
         path.rmdir()
 
+    def test_room_binds_up_to_eight_seats_and_no_more(self):
+        for capacity in range(4, 9):
+            slots = tuple(range(1, capacity + 1))
+            full = replace(room_binding(), capacity=capacity, map_slots=slots, map_path='WIPMaps/Skirmish/WP_Example (4vs4)')
+            self.assertEqual((full.capacity, full.map_slots), (capacity, slots))
+            for change in ({'map_slots': slots + (capacity + 1,)}, {'map_slots': slots[:-1] + (1,)}, {'capacity': 9}, {'capacity': capacity - 1}):
+                with self.subTest(capacity=capacity, change=change), self.assertRaises(ValueError):
+                    replace(full, **(change if change != {'capacity': 9} else {'capacity': 9, 'map_slots': tuple(range(1, 10))}))
+
     def test_room_rejects_invalid_seats_paths_and_epochs(self):
         invalid = [{'host_slot': 4}, {'slot': True}, {'capacity': 2},
                    {'map_slots': (1, 1, 2)}, {'map_slots': (0, 2, 3)}, {'map_slots': (1, 2, 5)},

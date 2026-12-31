@@ -190,6 +190,66 @@ int main(){
         Check(!CrossplayRoomAI::Decode(frame,config,3,native));
         Check(!CrossplayRoomAI::Decode(frame,other,4,native));
     }
+    // Rooms on maps with two to eight castles: every mix of people, computer players and seats the START closed.
+    for(unsigned char capacity=2;capacity<=CrossplaySessionConfig::Slots;++capacity){
+        unsigned mixes=1;for(unsigned i=1;i<capacity;++i)mixes*=3;
+        for(unsigned mix=0;mix<mixes;++mix){
+            CrossplaySessionConfig::RoomConnections room;
+            room.capacity=capacity;room.host=11;room.stations[0]=11;
+            uint32_t computers=0,closed=0;CrossplayRoomTeams::Teams teams{},decoded{};teams[0]=1;
+            for(unsigned slot=2,rest=mix;slot<=capacity;++slot,rest/=3){
+                teams[slot-1]=static_cast<unsigned char>(1+(slot*5+mix)%capacity);
+                if(rest%3==0)room.stations[slot-1]=100+slot;
+                else (rest%3==1?computers:closed)|=1u<<slot;
+            }
+            if(!(~(computers|closed)&((2u<<capacity)-4)))continue;  // the host alone is no room
+            auto roster=RoomWire(room,1);
+            CrossplaySessionConfig::Layout layout;
+            Check(CrossplaySessionConfig::InspectRoom(roster,room,layout));
+            for(unsigned slot=2;slot<=capacity;++slot)if(closed&(1u<<slot)){
+                auto* seat=roster.data()+layout.slots_at+(slot-1)*CrossplaySessionConfig::SlotBytes;
+                seat[0]=0;seat[10]=1;CrossplayChat::Put(seat+1,UINT32_MAX);
+            }
+            uint32_t seats=0,shut=0;std::vector<unsigned char> started,frame;
+            Check(CrossplayRoomAI::Seats(roster,room,seats) && seats==computers);
+            Check(CrossplaySessionConfig::RoomStartClosed(roster,room,started)==(closed!=0));
+            if(!closed)started=roster;
+            Check(CrossplaySessionConfig::RoomClosedSeats(started,room,shut) && shut==closed);
+            Check(CrossplayRoomAI::Seats(started,room,seats) && seats==computers);
+            Crossplay::Digest config{};config[0]=capacity;
+            Check(CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,room,teams,frame,computers,closed)
+                && CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,room,decoded,computers,closed) && decoded==teams);
+            Check(CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,room,decoded)==!(computers|closed));
+            auto beyond=teams;beyond[0]=static_cast<unsigned char>(capacity+1);
+            Check(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,room,beyond,frame,computers,closed));
+            if(capacity<teams.size()){
+                beyond=teams;beyond[capacity]=1;
+                Check(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,room,beyond,frame,computers,closed));
+            }
+            // One connection on two seats, or a player beyond the map.
+            auto twice=room;twice.stations[capacity-1]=11;
+            Check(!CrossplayRoomAI::Seats(roster,twice,seats) && !seats);
+            if(capacity<CrossplaySessionConfig::Slots){
+                auto outside=room;outside.stations[capacity]=500;
+                Check(!CrossplayRoomAI::Seats(roster,outside,seats) && !seats);
+            }
+            auto many=room;many.capacity=9;
+            Check(!CrossplayRoomAI::Seats(roster,many,seats) && !seats);
+        }
+    }
+    for(uint32_t slot=0;slot<=9;++slot){
+        Crossplay::Digest config{};config[0]=1;
+        CrossplayRoomAI::Value computer{slot,9,2,0,{}},read{};computer.catalog[0]=3;
+        std::vector<unsigned char> frame;
+        const bool valid=slot>=2 && slot<=8;
+        Check(CrossplayRoomAI::Frame(computer,config,frame)==valid);
+        Check(!valid || (CrossplayRoomAI::Decode(frame,config,slot,read) && CrossplayRoomAI::Same(read,computer)
+            && !CrossplayRoomAI::Decode(frame,config,slot==8?2:slot+1,read)));
+        CrossplayRoomClosedSeat::Values shut{slot,37,2,1,1},values;
+        const bool seat=slot>=1 && slot<=8;
+        Check(CrossplayRoomClosedSeat::Frame(shut,config,frame)==seat);
+        Check(!seat || (CrossplayRoomClosedSeat::Decode(frame,config,slot,values) && values.slot==slot));
+    }
     Receipt initial;Check(initial.Observe(own,wire,0)==Observation::Invalid);
     for(unsigned flags=0;flags<4;++flags){
         const auto selected=Wire(flags);Receipt receipt;

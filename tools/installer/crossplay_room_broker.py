@@ -12,11 +12,12 @@ import threading
 import time
 
 from crossplay_broker import CrossplayBroker, HEADER, Launch, MAX_BUFFERED, MAX_PAYLOAD, PINS
+from lobby_directory import MAX_MEMBERS
 
 
 class CrossplayRoomBroker(CrossplayBroker):
     def __init__(self, launches, *, host_slot, session=None, generation=1, open_seats=False):
-        if (type(launches) is not tuple or not 2 <= len(launches) <= 8
+        if (type(launches) is not tuple or not 2 <= len(launches) <= MAX_MEMBERS
                 or not all(isinstance(value, Launch) and value.valid() for value in launches)
                 or len({value.key for value in launches}) != len(launches)
                 or len({value.native_identity for value in launches}) != len(launches)
@@ -159,7 +160,7 @@ class OpenRoomBroker(CrossplayRoomBroker):
     REPAIRS, REPAIR_SECONDS = 6, 60  # room-wide restarts a single member may ask for in this time
 
     def __init__(self, *, seats, host_slot, content, session=None, generation=1):
-        if (type(seats) is not int or not 2 <= seats <= 8 or type(host_slot) is not int or not 1 <= host_slot <= seats
+        if (type(seats) is not int or not 2 <= seats <= MAX_MEMBERS or type(host_slot) is not int or not 1 <= host_slot <= seats
                 or type(content) is not bytes or len(content) != 32 or not any(content)
                 or type(generation) is not int or not 1 <= generation <= 0xffffffff):
             raise ValueError('Invalid open room seats, host slot or generation')

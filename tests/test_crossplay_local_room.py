@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import threading
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/installer'))
 import crossplay_room as rooms
@@ -91,6 +91,21 @@ class LocalRoomTests(unittest.TestCase):
                 self.assertEqual(len(history_services), 2)
                 self.assertIsNone(room.bindings[0].gold_auth_port)
         gold_class.assert_not_called()
+
+    def test_a_room_binds_up_to_eight_seats(self):
+        gold = MagicMock()
+        gold.__enter__.return_value = Mock(auth_port=4561, config_port=4562)
+        with patch.object(rooms.platform_standalone, 'load'), \
+                patch.object(rooms, 'gold_service_class', return_value=Mock(return_value=gold)), \
+                patch.object(rooms, 'HistorySessionService', side_effect=lambda *args, **kwargs: MagicMock()):
+            for capacity in (5, 6, 7, 8):
+                slots = (capacity, 2, 4)  # the other seats are computer players or closed
+                with rooms.LocalRoom(self.players, self.catalog, host_slot=2, map_path='WIPMaps/Skirmish/WP_Example (4vs4)',
+                                     map_slots=slots, capacity=capacity) as room:
+                    self.assertEqual({(binding.capacity, binding.map_slots) for binding in room.bindings}, {(capacity, slots)})
+            for slots, capacity in (((1, 2, 3), 9), ((1, 2, 2), 6), ((1, 2, 7), 6), ((1, 2, 9), 8)):
+                with self.assertRaises(ValueError):
+                    rooms.LocalRoom(self.players, self.catalog, host_slot=2, map_path='Data/Maps/Map', map_slots=slots, capacity=capacity)
 
     def test_batch_waits_for_the_slowest_copy_before_any_spawn(self):
         room=rooms.LocalRoom.__new__(rooms.LocalRoom)

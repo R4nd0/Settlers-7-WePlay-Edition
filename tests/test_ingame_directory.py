@@ -332,8 +332,8 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(self.lines(data)[0],sequence,'unchanged names must not rewrite the file')
         instance.set_members([])
         self.assertEqual(len(self.lines(data)),3)
-        # Bounded: at most four names of at most 32 characters; nothing without the status line (older panels).
-        self.assertEqual(bridge.members_line(['a'*33,'b','c','d','e','f']),'#m|62,63,64,65\n')
+        # Bounded: at most eight names of at most 32 characters; nothing without the status line (older panels).
+        self.assertEqual(bridge.members_line(['a'*33,*'bcdefghij']),'#m|62,63,64,65,66,67,68,69\n')
         self.assertNotIn(b'#m|',bridge.snapshot('c'*32,1,[],{CONTENT},members=['Host']))
 
     def test_the_snapshot_with_a_status_line_stays_bounded_and_carries_no_free_text(self):
@@ -540,6 +540,12 @@ return C
         self.context.buttons['Beitreten / Join']();self.context.confirm(self.lua.table(userData=True))
         self.assertEqual(self.context.exits,1)
         self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'b'*32)
+    def test_a_listed_game_has_up_to_eight_seats(self):
+        for players,capacity in ((1,5),(4,6),(6,7),(7,8)):
+            self.setUp();self.start([row(players=players,capacity=capacity,free_slots=capacity-players)])
+            self.assertIn('%d/%d'%(players,capacity),str(self.context.rows[1].text))
+        self.context.raw=self.context.raw.replace('|7|8|','|7|9|');self.context.time=1000;self.context.Panel.update()
+        self.assertEqual(len(self.context.rows),0)
     def test_an_adapter_that_binds_a_room_late_keeps_the_game_open_and_says_so_in_its_title_line(self):
         self.start();self.context.selected=0;self.context.accept=True;self.context.late='0'
         self.context.buttons['Beitreten / Join']();self.context.confirm(self.lua.table(userData=True))

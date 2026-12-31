@@ -521,11 +521,11 @@ class LateJoin:
                     return 'map', (lock[0][len(MAP_ANNOUNCE):], lock[1])
                 if lock[0].startswith(PLACES_ANNOUNCE):
                     places = lock[0][len(PLACES_ANNOUNCE):].partition(':')[0]
-                    return ('places', int(places)) if places in ('0', '1', '2', '3', '4') else None
+                    return ('places', int(places)) if re.fullmatch('[0-%d]' % MAX_HUMANS, places) else None
                 if lock[0].startswith(OPEN_ANNOUNCE):
                     return 'open', None
                 if lock[0].startswith(INFO_ANNOUNCE):
-                    info = re.fullmatch('(s?n?):([0-3])', ':'.join(lock[0][len(INFO_ANNOUNCE):].split(':')[:2]))
+                    info = re.fullmatch('(s?n?):([0-%d])' % (MAX_HUMANS - 1), ':'.join(lock[0][len(INFO_ANNOUNCE):].split(':')[:2]))
                     return ('info', (info[1], int(info[2]))) if info else None
                 return 'lock', lock
         return None

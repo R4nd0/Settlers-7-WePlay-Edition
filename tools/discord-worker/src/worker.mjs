@@ -60,7 +60,7 @@ export function games(value) {
         typeof game.title!=="string" || game.title.length<1 || game.title.length>48 || game.title!==game.title.trim() ||
         /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\u2028\u2029]/u.test(game.title) || /@|:\/\/|weplay1\.|discord\.gg/i.test(game.title) ||
         ![game.players,game.capacity,game.free_slots].every(Number.isInteger) ||
-        game.capacity<1 || game.capacity>4 || game.players<1 || game.players>game.capacity ||
+        game.capacity<1 || game.capacity>8 || game.players<1 || game.players>game.capacity ||
         game.free_slots<0 || game.free_slots>game.capacity-game.players ||
         !["open","full","started"].includes(game.state) ||
         (game.state==="open" ? game.free_slots===0 : game.free_slots!==0)) throw new Refusal();

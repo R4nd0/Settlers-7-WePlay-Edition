@@ -148,7 +148,7 @@ local function titleText(title)
         local parts={}
         for part in info:gmatch("[^,]+") do
             part=part:match("^%s*(.-)%s*$")
-            local count=part:match("^([1-3]) AI$")
+            local count=part:match("^([1-7]) AI$")
             if part=="save" then part=text("save") elseif count then part=count.." "..text("ai") elseif part~="NEO" then start=nil;break end
             parts[#parts+1]=part
         end
@@ -178,8 +178,8 @@ local function read()
             if state and #count<=10 then status={state=state,reason=reason,flags=flags,count=count} end
         else
             -- The sixth field is the lobby kind (l = LAN, p = public); a snapshot without it lists public games only.
-            local id,state,players,capacity,title,kind=line:match("^([0-9a-f]+)|([ofsin])|([1-4])|([1-4])|([0-9a-f]+)|([lp])$")
-            if not id then id,state,players,capacity,title=line:match("^([0-9a-f]+)|([ofsin])|([1-4])|([1-4])|([0-9a-f]+)$") end
+            local id,state,players,capacity,title,kind=line:match("^([0-9a-f]+)|([ofsin])|([1-8])|([1-8])|([0-9a-f]+)|([lp])$")
+            if not id then id,state,players,capacity,title=line:match("^([0-9a-f]+)|([ofsin])|([1-8])|([1-8])|([0-9a-f]+)$") end
             if not validID(id) or not title or #title>384 or #parsed>=128 then problem="bad";return false end
             title=hex(title);players,capacity=_G.tonumber(players),_G.tonumber(capacity)
             if not title or players>capacity then problem="bad";return false end

@@ -168,6 +168,10 @@ class PeerTests(unittest.TestCase):
         for variant in variants:
             registry.records[identifier] = variant
             self.assertEqual(registry.catalogue(0, 20, 16, now), ())
+        for maximum in range(1, 10):
+            variant = replace(record, value=replace(record.value, words=(maximum, maximum - 1, 0, 0, 16, 0)))
+            registry.records[identifier] = variant
+            self.assertEqual(registry.catalogue(0, 20, 16, now), (variant.value,) if 2 <= maximum <= 8 else ())
         registry.records[identifier] = record
         self.assertEqual(registry.catalogue(0, 20, 16, record.owner.expires), ())
 

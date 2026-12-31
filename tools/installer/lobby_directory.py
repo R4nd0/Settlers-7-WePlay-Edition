@@ -22,7 +22,9 @@ def validate_discovery_port(port):
     if type(port) is not int or not 1024 <= port <= 65535 or port in (3074, 6200, 9103, HTTP_PORT, GAME_SERVICE_PORT):
         raise ValueError('lan_discovery_port_invalid')
     return port
-MAX_MEMBERS, MAX_ROOMS, MAX_DATAGRAM = 8, 32, 1024
+# The one limit of a room: the game plays with at most eight players. A map with fewer castles has fewer seats.
+MAX_MEMBERS = 8
+MAX_ROOMS, MAX_DATAGRAM = 32, 1024
 LEASE_SECONDS, BEACON_TTL = 15, 9
 PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(value) for value in
                          ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))

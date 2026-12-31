@@ -58,6 +58,20 @@ int main(){
     // Gold ports belong to Gold only.
     Check(!ParseRoomHandoffText(Text(Edition::Gold,profile),Edition::UbisoftHistory,executable,Profile,output));
     Check(!ParseRoomHandoffText(Text(Edition::UbisoftHistory,profile),Edition::Gold,executable,Profile,output));
+    // Rooms with five to eight members on maps with as many castles; nine of either, or a seat twice, is refused.
+    const auto Seats=[&](const std::string& slots,char seats){
+        std::string body=Text(Edition::Gold,profile);
+        body.replace(body.find("MAP_SLOTS=413"),13,"MAP_SLOTS="+slots);body.replace(body.find("CAPACITY=4"),10,std::string("CAPACITY=")+seats);
+        return ParseRoomHandoffText(body,Edition::Gold,executable,Profile,output);
+    };
+    for(unsigned count=5;count<=8;++count){
+        const std::string slots=std::string("12345678").substr(0,count);
+        Check(Seats(slots,static_cast<char>('0'+count)) && output.room.capacity==count && output.room.channel.member_count==count);
+        Check(Seats("1"+std::string(1,slots.back())+"3",static_cast<char>('0'+count)) && output.room.map_slots[1]==count);
+        Check(!Seats(slots,static_cast<char>('0'+count-1)));
+        Check(!Seats(slots.substr(0,count-1)+"1",static_cast<char>('0'+count)));
+    }
+    Check(!Seats("123456789",'9') && !Seats("12345678",'9') && !Seats("12345679",'8') && !Seats("123",'9'));
     // Binding: only after a normal (unmixed) start, once, on the owner thread.
     Check(!BindRoomFromText(Text(Edition::UbisoftHistory,profile)) && !CurrentLaunch());
     Check(PrepareLaunch(Edition::UbisoftHistory,executable,Profile));
@@ -104,6 +118,22 @@ int main(){
         Check(!RoomIsLateBound() && CurrentLaunch() && !CurrentLaunch()->mixed && !CurrentLaunch()->IsRoom() && !CurrentLaunch()->host
             && CurrentLaunch()->profile==plain_profile && CurrentLaunch()->name==plain_name);
         UnbindRoom();Check(!RoomIsLateBound() && !CurrentLaunch()->mixed);
+    }
+    // The host's map decides the seats: two to eight, once, and only while the placeholder stands.
+    std::string choice=text;
+    choice.replace(choice.find("SLOT=2"),6,"SLOT=1");
+    const auto map_at=choice.find("\nMAP=")+5;
+    choice.replace(map_at,choice.find('\n',map_at)-map_at,CrossplaySessionConfig::HostChoiceMap);
+    const std::array<unsigned char,Crossplay::RoomSnapshot::MaximumMembers> places{1,2,3,4,5,6,7,8};
+    const std::string chosen="WIPMaps\\Skirmish\\WP_Example (4vs4)";
+    for(unsigned capacity=0;capacity<=10;++capacity){
+        Check(BindRoomFromText(choice) && CurrentLaunch()->host);
+        const bool valid=capacity>=2 && capacity<=8;
+        Check(!ResolveHostChoice("",static_cast<unsigned char>(capacity),places));
+        Check(ResolveHostChoice(chosen,static_cast<unsigned char>(capacity),places)==valid);
+        Check(!valid || (CurrentLaunch()->room.map==chosen && CurrentLaunch()->room.capacity==capacity && CurrentLaunch()->room.map_slots==places));
+        Check(!valid || !ResolveHostChoice(chosen,static_cast<unsigned char>(capacity),places));
+        UnbindRoom();
     }
     RemoveDirectoryW(Profile.c_str());
     std::printf("Late-bind contract: %u checks passed.\n",checks);

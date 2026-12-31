@@ -1,5 +1,6 @@
 // Guarded multiplayer checkpoint transfer; no simulation or checksum changes.
 #include "resume_pacing.h"
+#include "crossplay_seats.h"
 struct ResumeFragment {
     void* manager;
     uint32_t source, checksum, total, target, mode, reliable, extra;
@@ -28,7 +29,7 @@ int __cdecl ReadResumeReadyState(void* state) {
         && GetCurrentThreadId() == bootstrap_thread.load(std::memory_order_acquire)
         && !resume_fragments.empty()) {
         const double slot = Native<double (__cdecl*)(void*, int)>(0x452C90)(state, 1);
-        if (slot >= 1 && slot <= 4 && slot == static_cast<uint32_t>(slot)) {
+        if (slot >= 1 && slot <= CrossplaySeats::Maximum && slot == static_cast<uint32_t>(slot)) {
             // Lua collects the top result and discards the rest of this C frame.
             Native<void (__cdecl*)(void*, int)>(0x44C6E0)(state, 0);
             if (!resume_readiness_held) {

@@ -53,13 +53,13 @@ bool RequestDirectoryJoin(const char* command, size_t length) {
     CloseHandle(file); return okay;
 }
 // Room lock (docs/OPEN-ROOMS-PLAN.md): the host's lobby button reports the map it chose and its player count.
-// weplay-room-lock-v1:<nonce 32 hex>:<players 2..4>:<map path as hex, 1..255 bytes>; the nonce is the directory
+// weplay-room-lock-v1:<nonce 32 hex>:<players 2..8>:<map path as hex, 1..255 bytes>; the nonce is the directory
 // snapshot's; the launcher validates the path. One file, created once (repeated clicks are coalesced).
 bool RequestRoomLock(const char* command, size_t length) {
     constexpr char prefix[] = "weplay-room-lock-v1:";
     constexpr size_t start = sizeof(prefix) - 1;
     if (!command || length < start + 32 + 1 + 1 + 1 + 2 || length > start + 32 + 3 + 510 || memcmp(command, prefix, start) != 0
-        || command[start + 32] != ':' || command[start + 34] != ':' || command[start + 33] < '2' || command[start + 33] > '4') return false;
+        || command[start + 32] != ':' || command[start + 34] != ':' || !CrossplaySeats::MapPlayers(static_cast<unsigned>(command[start + 33] - '0'))) return false;
     const size_t map = length - (start + 35);
     if (map % 2 || !DirectoryHex(command + start, 32) || !DirectoryHex(command + start + 35, map)) return false;
     std::string snapshot;

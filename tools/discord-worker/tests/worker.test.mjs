@@ -90,6 +90,12 @@ test("Publisher pairing is private, hashed, idempotent and never stores its raw 
 
 test("Native game projection rejects private fields, malformed IDs and unsafe titles",()=>{
   assert.deepEqual(games([game()]),[game()]);
+  for(const capacity of [2,3,5,6,7,8]){
+    assert.equal(games([game({capacity,free_slots:capacity-1})]).length,1);
+    assert.equal(games([game({state:"full",players:capacity,capacity,free_slots:0})]).length,1);
+  }
+  for(const change of [{capacity:9,free_slots:8},{state:"full",players:9,capacity:9,free_slots:0},{players:6,capacity:5,free_slots:1}])
+    assert.throws(()=>games([game(change)]));
   for(const change of [{network_secret:"no"},{id:12345678},{state:"running"},{players:true},{players:5},
                        {title:"@everyone"},{title:"weplay1.private"},{title:"https://bad.invalid"},{state:"started",free_slots:1}])
     assert.throws(()=>games([game(change)]));

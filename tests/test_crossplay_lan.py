@@ -28,6 +28,16 @@ class Listing:
         return [dict(self.row)]
 
 
+class CapacityTests(unittest.TestCase):
+    def test_a_lan_lobby_announces_up_to_eight_seats(self):
+        listing = Listing()
+        for capacity in range(2, 10):
+            listing.row.update(capacity=capacity, free_slots=capacity - 1)
+            data = lan.announcement(listing, HOST.address, CONTENT.hex(), '2.0.0-rc4.18')
+            found = lan.parse_announcement(data, HOST.address, now=1000)
+            self.assertEqual(found and (found[0]['capacity'], found[0]['free_slots']), (capacity, capacity - 1) if capacity < 9 else None)
+
+
 class OverlayTests(unittest.TestCase):
     def test_alive_follows_the_interface_and_peers_are_the_subnet_without_the_host(self):
         present = [[HOST]]

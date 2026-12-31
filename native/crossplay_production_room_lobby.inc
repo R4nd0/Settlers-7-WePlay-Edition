@@ -1323,7 +1323,7 @@
         if(!cache || !Detail::Readable(cache,0x34) || !SessionConfigDetail::NativeString(cache+0x24,map)
             || !CrossplaySessionConfig::RelativeMap(map) || map==CrossplaySessionConfig::HostChoiceMap)return CrossplayDiag::Mark(__LINE__);
         unsigned capacity=0;
-        for(unsigned candidate=4;candidate>=2 && !capacity;--candidate){
+        for(unsigned candidate=CrossplaySeats::Maximum;candidate>=2 && !capacity;--candidate){
             CrossplayAIPreparationSource::View view;unsigned stage=0;
             if(CrossplayAIPreparationSource::CaptureView(edition,candidate,view,stage))capacity=candidate;
         }

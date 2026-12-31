@@ -32,7 +32,7 @@ std::vector<unsigned char> Event(uint32_t subtype,uint32_t slot,uint32_t value){
 }
 }
 int main(){
-    for(const size_t row:{size_t{0x5a8},size_t{0x5c4}})for(unsigned capacity=2;capacity<=4;++capacity){
+    for(const size_t row:{size_t{0x5a8},size_t{0x5c4}})for(unsigned capacity=2;capacity<=Seats;++capacity){
         Lobby host(row,capacity),guest(row,capacity);
         uint32_t teams=0;
         std::vector<unsigned char> frame;State state;
@@ -50,7 +50,7 @@ int main(){
         Check(guest.rows==host.rows,"no other byte of any row changed");
         Check(!Apply(guest.rows.data(),row,capacity,state,teams) && !teams,"then both agree");
         for(size_t n=0;n<frame.size();++n){auto cut=frame;cut.resize(n);State kept=state;Check(!Decode(cut,capacity,kept) && kept==state,"a cut frame changes nothing");}
-        Check(!Decode(frame,capacity==4?3:capacity+1,state),"a state of another map size is refused");
+        Check(!Decode(frame,capacity==Seats?capacity-1:capacity+1,state),"a state of another map size is refused");
         auto bad=host.Get();bad[0].position=bad[1].position;
         Check(!Encode(bad,capacity,frame) && !Apply(guest.rows.data(),row,capacity,bad,teams) && !teams,"no position twice");
         bad=host.Get();bad[1].team=9;Check(!Encode(bad,capacity,frame),"no such team");
@@ -86,12 +86,12 @@ int main(){
     std::mt19937 random(20261222);
     auto roll=[&](unsigned n){return static_cast<uint32_t>(random()%n);};
     for(unsigned round=0;round<2000;++round){
-        const unsigned capacity=2+roll(3);const size_t row=roll(2)?0x5a8:0x5c4;
+        const unsigned capacity=2+roll(7);const size_t row=roll(2)?0x5a8:0x5c4;
         Lobby host(row,capacity),guest(row,capacity);
         for(unsigned step=0;step<20;++step){
             const uint32_t slot=1+roll(capacity);
             switch(roll(4)){
-            case 0:CrossplayChat::Put(host.Row(slot)+ColorAt,2+roll(6));break;
+            case 0:CrossplayChat::Put(host.Row(slot)+ColorAt,2+roll(8));break;
             case 1:host.Row(slot)[TeamAt]=static_cast<unsigned char>(1+roll(capacity));break;
             case 2:Check(Swap(host.rows.data(),row,capacity,slot,static_cast<unsigned char>(1+roll(capacity))),"swap");break;
             default:{
