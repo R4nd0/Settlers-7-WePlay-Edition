@@ -81,18 +81,16 @@ class PackTests(unittest.TestCase):
         for folder, style in play_styles.STYLES.items():
             high = {name for name, goal in self.goals[folder].items()
                     if goal.findtext("Config/Policy") == "High"
-                    and goal.findtext("Config/DecisionVariable") != "DefaultONE"}
+                    and goal.findtext("Config/DecisionVariable") != "DefaultONE"
+                    and float(goal.findtext("Config/MinValidity")) <= 1}  # the others only calculate
             extra = {name for name in high - set(style.core)
                      if not name.startswith(("Good", "Shared")) and not name.endswith("Early")}
             self.assertFalse(extra, folder)
             self.assertLessEqual(set(style.core), high, folder)
 
-    def test_one_builders_goal_and_house_upgrades_before_the_street(self):
+    def test_house_upgrades_before_the_street(self):
         import play_styles
         for folder in play_styles.STYLES:
-            builders = [name for name, goal in self.goals[folder].items()
-                        if goal.find("PlanList/Plan[@classname='EAI::CPlanUpgradeConstructor']") is not None]
-            self.assertEqual(builders, ["Constructor"], folder)
             values = dict(re.findall(rb"<Name>(\w+)</Name>\s*<Value>([\d.]+)f?</Value>",
                                      self.pack.read(f"Config/AI/{folder}/Preferences.xml")))
             self.assertEqual(values[b"ResidenceUpgradeBPPrefValue"], b"0.985", folder)
@@ -100,18 +98,25 @@ class PackTests(unittest.TestCase):
             # The prestige tree offers the house upgrade only after the builders' unlock.
             self.assertGreater(values[b"ConstructorBPPrefValue"], b"0.985", folder)
 
-    def test_upgrades_wait_for_planks(self):
+    def test_quests_are_wanted_and_other_readers_stay_calm(self):
         import play_styles
-        for folder, style in play_styles.STYLES.items():
-            for name in style.waits_for_planks:
-                rules = self.goals[folder][name].findall("Config/RuleSet/RuleSetup/Rule/Antecedent")
-                self.assertTrue(rules, (folder, name))
-                for antecedent in rules:
-                    self.assertIn(r"PlankRequests\\Few", [term.text for term in antecedent.iter("Name")], (folder, name))
-
-    def test_lord_george_orders_no_musketeers(self):
-        plan = ET.fromstring(self.pack.read("Config/AI/LordGeorgeII/UnitTrainingPlans/DefaultGeneral.xml"))
-        self.assertEqual([s.findtext("ProfileGroup") for s in plan.iter("Settler")], ["Pikeman", "Cavalier", "Cannon"])
+        for folder in play_styles.STYLES:
+            calm = f"{folder}VPCalm"
+            for prefix, variable, peak in (("QuestDrive", "VPRatio", "0.9"), (calm, calm, "0.35")):
+                for policy in ("High", "Normal", "Low"):
+                    goal = self.goals[folder][prefix + policy]
+                    self.assertEqual(goal.findtext("Config/Policy"), policy)
+                    self.assertGreater(float(goal.findtext("Config/MinValidity")), 1)  # never runs itself
+                    self.assertEqual(goal.findtext("Config/DecisionVariable"), variable)
+                    sets = {flv.findtext("Name"): flv.findtext("SetList/Set/Peak") for flv in goal.iter("FLV")}
+                    self.assertEqual(sets[variable], peak)
+                    terms = [term.text for term in goal.iter("Name") if "\\" in term.text]
+                    self.assertEqual(terms, [r"DefaultONE\\On", variable + r"\\High"])
+            functors = ET.fromstring(self.pack.read(f"Config/AI/{folder}/Functors.xml"))
+            self.assertEqual({element.text for element in functors.iter("VPVariable")}, {calm}, folder)
+            research = self.goals[folder].get("ResearchTech")
+            if research is not None:
+                self.assertEqual({element.text for element in research.iter("VPRatio")}, {calm}, folder)
 
     def test_dead_goal_weights_are_gone_and_only_lady_ute_is_defensive(self):
         import play_styles

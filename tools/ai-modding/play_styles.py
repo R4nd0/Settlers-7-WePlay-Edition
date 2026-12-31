@@ -13,12 +13,9 @@ their style (docs/AI-NATIVE-REFERENCE.md, sections 4 and 5):
 - an own food boost ran beside the shared one. It takes the shared name now, and
   build_kingfredo.replace_shared_goals makes equal names replace each other.
 
-Lab, 2026-12-29: three builders until turn 16,000 to 27,000 left 2 to 4 sites waiting per builder,
-housing among them, and most open soldier orders missed coins, then weapons.
-An earlier unlock of the builders' lodge did not help, material was short. Therefore the own
-builders' goal replaces the shared one instead of running beside it, and Lord George II, who has no
-weapons and pays four coins for a musketeer, orders none (`no_recruits`). Lower weights do not help: while a general needs siege
-power, the plan gives every new order to the obtainable type that has some.
+Tried and left out, because twelve matches showed no gain (docs/WEPLAY-AIS.md, Play styles):
+higher targets for wood and planks, more free housing, upgrades that wait for planks, the own
+builders' goal in place of the shared one, no musketeers for Lord George II.
 
 Goals with the decision variable `DefaultONE` (research, expeditions, generals) ignore
 their policy, but their group has ten places of its own, so they never wait for the
@@ -45,19 +42,15 @@ CLERIC_GOODS = ('Beer', 'Paper', 'Book')
 # unlock (Constructor), so both move up, before the street upgrade (0.98). The geologist needs the
 # street upgrade and therefore comes two unlocks later.
 HOUSE_UPGRADE_FIRST = {'ConstructorBPPrefValue': '0.987f', 'ResidenceUpgradeBPPrefValue': '0.985f'}
-# A site takes its builder only once every unit it needs is reserved for it. Planks spread over many
-# sites finish none of them, and the stock the goals see (<Good>Stock) includes the reserved units.
-# So the targets are higher than in build_kingfredo.LATE_MATERIAL, and the upgrades that bind ten
-# planks and ten stone each wait while many planks are on order.
-MATERIAL = {'Plank': ('Sawmill', (45, 60, 50, 70), 1, 5, False),
-            'Wood': ('WoodcuttersHut', (45, 60, 50, 70), 0, 8, False)}
-PLANK_ORDERS = (6, 14)  # upgrades run freely up to the first number, never above the second
-# Free places (PopulationDiff). A residence takes 2,000 to 3,000 turns, and with the sets of
-# build_kingfredo.housing_goal (need up to 12) four of the five had no free place at turn 20,000;
-# the original AIs ask from 24 down and kept about 15.
-FREE_PLACES = {'VeryLow': (-999, 6, 12), 'Low': (6, 14, 20), 'Normal': (14, 20, 28), 'High': (20, 28, 36),
-               'VeryHigh': (28, 36, 999)}
-SHARED_TRAINING = 'Config/AI/Shared/UnitTrainingPlans/DefaultGeneral.xml'
+# Owner, 2026-12-31: the AIs go for quest victory points. The game rates such a goal with VPRatio and
+# asks for 0.75, but CAnalyzeVPStatus writes the share of victory points into it (0 to 0.57), so the
+# plan was never even asked. These goals never run themselves (MinValidity 2); their rules only hold
+# VPRatio high. One per policy, because a full group is not evaluated.
+# Two other readers must not see that value: the choice of technologies and the trade board. They
+# read a variable of the AI's own, held near the mean VPRatio had before.
+QUEST_SHARE = ('0.75', '0.9', '1.0')
+CALM_SHARE = ('0.25', '0.35', '0.45')
+VP_SHARE = 'VPRatio'
 
 
 @dataclass(frozen=True)
@@ -71,9 +64,6 @@ class Style:
     aggressive: bool = True
     ornaments: bool = False           # prestige: ornaments while stone piles up
     stronghold_first: bool = False    # the original order: stronghold, then church
-    no_recruits: tuple = ()           # soldier types his generals never order
-    waits_for_planks: tuple = ()      # upgrade goals with rules that wait while many planks are on order
-    coin_quests: bool = True          # False: the coin goal does not hold a High place while a quest runs
 
 
 STYLES = {
@@ -82,9 +72,7 @@ STYLES = {
         'Kingfredo',
         core=('ChurchLvl0', 'KingfredoChurchUpgrade', 'KingfredoBookbindery', 'StrongholdLvl0', 'Population',
               'KingfredoStone', 'KingfredoGoldMints'),
-        waits_for_planks=('KingfredoChurchUpgrade', 'StrongholdUpgrade'),
         drop=('BranchOfficeLvl0', 'BranchOfficeUpgrade', 'SendExpeditions',
-              'ChurchUpgrade',  # a second goal for the same upgrade
               'KingfredoIronBoost'),  # a second food boost; the smelter is in his own list
         drop_goods=MERCHANT_GOODS,
         preferences={'SciencePref': '2.0f', 'WarfarePref': '1.4f', 'TradePref': '0.0f', 'MerchantPrefValue': '0.0f',
@@ -94,14 +82,11 @@ STYLES = {
     'QueenMarryX': Style(
         'Queen',
         core=('ChurchLvl0', 'QueenChurchUpgrade', 'QueenBookbindery', 'Population', 'QueenMarryXStone'),
-        waits_for_planks=('QueenChurchUpgrade', 'BranchOfficeUpgrade'), drop=('ChurchUpgrade',),
-        preferences={'SciencePref': '2.5f', 'TradePref': '1.5f', 'WarfarePref': '0.75f'},
-        coin_quests=False),
+        preferences={'SciencePref': '2.5f', 'TradePref': '1.5f', 'WarfarePref': '0.75f'}),
     # Conqueror: the stronghold first, a large army, clerics only for military research.
     'HighpriestFab': Style(
         'Fab',
         core=('StrongholdLvl0', 'StrongholdUpgrade', 'FabArmament', 'Population', 'HighpriestFabStone'),
-        waits_for_planks=('StrongholdUpgrade',),
         drop_goods=MERCHANT_GOODS,
         # SuperiorityPref (default 1.5): more soldiers, and an attack only with a clearer majority.
         preferences={'SuperiorityPref': '2.0f', 'StrongholdUpgradeBPPrefValue': '0.995f',
@@ -113,14 +98,12 @@ STYLES = {
         core=('BranchOfficeLvl0', 'Population', 'LordGeorgeGoldMints', 'LordGeorgeIIGarmentLate', 'LordGeorgeIICoinLate'),
         drop_goods=CLERIC_GOODS,
         preferences={'MerchantPrefValue': '5.0f', 'TradePref': '2.0f', 'SciencePref': '0.0f'},
-        ornaments=True,  # prestige level 5 opens the branch office upgrade
-        no_recruits=('Musketeer',), coin_quests=False),  # no weapons: four coins each
+        ornaments=True),  # prestige level 5 opens the branch office upgrade
     # Entrenches, retakes the land she needs, trades and does quests. No church.
     'LadyUte': Style(
         'LadyUte',
         core=('BranchOfficeLvl0', 'BranchOfficeUpgrade', 'LadyUteArmament', 'Population', 'LadyUteStone',
               'LadyUteGarmentLate'),
-        waits_for_planks=('BranchOfficeUpgrade', 'StrongholdUpgrade'),
         drop=('ChurchLvl0', 'ChurchUpgrade', 'ResearchTech'),
         drop_goods=CLERIC_GOODS,
         preferences={'SuperiorityPref': '2.0f', 'SciencePref': '0.0f', 'NovicePrefValue': '0.0f'},
@@ -170,52 +153,34 @@ def _set_preferences(raw, values):
     return replace_xml(raw, closing, entries + closing)
 
 
-def _training(raw, without):
-    plan = ET.fromstring(raw)
-    settlers = plan.find('SettlerList')
-    for settler in list(settlers):
-        if settler.findtext('ProfileGroup') in without:
-            settlers.remove(settler)
-    ET.indent(plan, space='    ')
-    return ET.tostring(plan, encoding='utf-8', xml_declaration=True)
+def _hold_share(variable, bounds, policy):
+    """A goal that only calculates: it keeps `variable` within `bounds` and never runs."""
+    def variables(name, label, low, peak, high):
+        return (f'<FLV><Name>{name}</Name><SetList><Set><Type>3</Type><Name>{label}</Name><MinBound>{low}</MinBound>'
+                f'<Peak>{peak}</Peak><MaxBound>{high}</MaxBound></Set></SetList></FLV>')
 
-
-def _more_housing(raw):
-    from build_kingfredo import tune_capacity_sets
-    goal = ET.fromstring(raw)
-    tune_capacity_sets(goal, 'PopulationDiff', FREE_PLACES)
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+    goal = ET.fromstring(
+        f'<Goal><Config type="Standard"><Policy>{policy}</Policy><MinValidity>2.0</MinValidity>'
+        f'<DecisionVariable>{variable}</DecisionVariable><RuleSet><VariableSetup>'
+        + variables('DefaultONE', 'On', '0.0', '0.5', '2.0') + variables(variable, 'High', *bounds)
+        + r'</VariableSetup><RuleSetup><Rule><Antecedent>' + term(r'DefaultONE\\On') + '</Antecedent><Consequence>'
+        + term(variable + r'\\High') + '</Consequence></Rule></RuleSetup></RuleSet></Config>'
+        '<PlanList><Plan classname="EAI::CPlanUpgradeConsumer"><Group>BranchOffice</Group></Plan></PlanList></Goal>')
     ET.indent(goal, space='    ')
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
-def _wait_for_planks(raw):
-    """Every rule of the goal also asks for few open plank orders."""
-    goal = ET.fromstring(raw)
-    free, full = PLANK_ORDERS
-    goal.find('./Config/RuleSet/VariableSetup').insert(0, ET.fromstring(
-        '<FLV><Name>PlankRequests</Name><SetList><Set><Type>2</Type><Name>Few</Name><MinBound>-1</MinBound>'
-        f'<Peak>{free}</Peak><MaxBound>{full}</MaxBound></Set></SetList></FLV>'))
-    for antecedent in goal.findall('./Config/RuleSet/RuleSetup/Rule/Antecedent'):
-        old = list(antecedent)
-        for child in old:
-            antecedent.remove(child)
-        terms = ET.SubElement(ET.SubElement(antecedent, 'Term', {'class': 'CFuzzyOperatorAND'}), 'TermList')
-        terms.extend(old)
-        term = ET.SubElement(terms, 'Term', {'class': 'CFuzzySetProxy'})
-        ET.SubElement(term, 'Name').text = r'PlankRequests\\Few'
-    ET.indent(goal, space='    ')
-    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
-
-
-def _without_plan(raw, classname):
-    goal = ET.fromstring(raw)
-    plans = goal.find('PlanList')
-    found = plans.findall(f"Plan[@classname='{classname}']")
-    if len(found) != 1:
-        raise ValueError(f'No single {classname}.')
-    plans.remove(found[0])
-    ET.indent(goal, space='    ')
-    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+def _quests(folder, files):
+    from build_kingfredo import replace_xml
+    calm = f'{folder}VPCalm'
+    for policy in ('High', 'Normal', 'Low'):
+        files[f'Goals/QuestDrive{policy}.xml'] = _hold_share(VP_SHARE, QUEST_SHARE, policy)
+        files[f'Goals/{calm}{policy}.xml'] = _hold_share(calm, CALM_SHARE, policy)
+    for name, tag in (('Functors.xml', 'VPVariable'), ('Goals/ResearchTech.xml', 'VPRatio')):
+        if name in files:  # Lady Ute and Lord George II research nothing
+            files[name] = replace_xml(files[name], f'<{tag}>{VP_SHARE}</{tag}>'.encode(), f'<{tag}>{calm}</{tag}>'.encode())
 
 
 def _stronghold_first(files, archive):
@@ -244,18 +209,6 @@ def apply(folder, files, archive):
             files.pop(f'Goals/{folder}{good}{suffix}.xml', None)
         files.pop(f'Goals/Good{good}.xml', None)  # back to the shared goal, which works on demand
     files['Goals/FoodBoost.xml'] = files.pop(f'Goals/{style.prefix}FoodBoost.xml')
-    from build_kingfredo import constructor_goal, late_material_goals
-    files.update(late_material_goals(archive, folder, table=MATERIAL))
-    files['Goals/Population.xml'] = _more_housing(files['Goals/Population.xml'])
-    for goal in style.waits_for_planks:
-        files[f'Goals/{goal}.xml'] = _wait_for_planks(files[f'Goals/{goal}.xml'])
-    own = f'Goals/{style.prefix}Constructor.xml'  # Lady Ute had none
-    files['Goals/Constructor.xml'] = files.pop(own, None) or constructor_goal(archive).replace(
-        b'KingfredoConstructorNeed', f'{style.prefix}ConstructorNeed'.encode())
-    if style.no_recruits:
-        files['UnitTrainingPlans/DefaultGeneral.xml'] = _training(archive.read(SHARED_TRAINING), style.no_recruits)
-    if not style.coin_quests:
-        files['Goals/GoodCoin.xml'] = _without_plan(files['Goals/GoodCoin.xml'], 'EAI::CPlanUseDeliveryQuest')
     if style.ornaments:
         files[f'Goals/{style.prefix}Prestige.xml'] = _ornaments(archive, style.prefix)
     missing = [goal for goal in style.core + style.low if f'Goals/{goal}.xml' not in files]
@@ -275,4 +228,5 @@ def apply(folder, files, archive):
     stocks = {f'{good}PrefStock': '0.00f' for good in style.drop_goods}
     files['Preferences.xml'] = _set_preferences(preferences, stocks | HOUSE_UPGRADE_FIRST | style.preferences)
     files['Functors.xml'] = _aggressive(files['Functors.xml'], style.aggressive)
+    _quests(folder, files)
     return files

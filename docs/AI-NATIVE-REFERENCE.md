@@ -654,7 +654,9 @@ The likely reason is that `VPRatio` has other readers, which also see the forced
 An AI may have variables of its own. The lab pack vp-3 gives the first two readers a calm one, held at 0.35, and keeps the
 rest of vp-2. On the same maps and seats (22 usable pairs) the lead changed by +0.41 points at the end (standard error 0.61)
 and by +0.18 averaged over turns 10,000 to 36,000 (0.35): no gain shown either. Kingfredo no longer loses (+0.12, 0.22).
-Neither pack is adopted.
+
+**Kept by choice.** The owner wants the AIs to go for quests (December 31, 2026), so `play_styles.py` contains the form of vp-3.
+The comparison shows neither a gain nor a loss.
 
 **Measuring.** Compare pairs with the same map and seats and use the mean lead over turns 10,000 to 36,000: it varies by
 1.8 points from pair to pair, the lead at the end by 3.2. Even so 23 pairs only show a change of about 0.8 points.

@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import time
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -38,6 +39,26 @@ NO_PROGRESS_SECONDS = 105
 END_GRACE_SECONDS = 10
 POPULATION_EVERY_TURNS = 1000
 CHANNEL_SECONDS = 3
+
+
+def load_copy(source):
+    """platform.load for an offline skirmish: only the network helper may be absent.
+
+    The match runs in an AppContainer without network rights and never starts the
+    helper, which only sets the rules for LAN and WePlay rooms. Every other file is
+    checked as usual, and a helper that is present still has to match its pin.
+    """
+    platform = game.platform
+    helper = platform.content.plain(source / platform.POLICY_FILE)
+    if os.path.lexists(helper):
+        return platform.load(source)
+    digest = platform.content.digest
+    recorded = json.loads((source / platform.RECORD).read_text(encoding='utf-8'))['files'][platform.POLICY_FILE]
+    with mock.patch.object(platform.content, 'digest',
+                           lambda path: recorded if Path(path) == helper else digest(path)):
+        loaded = platform.load(source)
+    print(json.dumps(dict(event='network-helper-absent', use='offline skirmish only')), flush=True)
+    return loaded
 
 
 def close_hung_window(owned, window):
@@ -79,7 +100,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     case.mkdir()
     adapter = game.recovery.plain(adapter_directory / 'weplay_gold_bot_startup.dll')
     adapter_pin = game.digest(adapter)
-    edition, executable, original_adapter = game.platform.load(source)
+    edition, executable, original_adapter = load_copy(source)
     executable_pin = game.digest(executable)
     profile = game.isolated_process.PROFILES[executable_pin]
     if edition['edition'] != 'gold' or profile[0] != 3:

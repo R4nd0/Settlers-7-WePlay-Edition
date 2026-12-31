@@ -933,14 +933,19 @@ within the hour. One match says nothing, the difference between two equal line-u
 | Lord George II | garments 25 -> 52, merchants 18 -> 28, prestige 26 -> 43 | coins 100 -> 68 |
 | Lady Ute | no clerics, soldiers 25 -> 29, prestige 42 -> 47 | sectors 6.0 -> 5.3 |
 
-**Housing and building material (lab packs `style-3` to `style-7`, December 29, 2026).** Added after the
-strength series above, so its numbers do not cover these rules:
+**Quests (December 31, 2026).** All five AIs go for quest victory points, by the owner's choice. How it works and
+what it measured (no proven gain, no loss) is in `AI-NATIVE-REFERENCE.md`, section 11.
+
+**Houses first (in the styles).** Added after the strength series above, so its numbers do not cover it:
 
 - Residences and noble residences are upgraded before new ones are built (owner). The population goal
   prefers the upgrade by itself; it lacked the prestige unlock. Order now: `Consumers` (then church or
   stronghold for the three with that style), `Constructor`, `ResidenceUpgrade`, `StreetUpgrade`,
   `Geologist`. The geologist comes two unlocks later than before.
-- Housing is wanted from about 28 free places down (`FREE_PLACES`), not from 16.
+
+**Tried and left out (lab packs `style-3` to `style-7`, December 29, 2026):**
+
+- Housing is wanted from about 28 free places down, not from 16.
 - Upgrades that bind ten planks and ten stone wait while many planks are on order; more sawmills and
   woodcutters. Lord George II is exempt.
 - One builders' goal per AI. Lord George II orders no musketeers. He makes no weapons, so each would
