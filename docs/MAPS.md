@@ -137,26 +137,24 @@ The shipped maps have at most four castles. The game itself is built for eight.
 | Network session | **8**: creating a session with more slots is refused, the session message has 8 places | code (Gold and Ubisoft) |
 | Computer players | **8**: with 10 and 12 castles the match runs offline, but the AIs on seats 9 to 12 never build. The same sectors work on seats 5 to 8 | seen in game |
 | Trade board | 5 places for flags. With more players a check fails and the **loading screen never closes** | seen in game |
+| Loading screen | with 8 players the list covers the tip and the progress bar | seen in game |
 | Colours | 6 and grey; players 7 and 8 are both grey | `PlayerColors.xml`, seen in game |
 | Lobby | row height is made for up to 5 players; more rows leave the frame | interface script, not seen |
-| WePlay rooms | transport 8 seats; several checks accept 2–4 only | our code |
+| WePlay rooms | transport 8 seats; about 40 places above it accept 2–4 only | our code |
 
 Choose sectors for `settle` that do not touch another start: two AIs whose new start lay next to an old one were conquered
 within 2,500 turns. Not every sector works: on one with hardly any blocked cells (2 of 15,000) the AI failed to connect
 a single building to the roads and stood still. So let AIs play every new start and compare the population per seat;
 pictures and `check` do not show this.
 
-Checks to widen for rooms with 5 to 8 seats: `CrossplayDiag::PlayerCount`, `ReadSelected` in `crossplay_room_ai.h`,
-`crossplay_preparation_positions.h`, `crossplay_production_context.cpp`, and the published room record in
-`tools/gold/local_gatherings.py`. Trade board, colours and lobby need a change of `Interface.bba` and `Shr.bba`, so new pins.
+What has to change for rooms with 5 to 8 seats, and in which order, is in [EIGHT-PLAYERS-PLAN.md](EIGHT-PLAYERS-PLAN.md).
 
 ## Next steps
 
-1. **Sector kit.** Cut single sectors out of several maps, turn or mirror them and join them. Needed for it: one common
-   material table (possible: the 28 maps use 34 different materials together, a table has 36 places), a union of the
-   model lists, and blending of heights and ground along the seam.
-2. **Parameters.** Players, sectors per player, deposits, towns, climate; rate results by distances and deposits per castle.
-3. **Delivery.** Ship the recipe, not the map: the launcher can build the map from the player's own `Maps.bba`, because the
-   same input gives the same bytes. Then no game data is distributed. 26 of the 28 skirmish maps are equal in Gold and
-   Ubisoft (not Battle of Tanholm and Throne of Tandria). All players of a match need the same map. Names in the menu, the
-   content check of mixed rooms and the package builder need changes, and a release needs its own decision.
+[EIGHT-PLAYERS-PLAN.md](EIGHT-PLAYERS-PLAN.md): recipes, sector kit, hand edits, rating, maps for 5, 6 and 8 players, delivery and release.
+Facts for it:
+
+- One common material table is possible: the 28 maps use 34 different materials together, a table has 36 places.
+- 26 of the 28 skirmish maps are equal in Gold and Ubisoft (not Battle of Tanholm and Throne of Tandria); Steam has the same `Maps.bba` as Ubisoft.
+- The game does not find a map that lies in loose folders below `Base/`. Its list of archives is fixed in the program.
+- Names of maps are texts such as `s00_m03_MapName` in `Shr.bba`, once per language.
