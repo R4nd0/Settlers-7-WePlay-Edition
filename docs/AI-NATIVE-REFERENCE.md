@@ -447,6 +447,25 @@ correlation is no proof that more planks help.
 Making secondary workshops wait until planks are free does not help (December 31, 2026; two forms, 14 pairs each against style-9 up to
 turn 12,000): planks made +1.4 (standard error 2.0) and +1.0 (2.5) of 64, finished buildings -2.3 (0.9) and -4.3 (1.2) of 73. Not used.
 
+**Big upgrades wait longest.** The upgrades of church, stronghold and branch office need ten planks, ten stones and 2 to 3 iron.
+In the matches of December 31, 2026 (12 hidden matches on four maps, `site` rows) such a site of our AIs had no builder in 593 of 761
+samples; in 484 of the 593 the player's stock would have covered it, so the units were reserved for other sites. Letting only one
+big project start at a time (goals wait while `StoneRequests` is 9 or more) gave no more victory points: 3.5 to 3.25 with it, 3.75 to
+2.5 without it, ours to the original AIs, one match on each of four maps. Not used.
+
+**A working meat chain alone gives no victory points either.** Same four maps, mean per AI of ours up to turn 36,000:
+
+| | before | farm for pigs only, butchers in blocks of three, fancy food for the chain first |
+|---|---|---|
+| animals made | 28 (three maps) | 51 |
+| fancy food made | 98 (three maps) | 170 |
+| coins, tools, planks made | 52, 56, 226 | 51, 52, 208 |
+| victory points, ours to originals | 3.75 to 2.75 | 3.75 to 2.5 |
+
+The additional food did not reach more coins or tools, because our own rule kept it: the other workshops got fancy food only with
+six butchers or 30 in stock, which came at turn 9,500 to 36,000 (once not at all), while 31 lay unused on average at turn 24,000.
+One match per map says nothing about small differences.
+
 Housing has its own limit: `CPlacementHelperPopulation` (`0xb327f0`) refuses a residence while
 three are in progress.
 
