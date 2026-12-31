@@ -8,7 +8,7 @@ return function()
         or not G.Network.SessionIsInSession() or G.Network.IsHost() then return false end
     local raw=G.UI.WriteToConsole("weplay-crossplay-v1:room-gold-ai-choice")
     if _G.type(raw)~="string" or raw==requested then return false end
-    local slot,profile,difficulty,peaceful=raw:match("^([34]),(%d+),([012]),([01])$")
+    local slot,profile,difficulty,peaceful=raw:match("^([2-8]),(%d+),([012]),([01])$")
     slot,profile,difficulty=_G.tonumber(slot),_G.tonumber(profile),_G.tonumber(difficulty)
     if not slot or not profile or profile<1 or profile>255 then return false end
     local players=G.MapSetup.GetActivePlayers(true)
