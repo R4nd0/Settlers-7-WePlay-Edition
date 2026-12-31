@@ -10,7 +10,7 @@ agents and scripts: every command prints one JSON object, and there is no window
 ## The maps
 
 Six maps, each as a recipe in `tools/mapsmith/recipes/`. The catalogue with titles and descriptions in English and German is
-`maps.json` there.
+`maps.json` there: `{"maps": [{folder, recipe, players, game, title {EN, DE}, description {EN, DE}}]}`.
 
 | Map | Players | Recommended | Made from | Form |
 |---|---|---|---|---|

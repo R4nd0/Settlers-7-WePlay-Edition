@@ -212,12 +212,17 @@ fn frozen_recipes_give_their_hash() {
     let Some(root) = std::env::var_os("MAPSMITH_MAPS") else { return };
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("recipes");
     let list = recipe::read(folder.join("maps.json").to_str().unwrap()).unwrap();
-    for entry in list.as_array().unwrap() {
+    for entry in list["maps"].as_array().unwrap() {
         let path = folder.join(entry["recipe"].as_str().unwrap());
         let (report, good) = recipe::make(path.to_str().unwrap(), root.to_str().unwrap(), None).unwrap();
         assert!(good, "{report}");
         assert_eq!(report["map"], entry["folder"]);
         assert_eq!(report["lost_edits"], json!([]));
+        for language in ["EN", "DE"] {
+            let title = entry["title"][language].as_str().unwrap();
+            assert!(title.starts_with("WP_") && title.contains(&format!("({})", entry["game"].as_str().unwrap())), "{title}");
+            assert!(!entry["description"][language].as_str().unwrap().is_empty());
+        }
         let folder = entry["folder"].as_str().unwrap();
         assert!(folder.starts_with("WP_") && folder.len() < 32 && folder.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
     }
