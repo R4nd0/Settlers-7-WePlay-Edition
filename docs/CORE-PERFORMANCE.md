@@ -106,8 +106,8 @@ limit there, and x20 is nearly all this copy can do late in a match.
 
 | Step | Gain | Effort and risk |
 | --- | --- | --- |
-| guarded read in the list comparison | 7 ms per turn at turn 5,466 of a small match, more with more comparisons (measured) | done on `claude/fast-list-compare`; new pins and release open |
-| the same for Gold's movement hooks | about 5 ms per turn, Gold in rooms only (measured) | done on `claude/fast-list-compare`; new pins and release open |
+| guarded read in the list comparison | 7 ms per turn at turn 5,466 of a small match, more with more comparisons (measured) | done on `claude/fast-list-compare`, adapters pinned; not released |
+| the same for Gold's movement hooks | about 5 ms per turn, Gold in rooms only (measured) | done on `claude/fast-list-compare`, adapters pinned; not released |
 | nearest street: skip far pieces by a cheap distance bound | at most about 10 % of the main thread with four AIs | medium; must give the same bits in every edition |
 | site search: keep results while nothing changed, or evaluate sites on several threads | at most the 22 to 29 % of the search | large; `0xb36860` has 64 indirect calls and writes to globals in its call tree, not proven safe |
 | lab: raise the 15-turn limit and draw rarely | at most about 1.3 times late in a match | small; lab adapter only |

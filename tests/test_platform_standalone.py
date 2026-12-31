@@ -175,7 +175,7 @@ class PlatformStandaloneTests(unittest.TestCase):
             def chain(self,callback):return callback
             def start(self,game):pass
             def close(self):pass
-        for edition,pin in (('gold',platform.GOLD),('ubisoft',platform.HISTORY_SCARCE_GOODS),('steam',platform.HISTORY_SCARCE_GOODS)):
+        for edition,pin in (('gold',platform.GOLD),('ubisoft',platform.HISTORY_GUARDED_READ),('steam',platform.HISTORY_GUARDED_READ)):
             record=dict(value,edition=edition,files=dict(value['files'],**{name:pin}))
             for listed in (False,True):
                 session=Session()
@@ -191,7 +191,7 @@ class PlatformStandaloneTests(unittest.TestCase):
                     self.assertEqual('S7_LOD_DISSOLVE' in repr(launch.call_args),listed)
 
     def test_smooth_detail_is_on_for_the_shipped_adapters_only(self):
-        self.assertEqual(platform.SMOOTH_LOD_ADAPTERS,{platform.GOLD,platform.GOLD_TURN_START,platform.GOLD_SAVED_TASKS,platform.GOLD_SMOOTH_LOD,platform.HISTORY_SCARCE_GOODS,platform.HISTORY_SMOOTH_LOD})
+        self.assertEqual(platform.SMOOTH_LOD_ADAPTERS,{platform.GOLD,platform.GOLD_SCARCE_GOODS,platform.GOLD_TURN_START,platform.GOLD_SAVED_TASKS,platform.GOLD_SMOOTH_LOD,platform.HISTORY_GUARDED_READ,platform.HISTORY_SCARCE_GOODS,platform.HISTORY_SMOOTH_LOD})
         for old in (platform.HISTORY_SAVED_ROOM,platform.GOLD_SAVED_ROOM):
             self.assertNotIn(old,platform.SMOOTH_LOD_ADAPTERS)
         self.assertIn(platform.HISTORY_SAVED_ROOM,platform.adapter_pins())
@@ -200,6 +200,8 @@ class PlatformStandaloneTests(unittest.TestCase):
         self.assertIn(platform.GOLD_SAVED_TASKS,platform.adapter_pins(gold=True))
         self.assertIn(platform.GOLD_TURN_START,platform.adapter_pins(gold=True))
         self.assertIn(platform.HISTORY_SMOOTH_LOD,platform.adapter_pins())
+        self.assertIn(platform.GOLD_SCARCE_GOODS,platform.adapter_pins(gold=True))
+        self.assertIn(platform.HISTORY_SCARCE_GOODS,platform.adapter_pins())
 
     def test_unrelated_native_start_error_does_not_refresh_the_policy(self):
         from standalone_entry import FAILURE_EXIT_BASE,NativeStartupError
