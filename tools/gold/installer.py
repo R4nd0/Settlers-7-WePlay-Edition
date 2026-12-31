@@ -93,17 +93,21 @@ AI_PACK_TOOLS = tuple('ai-modding/' + name for name in (
     'ais/queen_marry_x.py', 'ais/highpriest_fab.py', 'ais/lord_george_ii.py', 'ais/lady_ute.py', 'owner-settings.json',
     *(f'portraits/{slug}_portrait.png' for slug in
       ('kingfredo', 'queen_marry_x', 'highpriest_fab', 'lord_george_ii', 'lady_ute'))))
+# Up to eight players and the new maps, the last step of the pack (tools/eight-players/eight_pack.py).
+EIGHT_PLAYERS_TOOLS = tuple('eight-players/' + name for name in (
+    'eight_pack.py', 'colour_icons.py', 'interface_patch.py', 'shr_patch.py', 'icon-places.json', 'texts.json'))
+AI_PACK_TOOLS += EIGHT_PLAYERS_TOOLS
 
 
 def ai_pack_digests():
-    """(Interface.bba, Shr.bba) digests of a Gold copy with the WePlay AI pack, from the shipped pins."""
+    """(Interface.bba, Shr.bba, Videos3.bba) digests of a Gold copy with the WePlay AI pack, from the shipped pins."""
     pins = json.loads(gold.plain(Path(__file__).resolve().parents[1] / 'ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))
     edition = pins['editions']['gold']
-    return next(iter(edition['interface'].values())), next(iter(edition['shr'].values()))
+    return tuple(next(iter(edition[kind].values())) for kind in ('interface', 'shr', 'videos'))
 
 
 # AI pack sources a published base package may lack; the staged package must carry them.
-AI_PACK_TOOLS_ADDED_LATER = ('ai-modding/owner-settings.json',)
+AI_PACK_TOOLS_ADDED_LATER = ('ai-modding/owner-settings.json', *EIGHT_PLAYERS_TOOLS)
 
 
 def verify_package(app, *, source_package=False):
@@ -174,12 +178,14 @@ def verify_root(root):
         descriptor,_,binary=platform_standalone.load(root)
         adapter=descriptor['files'][binary.relative_to(root).as_posix()]
     menu, shared = (gold.MIXED_MENU_SHA256 if room else gold.MENU_SHA256), gold.SHARED_SHA256
+    videos = gold.VIDEOS_SHA256
     if type(value.get('weplay_ais',False)) is not bool:raise ValueError('Ungültige Gold-Installation.')
     if value.get('weplay_ais',False):
-        menu, shared = ai_pack_digests()
+        menu, shared, videos = ai_pack_digests()
     for name, expected in ((gold.EXE.as_posix(), EXE_SHA256),
                            (gold.INTERFACE.as_posix(), menu),
                            (gold.SHARED.as_posix(), shared),
+                           (gold.VIDEOS.as_posix(), videos),
                            ('Launcher/weplay_gold_startup.dll', adapter),
                            (gold.EXE.with_name('d3d9.dll').as_posix(), gold.DXVK_SHA256)):
         if value['files'].get(name) != expected:
@@ -213,6 +219,12 @@ def repair_inputs(root):
     else:originals[gold.SHARED.as_posix()]=gold.plain(root/gold.SHARED).read_bytes()
     if gold.sha256(originals[gold.SHARED.as_posix()])!=gold.SHARED_SOURCE_SHA256:
         raise ValueError('Gold retained shared archive changed.')
+    # Copies made before the new maps have the original in place and no backup.
+    videos_backup=gold.plain(root/'Backup/Videos3.original.bba')
+    videos=videos_backup if videos_backup.exists() else gold.plain(root/gold.VIDEOS)
+    originals[gold.VIDEOS.as_posix()]=videos.read_bytes()
+    if gold.sha256(originals[gold.VIDEOS.as_posix()])!=gold.VIDEOS_SHA256:
+        raise ValueError('Gold retained Videos3.bba changed.')
     for name,expected in ((gold.EXE.as_posix(),gold.GOLD_SHA256),(gold.INTERFACE.as_posix(),gold.INTERFACE_SHA256),(miles,platform_standalone.MILES_ORIGINAL)):
         if gold.sha256(originals[name])!=expected or files.get(name)!=expected:
             raise ValueError('Gold retained original changed.')

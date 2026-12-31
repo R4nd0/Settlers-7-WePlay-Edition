@@ -23,6 +23,9 @@ INTERFACE_SHA256 = '5f335b7ebdf0707079009abda7334ecf5d83cfd3039776d2e775f3971825
 MENU_SHA256 = '9f8e4c7a4d26732dccff437df09028656c7dd198bc1ce065e243016fd560f928'
 MIXED_MENU_SHA256 = 'f5dd344b49e6000f1647db7ff143329a519e7ec00f8ac3596286c39597b88c35'
 SHARED = Path('Data/Base/BBA/Shr.bba')
+# The AI pack step puts the new maps into Videos3.bba; the original has the same bytes in every edition.
+VIDEOS = Path('Data/Base/BBA/Videos3.bba')
+VIDEOS_SHA256 = 'b3a2d07a22656be71fbe8a747844c920e92d940b14a62d8d1190b6a9d65657bc'
 SHARED_SOURCE_SHA256 = '736077c195660aa90edc601049672b64ac335dcc10870c78c2ddf93901a26655'
 SHARED_SHA256 = '01278322bb7750d52f01ea56a173d180a6809b936077995053e2b9fdc589c69f'
 EXE = Path('Data/Base/_Dbg/Bin/Release/Settlers7R.exe')
@@ -297,6 +300,11 @@ def prepare(source, destination, *, definitions=DEFINITIONS, dxvk=None,
     if ai_pack is not None:
         # The WePlay AI pack (tools/ai-modding/ai_pack.py), pinned per edition, after the menu and shared changes.
         import importlib.util
+        videos=plain(destination/VIDEOS)
+        if digest(videos)!=VIDEOS_SHA256:raise ValueError('Gold preparation requires the original Videos3.bba.')
+        videos_backup=backup.with_name('Videos3.original.bba')
+        shutil.copy2(videos,videos_backup)
+        if tracker:tracker(videos_backup,VIDEOS_SHA256)
         spec=importlib.util.spec_from_file_location('s7_gold_ai_pack',plain(Path(ai_pack)/'ai-modding/ai_pack.py'))
         pack=importlib.util.module_from_spec(spec)
         previous=sys.path[:]

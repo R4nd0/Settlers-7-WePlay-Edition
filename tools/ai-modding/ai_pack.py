@@ -25,6 +25,8 @@ sys.path.insert(0, str(HERE.parent / 'lan'))
 from bba import Archive  # noqa: E402
 import build_kingfredo  # noqa: E402
 import weplay_ais  # noqa: E402
+sys.path.insert(0, str(HERE.parent / 'eight-players'))
+import eight_pack  # noqa: E402
 
 FORMAT = 'weplay-ai-pack-v1'
 STRATEGY = 'conqueror'
@@ -100,6 +102,9 @@ def pins():
 def apply(root, edition):
     """Add the pack to a prepared copy below root; inputs and outputs must match the release pins.
 
+    The step for up to eight players (tools/eight-players/eight_pack.py) follows at once; the pinned outputs are the
+    archives after it. It also changes Videos3.bba, which carries the new maps.
+
     Returns {relative archive path: new digest} for the caller's file records.
     The archives are written only after both results matched their pins.
     """
@@ -115,16 +120,23 @@ def apply(root, edition):
         raise ValueError('ai_pack_source_changed')
     if digest(shr_raw) != value['pack']:
         raise ValueError('ai_pack_changed')
-    shr_new, interface_new = build(shr_raw, interface_raw)
-    if sha(interface_new) != pinned['interface'][interface_old] or sha(shr_new) != pinned['shr'][shr_old]:
+    videos = names['videos3.bba']
+    videos_old = sha(videos.read_bytes())
+    if videos_old not in pinned['videos']:
+        raise ValueError('ai_pack_source_changed')
+    shr_new, interface_new, videos_new = eight_pack.build(folder, *build(shr_raw, interface_raw))
+    if (sha(interface_new) != pinned['interface'][interface_old] or sha(shr_new) != pinned['shr'][shr_old]
+            or sha(videos_new) != pinned['videos'][videos_old]):
         raise ValueError('ai_pack_output_changed')
+    videos.write_bytes(videos_new)
     shr.write_bytes(shr_new)
     interface.write_bytes(interface_new)
     base = pinned['folder']
-    return {f'{base}/{interface.name}': sha(interface_new), f'{base}/{shr.name}': sha(shr_new)}
+    return {f'{base}/{interface.name}': sha(interface_new), f'{base}/{shr.name}': sha(shr_new),
+            f'{base}/{videos.name}': sha(videos_new)}
 
 
 def installed_digests(edition):
-    """{'interface': new digest, 'shr': new digest} after the pack, for installed-copy checks."""
+    """New digest of 'interface', 'shr' and 'videos' after the pack, for installed-copy checks."""
     pinned = pins()['editions'][edition]
-    return {'interface': next(iter(pinned['interface'].values())), 'shr': next(iter(pinned['shr'].values()))}
+    return {kind: next(iter(pinned[kind].values())) for kind in ('interface', 'shr', 'videos')}

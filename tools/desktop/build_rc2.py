@@ -205,17 +205,18 @@ def weplay_ais_catalog(raw):
     pins = json.loads((REPO / 'tools/ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))
     mapping = {}
     for edition in pins['editions'].values():
-        mapping.update(edition['interface']); mapping.update(edition['shr'])
+        for kind in ('interface', 'shr', 'videos'):
+            mapping.update(edition[kind])
     data = json.loads(raw)
     changed = 0
     for profile in data['editions']:
         for row in profile['files']:
-            if row['id'].lower().endswith(('/interface.bba', '/shr.bba')):
+            if row['id'].lower().endswith(('/interface.bba', '/shr.bba', '/videos3.bba')):
                 if row['sha256'] not in mapping:
                     raise ValueError('weplay_ais_catalog_source_changed: ' + row['id'])
                 row['sha256'] = mapping[row['sha256']]
                 changed += 1
-    if changed != 2 * len(data['editions']):
+    if changed != 3 * len(data['editions']):
         raise ValueError('weplay_ais_catalog_rows')
     canonical = json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode('utf-8')
     return canonical, crossplay_content.Catalog(canonical).digest.hex()
@@ -284,13 +285,14 @@ def update_interface_chain(package):
     current = pins['interface'].get(install.BOARD_RECOVERY_ARCHIVE)
     if current is None:
         raise ValueError('weplay_ais_pins_missing_board_recovery')
-    renamed = {}
+    # A base package without the new maps lists the original Videos3.bba.
+    renamed = {old: new for edition in all_pins.values() for old, new in edition['videos'].items()}
     base_pins = package / 'Tools/ai-modding/ai-pack-pins.json'
     if base_pins.is_file():
         old_pins = json.loads(base_pins.read_text(encoding='utf-8'))['editions']
         for edition, kinds in old_pins.items():
-            for kind in ('interface', 'shr'):
-                for source, old in kinds[kind].items():
+            for kind in ('interface', 'shr', 'videos'):
+                for source, old in kinds.get(kind, {}).items():
                     new = all_pins[edition][kind].get(source)
                     if new is not None and new != old:
                         renamed[old] = new
@@ -308,7 +310,7 @@ def update_interface_chain(package):
         if features not in PREVIOUS_NEO_FEATURES:
             raise ValueError('crossplay_catalog_invalid')
         data['neo_features'] = crossplay_content.NEO_FEATURES
-    elif previous == current and not renamed:
+    elif previous == current and not any(row['sha256'] in renamed for profile in data['editions'] for row in profile['files']):
         return None
     if previous != current and previous not in pins['interface'].values() and renamed.get(previous) != current:
         raise ValueError('weplay_ais_package_source_changed')
@@ -319,7 +321,7 @@ def update_interface_chain(package):
         rows[0]['sha256'] = current
     for profile in data['editions']:
         for row in profile['files']:
-            if row['id'].casefold().endswith('/shr.bba') or row['id'] == 'Data/Base/BBA/Interface.bba':
+            if row['id'].casefold().endswith(('/shr.bba', '/videos3.bba')) or row['id'] == 'Data/Base/BBA/Interface.bba':
                 row['sha256'] = renamed.get(row['sha256'], row['sha256'])
     canonical = json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode('utf-8')
     path.write_bytes(canonical)

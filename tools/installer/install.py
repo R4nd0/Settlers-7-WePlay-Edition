@@ -58,7 +58,10 @@ WEPLAY_AI_PACKAGE_TOOLS = tuple('ai-modding/' + name for name in (
     'ai_pack.py', 'build_kingfredo.py', 'weplay_ais.py', 'ais/__init__.py', 'ais/queen_marry_x.py',
     'ais/highpriest_fab.py', 'ais/lord_george_ii.py', 'ais/lady_ute.py', 'ai-pack-pins.json', 'owner-settings.json',
     *(f'portraits/{slug}_portrait.png' for slug in
-      ('kingfredo', 'queen_marry_x', 'highpriest_fab', 'lord_george_ii', 'lady_ute')))) + ('lan/bba.py',)
+      ('kingfredo', 'queen_marry_x', 'highpriest_fab', 'lord_george_ii', 'lady_ute')))) + ('lan/bba.py',) + tuple(
+    # Up to eight players and the new maps, the last step of the pack (tools/eight-players/eight_pack.py).
+    'eight-players/' + name for name in ('eight_pack.py', 'colour_icons.py', 'interface_patch.py', 'shr_patch.py',
+                                         'icon-places.json', 'texts.json'))
 MULTIPLAYER_RESUME_TOOLS = tuple('multiplayer-resume/' + name for name in
     ('interface_patch.py', 'runtime.lua', 'session_list.lua', 'host_lobby.lua'))
 BOARD_RECOVERY_SOURCE = '65e48d1991bac0fc925a178723403980ee5f2a41fc0db31923ed8ba8da7fba4c'
@@ -440,6 +443,10 @@ SHARED_REPAIR_INPUT = 'base/bba/shr.bba'
 SHARED_ARCHIVE_SHA256 = '30d679720e14ec9007f359c5703d854b78a866480f856810c934e439d620e3ed'
 REPAIR_LAYOUT = dict(zip(REPAIR_INPUTS, ('Base/Bin/Settlers7R.exe', 'Base/BBA/Interface.bba')))
 REPAIR_LAYOUT[SHARED_REPAIR_INPUT] = 'Base/BBA/shr.bba'
+# The AI pack step puts the new maps into Videos3.bba; the original has the same bytes in both History editions.
+VIDEOS_REPAIR_INPUT = 'base/bba/videos3.bba'
+VIDEOS_ARCHIVE_SHA256 = 'b3a2d07a22656be71fbe8a747844c920e92d940b14a62d8d1190b6a9d65657bc'
+REPAIR_LAYOUT[VIDEOS_REPAIR_INPUT] = 'Base/BBA/Videos3.bba'
 PLATFORM_REPAIR = {'base/bin/mss32.dll':'Base/Bin/mss32.dll','base/bin/steam_api.dll':'Base/Bin/steam_api.dll'}
 REPAIR_LAYOUT.update(PLATFORM_REPAIR)
 RENDERER_SIDECARS = ('base/bin/d3d9.dll','base/bin/dxvk.conf')
@@ -492,6 +499,11 @@ def repair_source(root, *, steam_supported=False, tools=None):
         if shared.stat().st_size > 16*1024*1024 or content.digest(shared) != SHARED_ARCHIVE_SHA256:
             raise ValueError('Die gesicherte Original-Lichtressource wurde veraendert.')
         inputs[SHARED_REPAIR_INPUT] = shared.read_bytes()
+    videos = content.plain(saved / REPAIR_LAYOUT[VIDEOS_REPAIR_INPUT])
+    if videos.is_file():
+        if videos.stat().st_size > 16*1024*1024 or content.digest(videos) != VIDEOS_ARCHIVE_SHA256:
+            raise ValueError('Das gesicherte Original von Videos3.bba wurde veraendert.')
+        inputs[VIDEOS_REPAIR_INPUT] = videos.read_bytes()
     for name,relative in PLATFORM_REPAIR.items():
         retained=content.plain(saved/relative)
         if retained.is_file():
@@ -631,6 +643,12 @@ def prepare(package, source, destination, emit=print, *, progress=None, publish_
             raise ValueError('Die Original-Lichtressource fehlt. Diese Entwicklungskopie aus der Originalquelle neu vorbereiten.')
         repair_names = (*repair_names, SHARED_REPAIR_INPUT)
         if managed:recovery[1][SHARED_REPAIR_INPUT]=shared.read_bytes()
+    if manifest.get('weplay_ais',False) and VIDEOS_REPAIR_INPUT not in repair_names:
+        videos = content.member(base,'BBA/Videos3.bba',missing_ok=True)
+        if videos is None or not videos.is_file() or content.digest(videos) != VIDEOS_ARCHIVE_SHA256:
+            raise ValueError('Videos3.bba ist nicht im Originalzustand. Diese Kopie aus der Originalquelle neu vorbereiten.')
+        repair_names = (*repair_names, VIDEOS_REPAIR_INPUT)
+        if managed:recovery[1][VIDEOS_REPAIR_INPUT]=videos.read_bytes()
     input_paths={name:(content.member(base,name.removeprefix('base/'),missing_ok=managed)
                        or base/REPAIR_LAYOUT[name].removeprefix('Base/')) for name in repair_names}
     def retained_path(name):
