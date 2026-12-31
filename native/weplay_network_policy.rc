@@ -1,0 +1,32 @@
+// What Windows and antivirus programs show about the released network helper.
+#include <winver.h>
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,5,0,0
+PRODUCTVERSION 1,5,0,0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "WePlay Community"
+            VALUE "FileDescription", "WePlay network isolation for The Settlers 7"
+            VALUE "FileVersion", "1.5.0.0"
+            VALUE "InternalName", "weplay_network_policy"
+            VALUE "LegalCopyright", "MIT License, WePlay Community"
+            VALUE "OriginalFilename", "weplay_network_policy.exe"
+            VALUE "ProductName", "The Settlers 7 WePlay Edition"
+            VALUE "ProductVersion", "1.5.0.0"
+            VALUE "Comments", "https://github.com/R4nd0/Settlers-7-WePlay-Edition"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
