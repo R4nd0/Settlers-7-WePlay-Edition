@@ -38,7 +38,9 @@ SOURCE_MENU_PINS = ('de8b63ab6934e2231a8279647414ec9c15422febc6a23d1aa8bb3485db6
                     # mixed menu of rc4.19 (before the lobby page followed an open room and the saves of a room)
                     '8feb99f4be4390d167d881041437cb8c44da4a9e4f9db348fb865c0996eda9fa',
                     # mixed menu of rc4.20-dev.1 (before the lobby page changed portrait textures and Gold left the browser page)
-                    '7fd628ad9ae121e194f50931efc71500793d8a9c4be6724c7b69ed46c1db369a')
+                    '7fd628ad9ae121e194f50931efc71500793d8a9c4be6724c7b69ed46c1db369a',
+                    # mixed menu of rc4.20-dev.2 to rc4.23-dev.1 (before the lobby of a save showed the pictures of the computer players)
+                    'f5dd344b49e6000f1647db7ff143329a519e7ec00f8ac3596286c39597b88c35')
 SOURCE_STANDALONE_TOOLS = ('platform_standalone.py', 'isolated_process.py', 'standalone_entry.py',
                            'network_elevation.py', 'network_peer_policy.py')
 ROOM_MENU_TOOLS = ('mixed_interface.py', 'mixed_main.lua', 'mixed_menu.lua', 'mixed_browser.lua',
