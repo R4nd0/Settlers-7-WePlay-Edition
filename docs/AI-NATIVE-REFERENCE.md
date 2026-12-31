@@ -400,6 +400,9 @@ Within one character our AIs score more with more planks made by turn 12,000 (ra
 the number of builders and of open sites shows no such link (0.03 to 0.07), and neither does any of this for the original AIs. A
 correlation is no proof that more planks help.
 
+Making secondary workshops wait until planks are free does not help (December 31, 2026; two forms, 14 pairs each against style-9 up to
+turn 12,000): planks made +1.4 (standard error 2.0) and +1.0 (2.5) of 64, finished buildings -2.3 (0.9) and -4.3 (1.2) of 73. Not used.
+
 Housing has its own limit: `CPlacementHelperPopulation` (`0xb327f0`) refuses a residence while
 three are in progress.
 
@@ -657,6 +660,40 @@ and by +0.18 averaged over turns 10,000 to 36,000 (0.35): no gain shown either. 
 
 **Kept by choice.** The owner wants the AIs to go for quests (December 31, 2026), so `play_styles.py` contains the form of vp-3.
 The comparison shows neither a gain nor a loss.
+
+**Why the quests still fail** (read from the code and from hidden matches of December 31, 2026).
+
+*Which quest gives the point.* Every quest place offers a military, a trade and a science variant, but only one of them gives
+the victory point: trade for Cathedral, Dark Fortress, Enchanted Forest, Field of Mandrakes, White Palace and Throne of Tandria,
+science for Library, Pilgrimage Route, Volcano and Laboratory, military for Bone Church, Enchanted Tower, Misty Swamp and
+Observatory; the Tower of Tandria accepts all three. The goal factory (`0xb4fc70`) makes goals for science and trade only,
+so **an AI never plans a military quest**.
+
+*An active goal is aborted when its value falls.* `CGoal_Update` (`0xb5c340`) calculates the significance of a running goal again.
+Below `MinValidity` it ends the goal if the plan allows it (method 7; `CPlanFullfillQuest` does), and the goal is blocked for
+300 turns. With the alternating value above, started quests were aborted again and again. A `CPlanModifyVariable` on `VPRatio`
+does not cure it: each modifier lasts 50 turns and was on in only about half of the samples. What holds is **one goal that runs
+for the whole match**. The rules of an active goal are calculated every turn after the analyzers. Its plan must never end and must not
+be abortable: `CPlanFoodBoost` with a `CheckIntervall` of 2,000,000,000 is both, because its first check never comes. **Seen in
+game** (lab pack vp-5, two matches): the four quest goal owners saw a value above 0.75 in 95 to 100 % of the samples, with vp-3 on the
+same maps and seats in 13 to 56 %, and plans kept running for up to 13,000 turns. That alone brought no quest point in these two matches.
+
+*A trade quest waits for the goods.* The plan is valid when a trader can be trained, a path exists and each good has free stock
+above `PrefStock` or production of 1.2 x consumption. It then waits until the whole amount lies in stock. It makes no request
+for traders, and nothing makes the AI save up the goods. Prices read on the four lab maps
+(`global_probe_quests.lua`, turn 3,000; they change with time):
+
+| Quest | Price |
+|---|---|
+| Dark Fortress | 21 to 25 weapons (29 seen at turn 30,000) |
+| Field of Mandrakes | 30 wool |
+| Cathedral | 27 tools |
+| Library, Pilgrimage Route, Volcano, Tower of Tandria (science) | 6 to 8 novices, 3 to 4 brothers, 2 to 3 fathers |
+| Tower of Tandria (trade) | 9 iron, 12 planks, 12 stone, 6 tools |
+
+*A science quest waits for fathers.* In 23 matches with vp-3 Kingfredo had a father in 3 of 12, Queen Marry X in 2 of 8 and Highpriest
+Fab in 1 of 8. The church is upgraded too late: Kingfredo may upgrade it from about turn 3,500 and waits 12,600 turns (median),
+in 69 % of the samples with less iron in stock than the 2 units it costs.
 
 **Measuring.** Compare pairs with the same map and seats and use the mean lead over turns 10,000 to 36,000: it varies by
 1.8 points from pair to pair, the lead at the end by 3.2. Even so 23 pairs only show a change of about 0.8 points.
