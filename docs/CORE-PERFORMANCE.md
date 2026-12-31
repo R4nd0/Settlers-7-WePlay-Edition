@@ -33,23 +33,41 @@ takes about 29 %. About half of it is the search for the nearest street
 (`0x64d5b0`), which calculates every street piece in reach with a square root
 (`0x664090`).
 
-## Finding 1: our list comparison asks Windows before every read
+## Finding 1: our list comparison asked Windows before every read
 
-`Word` in `native/crossplay_logistics_binding.h` calls `VirtualQuery` before every
-4-byte read. The shipped comparison, built from `main` and run on a synthetic
-world: 152 reads, **64 us per comparison**. With a guarded read (`__try`), as the
-lab build has it: the same 152 reads, all decided, **0.65 us**.
+`Word` in `native/crossplay_logistics_binding.h` asked Windows whether the memory can
+be read (`K32QueryWorkingSetEx`, else `VirtualQuery`) before every 4-byte read. One comparison
+reads about 150 words, and each check of `NeoWorldReady` and of the clock added more.
+Branch `claude/fast-list-compare` tries the read itself (`native/crossplay_guarded_read.h`)
+in the three `Word` functions, the clock and the jump checks. Not released.
 
-The lab matches made 137 comparisons per turn on average and up to 174. In a
-crossplay room that would be about **9 to 11 ms per turn, ten times a second**, on
-the main thread. This is a calculation: it was not measured in a room. The benchmark
-leaves out the clock read and the checks of `NeoWorldReady`, and Gold reads both
-requests more than once, so a room can cost more. By the code the hook also reads
-the world and both requests when NEO is off. `crossplay_gold_logistics_binding.h` and
-`crossplay_gold_movement_precision.h` have the same `Word`.
+Measured 2026-12-31 in the running match of a crossplay room (three people and one
+AI, x1, NEO on, hidden, DXVK). Steam kept the old adapter, Ubisoft and Gold had the
+new one, so all three calculated the same turns. Time of the main thread in the
+comparison, 30 s each, samples about every 2 ms along the frame pointers:
 
-The guarded read does not change a decision for readable memory. Difference: it
-also reads pages that are readable but would be refused by the protection check.
+| From turn | Comparisons per turn (History) | Steam, old | Ubisoft, new | Gold, new |
+| --- | --- | --- | --- | --- |
+| 1,482 | 2 | 0.7 ms per turn | 0.03 ms | 0.1 ms |
+| 2,678 | 10 | 3.3 ms | 0.3 ms | 0.4 ms |
+| 4,275 | 17 | 6.9 ms | 0.5 ms | 0.8 ms |
+| 5,466 | 21 | **8.1 ms** | **0.8 ms** | 0.7 ms |
+
+One comparison cost 320 to 410 us with the old adapter and about 30 us with the new one. The
+synthetic benchmark (64 and 0.65 us) had left out the clock and `NeoWorldReady`.
+Lab matches of four AIs reach 137 comparisons per turn; at the old price that would be about
+50 ms per turn (calculated, not measured in a room).
+
+Old and new adapter calculate alike: turn checksums of all three copies equal over 6,300
+turns, and over 1,850 more after save and reload; no pair refused.
+
+Limits: one match, one map; old and new ran in different editions (Steam guest and
+host, Ubisoft guest); Gold with the old adapter was not measured; frame times were not measured.
+
+**Still open, same cause:** Gold's movement precision hooks (`GoldMovement...`, `GoldAnimal...`)
+take about **5 ms per turn** in the same match, from the first minutes on, nearly all of it in
+system calls. They ask through `Detail::Readable` for whole blocks, and through
+`NeoWorldReady`. Only Gold copies in crossplay rooms have these hooks.
 
 ## Finding 2: why speeds above x20 stand still
 
@@ -66,7 +84,8 @@ limit there, and x20 is nearly all this copy can do late in a match.
 
 | Step | Gain | Effort and risk |
 | --- | --- | --- |
-| guarded read in the product | about 9 to 11 ms per turn in rooms (calculated) | small; new adapter, pins, room test |
+| guarded read in the list comparison | 7 ms per turn at turn 5,466 of a small match, more with more comparisons (measured) | done on `claude/fast-list-compare`; new pins and release open |
+| the same for Gold's movement hooks | at most about 5 ms per turn, Gold in rooms only | small to medium; new adapter, room test |
 | nearest street: skip far pieces by a cheap distance bound | at most about 10 % of the main thread with four AIs | medium; must give the same bits in every edition |
 | site search: keep results while nothing changed, or evaluate sites on several threads | at most the 22 to 29 % of the search | large; `0xb36860` has 64 indirect calls and writes to globals in its call tree, not proven safe |
 | lab: raise the 15-turn limit and draw rarely | at most about 1.3 times late in a match | small; lab adapter only |
