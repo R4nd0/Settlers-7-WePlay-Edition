@@ -239,10 +239,11 @@ POLICY_PEER_LEASE_V1 = '2a9287059240198819a52865fe7ad329b989888e9723e5024fc2a7ad
 POLICY_PEER_GRANTS_V1 = 'c40a3f55a2713ff18ae65fb8bb2ec4724c7ae7643d451d5033107d11cd48af51'
 # Accepts WePlay's own WFP sublayer whatever weight Windows reports (code 13 report, 2026-12-07).
 POLICY_SUBLAYER_V1 = '964801bad3d46d03c07ad3f7012fdbf7fa365b5ac29bf55e765fe377debf5979'
-# Same filters and commands; version resource, manifest and no code of the game adapters (antivirus detections,
-# docs/launcher/LAUNCHER.md). Clean git-archive build of 6e29d2dc at G:/Claude/Projects/Weplay/helper-build-6e29d2dc-a with
-# build_standalone.ps1 -Target PolicyTests (two builds in two folders, same hash). Owner approved in chat 2026-12-31.
-POLICY = '7563ecd049700a049b2d46de4cbad56664898874568ddb8b6cce93c6727fdfab'
+# Same filters and commands; version resource, manifest, the C runtime of Windows and no code of the game adapters
+# (antivirus detections, docs/launcher/LAUNCHER.md). Clean git-archive build of 47df3d0f at
+# G:/Claude/Projects/Weplay/helper-build-47df3d0f-a with build_standalone.ps1 -Target PolicyTests (two builds in two
+# folders, same hash). Elevated run of every command in Windows Sandbox passed. Owner approved in chat 2026-12-31.
+POLICY = '0ff7a12b1b943a383d29f7a234f44367419d18711c82714f0d7f9931463bdb47'
 POLICY_FILE = 'Launcher/weplay_network_policy.exe'
 PAYLOAD = {'steam_api.dll': STEAM_API, 'mss32.dll': MILES_GATE, 'weplay_network_policy.exe': POLICY}
 
