@@ -13,7 +13,7 @@ their style (docs/AI-NATIVE-REFERENCE.md, sections 4 and 5):
 - an own food boost ran beside the shared one. It takes the shared name now, and
   build_kingfredo.replace_shared_goals makes equal names replace each other.
 
-Tried and left out, because twelve matches showed no gain (docs/WEPLAY-AIS.md, Play styles):
+Tried and left out, because twelve matches showed no gain (docs/ai/WEPLAY-AIS.md, Play styles):
 higher targets for wood and planks, more free housing, upgrades that wait for planks, the own
 builders' goal in place of the shared one, no musketeers for Lord George II.
 
@@ -21,11 +21,9 @@ Goals with the decision variable `DefaultONE` (research, expeditions, generals) 
 their policy, but their group has ten places of its own, so they never wait for the
 economy. They need no change.
 
-Everything is XML that every copy of a multiplayer game loads alike. Off by default until
-the lab comparison is done and new pack pins are approved: WEPLAY_PLAY_STYLES=1.
+Everything is XML that every copy of a multiplayer game loads alike.
 """
 from dataclasses import dataclass, field
-import os
 import re
 import xml.etree.ElementTree as ET
 
@@ -114,10 +112,6 @@ STYLES = {
 }
 
 
-def enabled():
-    return os.environ.get('WEPLAY_PLAY_STYLES') == '1'
-
-
 def _policy(raw, policy):
     raw, count = re.subn(rb'<Policy>\s*\w+\s*</Policy>', b'<Policy>' + policy.encode() + b'</Policy>', raw, count=1)
     if count != 1:
@@ -199,9 +193,7 @@ def _stronghold_first(files, archive):
 
 
 def apply(folder, files, archive):
-    """Change the finished strategy files of `folder` in place (nothing while switched off)."""
-    if not enabled():
-        return files
+    """Change the finished strategy files of `folder` in place."""
     style = STYLES[folder]
     if style.stronghold_first:
         _stronghold_first(files, archive)

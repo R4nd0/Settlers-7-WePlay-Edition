@@ -3,7 +3,8 @@
 A pure, deterministic transform of a game copy's Interface.bba and Shr.bba:
 
 - Shr.bba gains the strategy folders under Config/AI/ and the five portrait
-  textures, written with bba.Archive.add (no external packer);
+  textures, written with bba.Archive.add (no external packer). Shared goals that
+  the WePlay AIs replace leave reach; the original AIs get them as own copies;
 - Interface.bba gains the AI name profiles in Script/profiles/ainames.lua and
   the portrait lookups in Script/local/ui/iconFactory.lua.
 
@@ -45,7 +46,8 @@ def portrait(slug):
 def parts(shr):
     """({changed original member: bytes}, {added member: bytes}) of the pack, for one game copy.
 
-    Original members change only with the play styles (build_kingfredo.replace_shared_goals)."""
+    The order of the added members is part of the pack: the game reads goals in the order of the archive
+    directory, so the installers keep the order of the matches the pack was tested in."""
     archive = Archive(shr)
     files = build_kingfredo.strategy(archive, STRATEGY)
     files[build_kingfredo.PORTRAIT_ENTRY] = portrait('kingfredo')
@@ -53,8 +55,7 @@ def parts(shr):
         strategy, _, _ = weplay_ais.strategy_files(archive, profile)
         files.update(strategy)
         files[profile.portrait_entry] = portrait(profile.slug)
-    changed, files = build_kingfredo.replace_shared_goals(archive, files)
-    return changed, dict(sorted(files.items()))
+    return build_kingfredo.finish(archive, files)
 
 
 def contents(shr):

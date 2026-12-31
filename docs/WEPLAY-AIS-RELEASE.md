@@ -20,7 +20,7 @@ Lady Ute in a release and in multiplayer games. Owner decisions (December 4):
 
 | Block | State |
 | --- | --- |
-| Strategies (XML only, identical on every client) | Kingfredo revision 16 (conqueror), Queen Marry X 7, Highpriest Fab 8, Lord George II 8, Lady Ute 8 (victory point tuning, [WEPLAY-AIS.md](ai/WEPLAY-AIS.md#what-was-measured)) |
+| Strategies (XML only, identical on every client) | Kingfredo revision 22 (conqueror), Queen Marry X 13, Highpriest Fab 15, Lord George II 14, Lady Ute 14 ([play styles and fixed layouts](ai/WEPLAY-AIS.md#play-styles-and-fixed-layouts)) |
 | Own BBA writer (`bba.Archive.add`) | done; lab match 77 loaded its archive |
 | AI pack (`tools/ai-modding/ai_pack.py`) | done: deterministic, same pack digest `a7d7243c…` in Gold, Ubisoft History and Steam History |
 | History installer step | done: last archive step of `install.prepare`, pinned input and output |
@@ -144,3 +144,10 @@ check with the added profiles in all three editions.
 4. Three-edition crossplay with AI players, each edition as host, several
    minutes with equal checksums.
 5. Save and resume a multiplayer game with AI players.
+
+## Play styles and fixed layouts (December 31, 2026)
+
+Pack digest `c22ed7a3…`, the same from the Gold and the History input. Shr outputs of the AI pack alone: Gold `6482f821…` (from
+`01278322…`), History `eb9893a0…` (from `7db37a0b…`). They are not the archives of a release: `ai_pack.apply` runs the step for eight players
+afterwards, and `ai-pack-pins.json` pins the archives after that step. Because shared goals change, the pack now also replaces 30 original members.
+Copies with an older pack cannot share a room with this one; the catalog digest has to be computed again.
