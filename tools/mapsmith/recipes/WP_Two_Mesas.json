@@ -1,0 +1,19 @@
+{
+  "map": "WP_Two_Mesas",
+  "players": 6,
+  "side": 1920,
+  "symmetry": "half turn",
+  "axis": "x",
+  "parts": [
+    {"source":"s02_m06_Grassland_Mesa","flip":[false,true],"shift":[32,192]}
+  ],
+  "sources": ["s02_m06_Grassland_Mesa"],
+  "teams": [[1,2,3],[4,5,6]],
+  "edits": [
+    {"give":true,"at":[1012,1175],"radius":48,"to":[917,1167]},
+    {"give":true,"at":[950,1236],"radius":46,"to":[917,1167]},
+    {"give":true,"at":[1000,1110],"radius":40,"to":[917,1167]}
+  ],
+  "quiet": 96,
+  "sha256": "13e54da8f0e48da9c08e23a6fa57b2e4267931f9db2ff0f0568f7adcdad33578"
+}
