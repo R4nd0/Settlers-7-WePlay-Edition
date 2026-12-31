@@ -50,8 +50,8 @@ local function read()
         -- A line that starts with # is not a lobby (the launcher's status line for the WePlay Online panel).
         if line:sub(1,1)~="#" then
         -- The sixth field is the lobby kind (l = LAN, p = public); a snapshot without it lists public games only.
-        local id,state,players,capacity,title,kind=line:match("^([0-9a-f]+)|([ofsin])|([1-4])|([1-4])|([0-9a-f]+)|([lp])$")
-        if not id then id,state,players,capacity,title=line:match("^([0-9a-f]+)|([ofsin])|([1-4])|([1-4])|([0-9a-f]+)$") end
+        local id,state,players,capacity,title,kind=line:match("^([0-9a-f]+)|([ofsin])|([1-8])|([1-8])|([0-9a-f]+)|([lp])$")
+        if not id then id,state,players,capacity,title=line:match("^([0-9a-f]+)|([ofsin])|([1-8])|([1-8])|([0-9a-f]+)$") end
         if not validID(id) or not title or #title>384 or #parsed>=128 then problem="stale";return false end
         title=hex(title);players,capacity=_G.tonumber(players),_G.tonumber(capacity)
         if not title or players>capacity then problem="stale";return false end

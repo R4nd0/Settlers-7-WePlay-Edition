@@ -172,6 +172,18 @@ C.busy=true;C.click();assert(last()=="WePlay: Der Raum wird geschlossen ...") --
 C.busy=false;step(1);assert(C.locks[#C.locks]==MAP)
 C.flags="dpc";step(3);assert(C.started==1)''')
 
+    def test_a_map_with_up_to_eight_castles_reports_its_seats_and_names_everyone(self):
+        for players in (5,6,7,8):self.both('local players=%d'%players+'''
+ C.players=players;C.seats={{2,"Host",true}};for s=2,players do C.seats[s]={0,""} end
+ C.seats[3]={3,"Marie"};C.seats[4]={1,""} -- a computer player and a closed seat between the people
+ load();step(6)
+ assert(C.locks[1]=="weplay:map:"..MAP and C.locks[2]=="weplay:places:"..(players-2)..":"..MAP and C.locks[3]=="weplay:info::1:"..MAP,C.locks[2])
+ C.members={"Host"};for s=5,players do C.seats[s]={2,"G"..s,s~=players};C.members[#C.members+1]="G"..s end
+ C.seats[2]={2,"G2",true};C.members[#C.members+1]="G2";step(3)
+ assert(last():find("G"..players,1,true) and last():find("("..(players-2).."/"..players..")",1,true),last())
+ C.seats[players][3]=true;step(3)
+ C.click();step(1);assert(C.locks[#C.locks]==MAP);C.flags="dpc";step(3);assert(C.started==1)''')
+
     def test_a_lobby_of_computer_players_says_what_is_missing(self):
         self.run_lua('''load();for s=2,4 do C.seats[s]={3,"KI"} end;step(2);C.click()
 assert(last():find("mindestens einen Mitspieler",1,true) and C.started==0,last())''')

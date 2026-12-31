@@ -16,7 +16,8 @@ end
 local function mapKey(value)
     if not text(value, 512, false) then return nil end
     value = value:gsub("\\", "/"):lower()
-    if value:sub(1, 5) ~= "maps/" or value:find("//", 1, true)
+    -- New maps lie in WIPMaps, the original ones in Maps.
+    if (value:sub(1, 5) ~= "maps/" and value:sub(1, 8) ~= "wipmaps/") or value:find("//", 1, true)
         or value:find("/../", 1, true) or value:find("/./", 1, true)
         or value:find(":", 1, true) then return nil end
     for part in value:gmatch("[^/]+") do if part == "." or part == ".." then return nil end end
@@ -26,11 +27,11 @@ local function valid(record)
     if type(record) ~= "table" or not mapKey(record.map)
         or not text(record.template, 256, true) or not text(record.name, 128, true)
         or not integer(record.coop, 0, 1) or type(record.players) ~= "table"
-        or not integer(#record.players, 2, 4) then return false end
+        or not integer(#record.players, 2, 8) then return false end
     local positions, colors, humans = {}, {}, 0
     for i, player in ipairs(record.players) do
         if type(player) ~= "table" or not integer(player.role, 0, 2)
-            or not integer(player.team, 1, 4) or not integer(player.position, 1, #record.players)
+            or not integer(player.team, 1, 8) or not integer(player.position, 1, #record.players)
             or not integer(player.color, 0, 31) or not integer(player.profile, 0, 4294967295)
             or not integer(player.difficulty, 0, 2) or not integer(player.peaceful, 0, 1) then return false end
         if player.role == 1 then humans = humans + 1 end
@@ -65,7 +66,7 @@ function M.decode(value)
     if type(value) ~= "string" or #value > 4096 or value:find("\r", 1, true) then return nil end
     local lines = {}
     for line in (value .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
-    if #lines < 7 or #lines > 9 or lines[1] ~= "WPMPR1" then return nil end
+    if #lines < 7 or #lines > 13 or lines[1] ~= "WPMPR1" then return nil end
     local record = {map = unhex(lines[2], 512), template = unhex(lines[3], 256),
         coop = tonumber(lines[4]), name = unhex(lines[5], 128), players = {}}
     if lines[4] ~= "0" and lines[4] ~= "1" then return nil end
@@ -135,7 +136,7 @@ end
 function M.captureLobby()
     if not host() then return nil end
     local count = N.GetNbPlayerSlots()
-    if not integer(count, 2, 4) then return nil end
+    if not integer(count, 2, 8) then return nil end
     local active, map = activePlayers(count), A.GetCurrentMapData()
     if not active or type(map) ~= "table" then return nil end
     local record = {map = map.FilePath, template = N.GetMapForgeTemplateName() or "",

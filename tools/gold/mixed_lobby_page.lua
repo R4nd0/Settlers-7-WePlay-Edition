@@ -90,7 +90,7 @@ function joined(raw)
     local line=raw and raw:match("\n#m|([0-9a-f,]*)\n")
     local names={}
     for value in (line or ""):gmatch("[0-9a-f]+") do
-        if #value%2==0 and #names<4 then
+        if #value%2==0 and #names<8 then
             local name=value:gsub("..",function(pair) return _G.string.char(_G.tonumber(pair,16)) end)
             names[#names+1]=(name:gsub("[{}]",""))
         end
@@ -201,7 +201,7 @@ local function send(raw,prefix)
     local nonce=raw and raw:match("^weplay%-games%-ui%-v1|([0-9a-f]+)|")
     if not nonce or #nonce~=32 then return false end
     local map,players=G.Network.GetMap(),G.Network.GetNbPlayerSlots()
-    if _G.type(map)~="string" or #map<1 or #map+#prefix>255 or _G.type(players)~="number" or players<2 or players>4 then return false end
+    if _G.type(map)~="string" or #map<1 or #map+#prefix>255 or _G.type(players)~="number" or players<2 or players>8 then return false end
     local request=nonce..":"..players..":"..(prefix..map):gsub(".",function(c) return ("%02x"):format(c:byte()) end)
     local taken=query("room-lock:"..request)=="1" or G.UI.WriteToConsole("weplay-room-lock-v1:"..request)==true
     if taken then sentAt=now() end
@@ -341,7 +341,7 @@ local function pump()
         -- A save is for the people who played it; a computer player or a closed seat is no seat for a guest.
         local places=_G.tonumber(query("room-saved-seats") or nil) or people
         local info=(saved() and "s" or "")..(G.UI.WriteToConsole("weplay-crossplay-neo-v1:selection")=="1" and "n" or "")
-            ..":".._G.math.min(computers,3)
+            ..":".._G.math.min(computers,7)
         if not announced then announced=send(raw,MAP)
         elseif places~=placesTold then if send(raw,PLACES..places..":") then placesTold=places end
         elseif info~=infoTold then if send(raw,INFO..info..":") then infoTold=info end end

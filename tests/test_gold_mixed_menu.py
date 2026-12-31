@@ -1084,9 +1084,22 @@ G.MapSetup={GetSkirmishMaps=function() return {"Maps\\\\Skirmish\\\\s01_m02_Twin
 local function shown(title) snap("#s|idle|-|e|0",lobby.."|o|1|2|"..hx(title).."|p\\n");advance(c,1000);return state.items[1].text end
 snap("#s|idle|-|e|0");c.open()
 assert(shown("4E4E - Host - Twin Peaks (save, NEO, 2 AI)"):find("4E4E - Host - Zwillingsgipfel (Spielstand, NEO, 2 KI)",1,true),state.items[1].text)
+assert(shown("4E4E - Host - Twin Peaks (7 AI)"):find("Zwillingsgipfel (7 KI)",1,true),state.items[1].text)
+assert(shown("4E4E - Host - WP Example (4vs4) (5 AI)"):find("WP Example (4vs4) (5 KI)",1,true),state.items[1].text)
+assert(shown("4E4E - Host - WP Example (4vs4)"):find("WP Example (4vs4)",1,true),state.items[1].text)
 assert(shown("4E4E - Host - Unknown"):find("4E4E - Host - Unknown",1,true))
 assert(shown("My round (friends)"):find("My round (friends)",1,true),"a typed title stays")
 assert(shown("4E4E - Host - Twin Peaks"):find("Zwillingsgipfel",1,true) and state.maps==1)''')
+
+    def test_a_lobby_has_up_to_eight_seats(self):
+        self.lua.execute('''local c=load_panel()
+local function show(row) snap("#s|idle|-|e|0",lobby.."|"..row.."|"..hx("Host").."|p\\n");advance(c,1000);return state.items[1] end
+snap("#s|idle|-|e|0");c.open()
+for capacity=2,8 do
+ local item=show("o|1|"..capacity);assert(item and item.enabled and item.text:find("1/"..capacity,1,true),capacity)
+ item=show("f|"..capacity.."|"..capacity);assert(item and not item.enabled)
+end
+assert(not show("o|1|9"));assert(not show("o|7|6"));assert(not show("f|9|9"))''')
 
     def test_unknown_marked_lines_are_skipped_and_a_lobby_that_cannot_be_joined_now_is_not_open(self):
         self.lua.execute('''local c=load_panel()

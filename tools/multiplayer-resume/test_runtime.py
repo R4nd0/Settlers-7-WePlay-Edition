@@ -26,7 +26,7 @@ function N.IsHost() return C.host end
 function N.SessionIsInSession() return C.session end
 function N.GetGameMode() return C.mode end
 function N.GetLocalPlayerSlot() return C.host and 1 or 2 end
-function N.GetNbPlayerSlots() return 4 end
+function N.GetNbPlayerSlots() return #C.players end
 function N.GetMapForgeTemplateName() return "" end
 function N.GetIsCoop() return false end
 function N.GetPlayerSlotState(i) return C.players[i].state end
@@ -40,7 +40,7 @@ function N.SetTeamID(i,v) set(i,"team",v) end
 function N.SetStartPosition(i,v) set(i,"position",v) end
 function N.SetPlayerColor(i,v) set(i,"color",v) end
 local A={}
-function A.GetActivePlayers() return {1,2,3,4} end
+function A.GetActivePlayers() local r={};for i=1,#C.players do r[i]=i end;return r end
 function A.GetCurrentMapData() return {FilePath=C.map} end
 function A.GetMapPathBySavegame() return C.map end
 function A.GetProfileIDByPlayerID(i) return C.players[i].profile end
@@ -99,6 +99,30 @@ class ResumeRuntimeTests(unittest.TestCase):
         self.assertEqual([result.players[i].team for i in range(1, 5)], [1, 1, 2, 2])
         self.assertEqual(result.players[3].profile, 123456789)
         self.assertEqual(result.players[4].profile, 4294967295)
+
+    def seats(self, states, teams=None):
+        self.context.players = self.lua.table_from([self.lua.table_from(dict(
+            state=state, team=(teams or range(1, 9))[index], position=index + 1, color=index + 2,
+            profile=123456789 if state == 22 else 4294967295, difficulty=1, peaceful=False)) for index, state in enumerate(states)])
+
+    def test_a_save_keeps_up_to_eight_seats_in_any_order(self):
+        for states, roles in (([11, 22, 33, 11, 22], [1, 2, 0, 1, 2]), ([11, 11, 22, 33, 22, 11], [1, 1, 2, 0, 2, 1]),
+                              ([11, 33, 11, 22, 11, 33, 11], [1, 0, 1, 2, 1, 0, 1]), ([11] * 8, [1] * 8),
+                              ([11, 22, 33, 11, 22, 33, 11, 22], [1, 2, 0, 1, 2, 0, 1, 2])):
+            for new_map in ("Maps\\Skirmish\\a", "WIPMaps\\Skirmish\\WP_Example (4vs4)"):
+                with self.subTest(states=states, map=new_map):
+                    self.setUp()
+                    self.context.map = new_map
+                    self.seats(states)
+                    self.saved()
+                    record = self.load().lookup(1009)
+                    self.assertEqual([record.players[i].role for i in range(1, len(roles) + 1)], roles)
+                    self.assertEqual([record.players[i].team for i in range(1, len(roles) + 1)], list(range(1, len(roles) + 1)))
+        self.setUp()
+        self.seats([11] * 9, [1] * 9)
+        self.assertIsNone(self.runtime.captureLobby())
+        self.seats([11] * 8, [1] * 7 + [9])
+        self.assertIsNone(self.runtime.encode(self.runtime.captureLobby()))
 
     def test_open_unoccupied_slot_at_start_is_remembered_as_closed(self):
         # Lab 2026-12-05 (public lobby, 2 humans + 1 AI + one open slot): the
