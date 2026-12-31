@@ -347,8 +347,19 @@ never let woodcutter and sawmill name the same third group.
 *Several workshops at once.* `CPlacementHelperRefiner` refuses a workshop while the present ones of its kind work
 below 75 % on average, or when its ingredient is worth more than half of the product (`0xb33ee0`). Three butchers
 for one pig farm are refused this way one after the other. `<MultiBuild>` of `CPlanPlaceWorkshop` (default 1; the
-original files use 2 and 3 for sawmills, bakeries, mines) is the number of workshops of one plan *(read from the
-name, the original files and the plan's code; the effect on butchers is not measured yet)*.
+original files use 2 and 3 for sawmills, bakeries, mines) is the number of workshops of one plan.
+
+**Seen in game** (hidden match ch8-open-6-00): with `<MultiBuild>3</MultiBuild>` both AIs had three butchers standing by turn 8,000;
+with single plans the first one stood at about 12,600 and the team ended with 1.5 per AI.
+
+*Who switches a workshop on and off.* Production mode 3 is always, 2 is on demand. The analyzer `AlwaysProduction` (`0xb763a0`,
+`0xb76600`) sets every workshop of a good to 3 when `Need` > 0.2 or stock < `PrefStock` + `Need`, and otherwise back to 2. It overrides
+`CPlanToggleAlwaysProduction`: **seen in game** (ch9-open-6-00, `shop` rows of `match_telemetry.lua`), a manned pig farm that lacked
+nothing stood mostly in mode 2 from turn 4,000 to 12,000, while a goal switched it on about every 120 turns. `AnimalPrefStock` is 0,
+and without a butcher there is probably no `AnimalNeed` *(not logged)*. A stock target above 0 should keep such a workshop running *(not measured yet)*.
+
+*Too many building sites.* In 22,586 samples of lab matches, sites older than 4,000 turns are rare (about 1 per AI) while the open sites lack fewer than 18 planks
+together, 3 to 4 at 25 to 35 planks and 8 at 35 to 50. The stock of planks is the same in all cases: the planks are spread over the sites.
 
 *Limits are relative.* A map value is divided by the highest value of its map before it is compared with
 `LowFilter`. Where several workshops of a kind stand close together elsewhere, a single one counts little: with
