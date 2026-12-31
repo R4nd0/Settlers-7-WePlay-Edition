@@ -191,6 +191,29 @@ def ranking(script):
                           f'l["ui"]["setSize"](weplayPole,{m[1]},{m[2]}+170)l["ui"]["setPosition"](weplayPole,0,-170)end ')
 
 
+def victory_points(script, table):
+    # The podium has five steps; one more to the left and right each time, the last ones lower.
+    def step(rank, x):
+        texture, (u, v, w, h) = ('gui_01', (1166, 1081, 47, 19)) if rank == 6 else ('wp_colours', table[0, 'rank', rank])
+        return (f'[{rank - 1}]={{["x"]={x},["y"]=30,["playerBack"]={{["name"]="gui_lines2",["u"]=0,["v"]=0,["w"]=69,["h"]=60,}},'
+                f'["number"]={{["name"]="{texture}",["u"]={u},["v"]={v},["w"]={w},["h"]={h},}}}},')
+    steps = step(6, -283) + step(7, 307) + step(8, -369)
+    script.once(r'\["rankPositionValues"\]=\{(?=\[0\]=)', lambda m: m[0] + steps)
+
+
+def statistics(script):
+    script.once(r'local (\w)=(\w)\+(\w)\*100(?=local)',
+                lambda m: f'local {m[1]}={m[2]}+{m[3]}*(#l["player"]["getActivePlayers"]()>6 and 84 or 100)')
+
+
+def game_end(script):
+    script.once(r'\["showReport"\]=function\(\)n\["gameEnd"\]\["destroyReport"\]\(\)',
+                lambda m: m[0] + 'if #n["gameEnd"]["ranking"]>5 then n["gameEnd"]["report"]["h"]=100+77*#n["gameEnd"]["ranking"]end ')
+    # Five winners in one row need narrower places.
+    script.once(r'local (\w),(\w)=(\w)\["getSize"\]\(\)\+55(?=local)',
+                lambda m: f'{m[0]} if #u>4 then {m[1]}=_G["math"]["floor"](430/#u)end ')
+
+
 def lobby(script):
     text = script.text
     common = re.search(r'local (\w+)=\w\["require"\]\("local\.menu\.panel\.menu\.commonStatics"\)', text)[1]
@@ -239,6 +262,9 @@ def build(raw, table):
     change('Script/local/menu/panel/tradeBoard.lua', trade_board)
     change('Script/local/menu/panel/loadingScreen.lua', loading_screen)
     change('Script/local/menu/panel/game/ranking.lua', ranking)
+    change('Script/local/menu/panel/victoryPoints.lua', lambda script: victory_points(script, table))
+    change('Script/local/menu/panel/game/statisticsTemplate.lua', statistics)
+    change('Script/local/menu/panel/gameEnd.lua', game_end)
     change(MENU + 'commonStatics.lua', common_statics)
     change('Script/local/menu/tools/misc.lua', map_browser)
     for path in LOBBIES:
