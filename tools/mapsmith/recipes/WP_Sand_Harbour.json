@@ -1,0 +1,20 @@
+{
+  "map": "WP_Sand_Harbour",
+  "players": 5,
+  "side": 1536,
+  "symmetry": "mirror",
+  "axis": "x",
+  "parts": [
+    {"source":"s00_m15_Sandbeken","flip":[true,true],"shift":[-96,128]}
+  ],
+  "edits": [
+    {"start":true,"at":[775,938]},
+    {"remove":"GoldMine","at":[724,875],"radius":3},
+    {"amount":"GoldMine","of":20,"at":[729,1042],"radius":3},
+    {"merge":[751,938],"at":[761,829]},
+    {"remove":"IronMine","at":[889,842],"radius":3}
+  ],
+  "sources": ["s00_m15_Sandbeken"],
+  "quiet": 96,
+  "sha256": "26ea2747e0606730c0d6e49bdb0adf3b05831412d7f8364ade9335420c0c38c0"
+}

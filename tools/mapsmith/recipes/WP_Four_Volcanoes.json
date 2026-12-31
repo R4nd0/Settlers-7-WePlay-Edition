@@ -1,0 +1,16 @@
+{
+  "map": "WP_Four_Volcanoes",
+  "players": 8,
+  "side": 1664,
+  "symmetry": "quarter",
+  "parts": [
+    {"source":"s00_m12_Moorach","flip":[false,false],"shift":[0,0]}
+  ],
+  "sources": ["s00_m12_Moorach"],
+  "teams": [[1,2,3,4],[5,6,7,8]],
+  "edits": [
+    {"amount":"GoldMine","of":80,"at":[307,403],"radius":3}
+  ],
+  "quiet": 96,
+  "sha256": "85164de78207fb22f3c782594283aa5f86cfb5af3e22b9f4e4b0be5bed66bff0"
+}

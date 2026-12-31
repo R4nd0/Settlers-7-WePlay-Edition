@@ -177,6 +177,37 @@ fn a_recipe_gives_the_same_bytes_every_time() {
 }
 
 #[test]
+fn far_ground_gets_quiet_and_sectors_keep_theirs() {
+    each(|folder| {
+        let map = Map::load(&folder).unwrap();
+        let mut new = map.clone();
+        crate::land::quiet(&mut new, 64);
+        let same = |m: &mut Map| {
+            let mut out = Vec::new();
+            let grid = m.sectors.grid.clone();
+            let side = m.n + 1;
+            for (level, unit, _) in m.terrain.textures() {
+                let width = level.width();
+                out.extend((0..width * width).filter(|i| grid[(i / width * unit).min(side - 1) * side + (i % width * unit).min(side - 1)] > 0).map(|i| level.get(i % width, i / width)));
+            }
+            out
+        };
+        assert!(same(&mut new) == same(&mut map.clone()), "{folder:?}");
+        assert!(new.terrain.heights == map.terrain.heights);
+    });
+}
+
+#[test]
+fn monasteries_lie_equally_far_from_both_teams() {
+    let mut recipe = quarter();
+    recipe["teams"] = json!([[1, 2, 3, 4], [5, 6, 7, 8]]);
+    let Some(built) = build(recipe) else { return };
+    let rating = rate::rate(&built.map);
+    let steps: Vec<u64> = rating["starts"].as_array().unwrap().iter().map(|s| s["steps"]["monastery"].as_u64().unwrap()).collect();
+    assert_eq!(steps[..4].iter().sum::<u64>(), steps[4..].iter().sum::<u64>(), "{steps:?}");
+}
+
+#[test]
 fn frozen_recipes_give_their_hash() {
     let Some(root) = std::env::var_os("MAPSMITH_MAPS") else { return };
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("recipes");

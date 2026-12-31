@@ -1,0 +1,14 @@
+{
+  "map": "WP_Twin_Coast",
+  "players": 6,
+  "side": 1792,
+  "symmetry": "half turn",
+  "axis": "x",
+  "parts": [
+    {"source":"s00_m04_Amber_Coast","flip":[false,true],"shift":[32,256]}
+  ],
+  "sources": ["s00_m04_Amber_Coast"],
+  "teams": [[1,2,3],[4,5,6]],
+  "quiet": 96,
+  "sha256": "9c9eaf93afc59cb3762d63b74e710b2ed6a93abdec3efd87bd4736e0049fe774"
+}

@@ -1,0 +1,28 @@
+{
+  "map": "WP_Monastery_Ridge",
+  "players": 8,
+  "side": 1792,
+  "symmetry": "quarter",
+  "parts": [
+    {"source":"s00_m19_Drakenau","flip":[false,false],"shift":[0,32]}
+  ],
+  "part_edits": [
+    {"start":true,"at":[763.0,714.0]}
+  ],
+  "sources": ["s00_m19_Drakenau"],
+  "teams": [[1,2,3,4],[5,6,7,8]],
+  "edits": [
+    {"remove":"IronMine","at":[893,703],"radius":3},
+    {"remove":"IronMine","at":[870,806],"radius":3},
+    {"merge":[846,817],"at":[946,817],"once":true},
+    {"merge":[846,817],"at":[846,975],"once":true},
+    {"merge":[846,817],"at":[946,975],"once":true},
+    {"like":[668,481],"at":[846,817],"once":true},
+    {"like":[668,481],"at":[727,895]},
+    {"give":true,"at":[800,690],"radius":38,"to":[766,717]},
+    {"give":true,"at":[672,618],"radius":36,"to":[766,717]},
+    {"give":true,"at":[705,778],"radius":34,"to":[766,717]}
+  ],
+  "quiet": 96,
+  "sha256": "753d810f399d12d5880ed2e96b93bbdfeda71a218c3933c772f01d8effee6fa7"
+}

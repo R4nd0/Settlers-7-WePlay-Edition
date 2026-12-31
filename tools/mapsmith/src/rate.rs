@@ -96,6 +96,7 @@ fn measure(map: &Map) -> Vec<Start> {
 /// Rating of a map: numbers per start, what breaks a rule, and a score in which lower is better.
 pub fn rate(map: &Map) -> Value {
     let starts = measure(map);
+    let free = free_ground(map);
     let count = starts.len().max(1) as f32;
     let mut problems = Vec::new();
     let mut score = 0.0f32;
@@ -113,6 +114,8 @@ pub fn rate(map: &Map) -> Value {
         score += weight * (worst - limit).max(0.0) * 10.0 + weight * worst;
     };
     far("level ground", 0.15, 2.0, &|s| s.ground, &mut problems);
+    // the start sector alone carries the first quarter of a match; the shipped maps have 11,000 cells and more
+    far("own level ground", 0.2, 3.0, &|s| free[s.sector] as f32, &mut problems);
     far("sectors in reach", 0.2, 2.0, &|s| s.reach, &mut problems);
     for (k, (name, _)) in DEPOSITS.iter().enumerate() {
         far(name, 0.2, if ["game", "fish", "wood"].contains(name) { 0.3 } else { 0.7 }, &|s| s.deposits[k], &mut problems);
@@ -123,6 +126,10 @@ pub fn rate(map: &Map) -> Value {
                 problems.push(format!("start {}: no {name} within two steps", i + 1));
                 score += 3.0;
             }
+        }
+        if free[s.sector] < 11_000 {
+            problems.push(format!("start {}: only {} level cells in its own sector", i + 1, free[s.sector]));
+            score += 5.0;
         }
         if s.enemy < 2 {
             problems.push(format!("start {}: another start is its neighbour", i + 1));
@@ -158,10 +165,22 @@ pub fn rate(map: &Map) -> Value {
                 let steps = s.steps[map.sectors.at_world(o.x, o.y)];
                 (steps <= 2).then(|| json!([o.name, (o.x / 100.0).round(), (o.y / 100.0).round(), o.amount(), steps]))
             }).collect();
-            json!({ "start": i + 1, "sector": s.sector, "ground": s.ground, "reach": (s.reach * 10.0).round() / 10.0, "deposits": deposits, "mines": mines,
+            json!({ "start": i + 1, "sector": s.sector, "ground": s.ground, "own_ground": free[s.sector], "reach": (s.reach * 10.0).round() / 10.0, "deposits": deposits, "mines": mines,
                 "steps": { "start": s.enemy, "post": s.post, "monastery": s.monastery, "town": s.town },
                 "to_starts": starts.iter().map(|o| s.steps[o.sector].min(99)).collect::<Vec<_>>() })
         })
         .collect();
-    json!({ "score": (score * 100.0).round() / 100.0, "problems": problems, "starts": rows })
+    // steps of every start to the places that count, to judge their choice
+    let places: Vec<Value> = map
+        .objects
+        .camps()
+        .iter()
+        .map(|c| (map.sectors.at_world(c.x, c.y), c))
+        .filter(|(s, _)| map.sectors.list[*s].active)
+        .map(|(s, c)| {
+            json!([s, map.sectors.list[s].player, free[s], c.name, (c.x / 100.0).round(), (c.y / 100.0).round(),
+                starts.iter().map(|o| o.steps[s].min(99)).collect::<Vec<_>>()])
+        })
+        .collect();
+    json!({ "score": (score * 100.0).round() / 100.0, "problems": problems, "starts": rows, "places": places })
 }
