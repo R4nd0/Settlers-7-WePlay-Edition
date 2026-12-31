@@ -586,7 +586,7 @@
   "crossplay_lobby_invalid": "The lobby message was invalid. Everyone needs the same WePlay version.",
   "crossplay_lobby_full": "The lobby is full.",
   "crossplay_lobby_started": "The match in this lobby has already started.",
-  "crossplay_lobby_editions": "A crossplay match needs two to four players.",
+  "crossplay_lobby_editions": "A crossplay match needs two to eight players.",
   "crossplay_lobby_name_taken": "This player name is already used in the lobby. Choose another name.",
   "crossplay_lobby_version": "Several players in this room use the Gold edition. Everyone in the room, including the host, needs the newest WePlay version for that. Please update everywhere and join again.",
   "crossplay_start_failed": "The match could not be started. Check the game copies and try again.",

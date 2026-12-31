@@ -586,7 +586,7 @@
   "crossplay_lobby_invalid": "Die Lobby-Nachricht war ungültig. Alle benötigen dieselbe WePlay-Version.",
   "crossplay_lobby_full": "Die Lobby ist voll.",
   "crossplay_lobby_started": "Die Partie in dieser Lobby läuft bereits.",
-  "crossplay_lobby_editions": "Eine Crossplay-Partie braucht zwei bis vier Spieler.",
+  "crossplay_lobby_editions": "Eine Crossplay-Partie braucht zwei bis acht Spieler.",
   "crossplay_lobby_name_taken": "Dieser Spielername wird in der Lobby schon verwendet. Wähle einen anderen Namen.",
   "crossplay_lobby_version": "In diesem Raum spielen mehrere Spieler mit der Gold-Edition. Dafür brauchen alle im Raum, auch der Host, die neueste WePlay-Version. Bitte alle aktualisieren und erneut beitreten.",
   "crossplay_start_failed": "Die Partie konnte nicht gestartet werden. Prüfe die Spielkopien und versuche es erneut.",

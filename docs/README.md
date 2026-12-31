@@ -8,6 +8,7 @@ Download and first steps: [start page](../README.md).
 | I want to … | Read | Language |
 |---|---|---|
 | use the launcher, set it up, get help / Launcher bedienen, einrichten, Hilfe | [Launcher guide](LAUNCHER-GUIDE.md) | Deutsch |
+| play with five to eight players, new maps / mit fünf bis acht spielen, neue Karten | [Big matches](BIG-MATCHES.md) · [Große Partien](GROSSE-PARTIEN.md) | English · Deutsch |
 | play on the home network / im Heimnetz spielen | [LAN players](LAN-PLAYERS.md) · [LAN-Spieler](LAN-SPIELER.md) | English · Deutsch |
 | play over the Internet / über das Internet spielen | [WePlay Online in the start page](../README.md) · [latest release notes](RC4.22-RELEASE-NOTES.md) | both |
 | save and continue a multiplayer match / Mehrspielerpartie fortsetzen | [Saved games](network/SAVED-GAMES.md#for-players) | English |

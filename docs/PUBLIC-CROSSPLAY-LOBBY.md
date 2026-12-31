@@ -21,7 +21,7 @@ and needs to work universal". In the launcher after rc4.18:
 - **Öffentliches Spiel anbieten** always creates a crossplay lobby
   (`lobby-create`); there is no mode choice and no edition-only public game.
 - The **Privat im Internet** tab and the private-invitation card are removed.
-- A lobby starts with two to four members of any editions (History + History,
+- A lobby starts with two to eight members (four until rc4.23-dev.1; [EIGHT-PLAYERS-PLAN](EIGHT-PLAYERS-PLAN.md)) of any editions (History + History,
   Gold + Gold included). The "at least one Gold and one History player" rule was
   policy only (`crossplay_lobby.startable`, `crossplay_room.LocalRoom`) and is
   gone; `CrossplayRoomBroker` and the native adapters never required it.
