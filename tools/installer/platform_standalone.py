@@ -289,21 +289,28 @@ class NetworkHelperError(NetworkPolicyError, ValueError):
                          'Der WePlay-Netzhelfer fehlt oder wird von einem Virenscanner blockiert.', winerror)
 
 
+class MapBuilderError(NetworkPolicyError, ValueError):
+    """The same for the map generator of the package (tools/mapsmith); eight_pack.py reports the same code while it runs."""
+    def __init__(self, winerror):
+        super().__init__('map_builder_blocked',
+                         'Der Kartengenerator fehlt oder wird von einem Virenscanner blockiert.', winerror)
+
+
 # ERROR_VIRUS_INFECTED, ERROR_VIRUS_DELETED. Python's open() reports the first one only as EINVAL.
 BLOCKED_BY_ANTIVIRUS = (225, 226)
 
 
-def require_helper(helper):
+def require_helper(helper, blocked=NetworkHelperError):
     """Name a missing or blocked helper before a hash check calls the copy changed."""
     try:
         with content.plain(helper).open('rb') as stream:
             stream.read(1)
     except FileNotFoundError as error:
-        raise NetworkHelperError(2) from error
+        raise blocked(2) from error
     except OSError as error:
         number = getattr(error, 'winerror', None) or error.errno
         if number in (errno.EINVAL, *BLOCKED_BY_ANTIVIRUS):
-            raise NetworkHelperError(number) from error
+            raise blocked(number) from error
         raise
 
 

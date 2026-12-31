@@ -3082,7 +3082,7 @@ def error_code(error):
     if getattr(error,'code',None) in ('lan_unreachable','lan_version','lan_multiple','lan_full','lan_changing',
                                     'memory_commit_low','memory_status_failed','source_steam_unsupported',
                                     'source_gold_adapter_unavailable','network_isolation_cloud_path',
-                                    'network_isolation_unavailable','network_helper_blocked'):
+                                    'network_isolation_unavailable','network_helper_blocked','map_builder_blocked'):
         return error.code
     if isinstance(error,ProfileFileError):return 'profile_file_unreadable'
     if disk_full(error):return 'disk_low'

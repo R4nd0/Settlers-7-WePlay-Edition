@@ -31,6 +31,11 @@ NEW_MAPS = 'WIPMaps/Skirmish/'
 ORIGINAL_NAMES = {'gfx.bba', 'maps.bba', 'videos3.bba'}
 
 
+class BuilderBlocked(ValueError):
+    """Windows did not start the generator, as after an antivirus detection; the launcher knows the code."""
+    code = 'map_builder_blocked'
+
+
 def catalogue():
     return json.loads(CATALOGUE.read_text(encoding='utf-8'))['maps'] if CATALOGUE.is_file() else []
 
@@ -81,8 +86,11 @@ def build_maps(maps, work):
     for folder, recipe in recipes.items():
         out = work / 'maps' / folder
         out.parent.mkdir(exist_ok=True)
-        done = subprocess.run([str(BUILDER), 'build', str(recipe), str(work / 'sources'), str(out)], capture_output=True,
-                              text=True, timeout=600, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        try:
+            done = subprocess.run([str(BUILDER), 'build', str(recipe), str(work / 'sources'), str(out)], capture_output=True,
+                                  text=True, timeout=600, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except OSError as error:
+            raise BuilderBlocked('map_builder_blocked') from error
         if done.returncode:
             raise ValueError(f'map_not_built: {folder}')
         files.update({f'{NEW_MAPS}{folder}/{file.name}': file.read_bytes() for file in sorted(out.iterdir())})

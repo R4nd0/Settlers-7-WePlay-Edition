@@ -250,9 +250,10 @@ def package_manifest(root):
         if type(manifest.get(capability,False)) is not bool:raise ValueError('Unbekannte Paketfunktion.')
     expected = manifest['files']
     if manifest.get('platform_independent',False):
-        from platform_standalone import require_helper
+        from platform_standalone import require_helper,MapBuilderError
         for name in expected:
             if name.endswith('/weplay_network_policy.exe'):require_helper(root/name)
+            if name.endswith('/mapsmith.exe'):require_helper(root/name,MapBuilderError)
     actual = content.inventory(root, ('Payload', 'Runtime', 'Tools'))
     if actual != expected:
         raise ValueError('Das Installationspaket ist unvollstaendig oder veraendert.')

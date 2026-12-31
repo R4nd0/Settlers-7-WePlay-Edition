@@ -98,6 +98,23 @@ class PackageTests(unittest.TestCase):
                                       capture_output=True, text=True)
                 self.assertEqual(done.returncode, 0, done.stderr[-600:])
 
+    def test_a_generator_that_windows_refuses_to_start_is_named(self):
+        import tempfile
+        from unittest.mock import patch
+        sys.path.insert(0, str(ROOT / 'tools/installer'))
+        import desktop_backend
+        import eight_pack
+        import platform_standalone
+        with tempfile.TemporaryDirectory() as folder, patch.object(eight_pack, 'Mapped') as archive, \
+                patch.object(eight_pack.subprocess, 'run', side_effect=OSError(22, 'infected', 'mapsmith.exe', 225)):
+            archive.return_value.__enter__.return_value.entries = {}
+            with self.assertRaises(ValueError) as raised:
+                eight_pack.build_maps('Maps.bba', folder)
+            self.assertEqual(desktop_backend.error_code(raised.exception), 'map_builder_blocked')
+            with self.assertRaises(platform_standalone.MapBuilderError) as raised:
+                platform_standalone.require_helper(Path(folder, 'mapsmith.exe'), platform_standalone.MapBuilderError)
+            self.assertEqual(desktop_backend.error_code(raised.exception), 'map_builder_blocked')
+
 
 @unittest.skipUnless(os.environ.get('S7_MENU_ARCHIVES'), 'S7_MENU_ARCHIVES is not set')
 class InterfaceTests(unittest.TestCase):
