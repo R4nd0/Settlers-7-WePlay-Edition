@@ -88,6 +88,9 @@ APPROVED_DIGESTS = frozenset({
     # The same files with NEO feature mask 51 instead of 19: the scarce goods rule (NEO7) for all three editions. Part of the
     # Development release with NEO7 that the owner approved in chat on 2026-12-30.
     '0cac0057b4c0a69d07985f6146e30fa9c213a728e26005e9d95a9ce9b00bfd8c',
+    # The same files with NEO feature mask 115 instead of 51: transport bookings whose order is gone sort alike in Gold and
+    # History. Approved by the owner in chat on 2026-12-31 for the next Development release.
+    '7267ec7c9927e56197da2989a438fd9ca942b526eb1e2b0fd86bd5ab18a66642',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 # NEO rules of a mixed room (native/crossplay_neo_selection.h). A new rule changes the catalog digest, so versions with
