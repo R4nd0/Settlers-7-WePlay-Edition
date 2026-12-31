@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $repository=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'));$output=[IO.Path]::GetFullPath($OutputDirectory)
 if(!$output.StartsWith((Join-Path $repository 'work')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $output)){throw 'Use a fresh directory below work/.'}
 $pin=(Get-FileHash -LiteralPath $Helper -Algorithm SHA256).Hash.ToLowerInvariant()
-if($pin -ne '964801bad3d46d03c07ad3f7012fdbf7fa365b5ac29bf55e765fe377debf5979'){throw 'Not the released WFP helper.'}
+if($pin -ne '0ff7a12b1b943a383d29f7a234f44367419d18711c82714f0d7f9931463bdb47'){throw 'Not the pinned WFP helper.'}
 $folders=@($Roots | ForEach-Object {$full=[IO.Path]::GetFullPath($_).TrimEnd('\');if($full.Length -lt 12 -or $full -notmatch '^[A-Za-z]:\\[\w\\. -]+\\i$' -or !(Test-Path -LiteralPath $full -PathType Container)){throw "Not a lab folder of copies: $full"};$full})
 $finder=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $installation=& $finder -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
