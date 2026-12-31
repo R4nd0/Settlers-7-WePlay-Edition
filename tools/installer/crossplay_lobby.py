@@ -26,6 +26,8 @@ import struct
 import sys
 import time
 
+from lobby_directory import MAX_MEMBERS
+
 PORT = 9113
 MAGIC = b'WPL1'
 CONTROL, SEAT, INVITE = 1, 2, 3
@@ -35,9 +37,9 @@ PEER_PENDING = 4  # of them from one address: one peer never uses them all up
 KICK_SECONDS = 60  # a removed player is refused this long
 MAX_MESSAGE = 16 * 1024
 MAX_OUTPUT = 256 * 1024
-MAX_HUMANS = 4
-# Seats of a lobby opened from a running game: the offered maps are four-player maps. The player gives no count;
-# the host closes seats on the lobby screen of the game.
+MAX_HUMANS = MAX_MEMBERS
+# Seats of a lobby opened from a running game, before its host chose a map: the map's players then decide (choose_map).
+# The player gives no count; the host closes seats on the lobby screen of the game.
 ROOM_SEATS = MAX_HUMANS
 # 2: the host places the newcomers and offers free seats one change at a time (S7RSEAT, positions in its Hello).
 PROTOCOL = 2
@@ -628,15 +630,15 @@ def valid_roster(message):
         return type(value) is int and low <= value <= high
     try:
         members = message['members']
-        return (message['state'] in ('open', 'starting', 'running', 'closed') and number(message['host_slot'], 1, 8)
-                and valid_map(message['map']) and number(message['capacity'], 2, 8)
-                and type(message['startable']) is bool and isinstance(members, list) and 1 <= len(members) <= 8
-                and all(isinstance(m, dict) and number(m['slot'], 1, 8)
+        return (message['state'] in ('open', 'starting', 'running', 'closed') and number(message['host_slot'], 1, MAX_MEMBERS)
+                and valid_map(message['map']) and number(message['capacity'], 2, MAX_MEMBERS)
+                and type(message['startable']) is bool and isinstance(members, list) and 1 <= len(members) <= MAX_MEMBERS
+                and all(isinstance(m, dict) and number(m['slot'], 1, MAX_MEMBERS)
                         and type(m['edition']) is int and m['edition'] in EDITIONS and valid_name(m['name'])
                         for m in members)
-                and ('seats' not in message or number(message['seats'], 1, 8))
+                and ('seats' not in message or number(message['seats'], 1, MAX_MEMBERS))
                 and ('full' not in message or type(message['full']) is bool)
-                and ('you' not in message or number(message['you'], 1, 8)))
+                and ('you' not in message or number(message['you'], 1, MAX_MEMBERS)))
     except (KeyError, TypeError):
         return False
 
@@ -684,7 +686,7 @@ class Roster:
     def __init__(self, *, edition, name, content, map_path, capacity=4, seats=None):
         if (edition not in EDITIONS or not valid_name(name) or type(content) is not bytes
                 or len(content) != 32 or not valid_map(map_path) or type(capacity) is not int
-                or not 2 <= capacity <= 8 or (seats is not None and (type(seats) is not int
+                or not 2 <= capacity <= MAX_MEMBERS or (seats is not None and (type(seats) is not int
                     or not 2 <= seats <= min(MAX_HUMANS, capacity)))):
             raise LobbyError('crossplay_lobby_invalid')
         # Open seats: the number of human seats is fixed up front, players take free seats as

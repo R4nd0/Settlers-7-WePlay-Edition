@@ -9,6 +9,8 @@ from collections import Counter
 
 from gathering_codec import SessionGathering, decode
 
+MAX_PLAYERS = 8  # lobby_directory.MAX_MEMBERS: this service runs without the launcher's files
+
 
 @dataclass(frozen=True)
 class Registration:
@@ -44,7 +46,7 @@ class LocalGatherings:
                     or not getattr(record.owner, "registered", False)
                     or getattr(record.owner, "closed", True)
                     or getattr(record.owner, "expires", 0) <= now
-                    or title_version != version or not 2 <= maximum <= 4
+                    or title_version != version or not 2 <= maximum <= MAX_PLAYERS
                     or not 0 < opened < maximum or ai > maximum or private
                     or value.strings[2] != "InLobby"
                     or any(not value.strings[index] for index in (0, 1, 3))):

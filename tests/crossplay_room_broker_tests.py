@@ -1,6 +1,7 @@
 """Actual three-socket loopback transport tests; no original game is started."""
 import hmac
 from pathlib import Path
+from random import Random
 import secrets
 import socket
 import sys
@@ -502,6 +503,181 @@ class RoomBrokerTests(unittest.TestCase):
     def test_oversized_frame_rejected_before_body(self):
         raw = HEADER.pack(b'WPX2', 2, 1, self.broker.session, 1, 1, 0, 0, MAX_PAYLOAD+1)
         self.rejected(self.client(1), raw);self.assertFalse(self.broker.members)
+
+
+class EightMemberRoomTests(unittest.TestCase):
+    """A full open room on a map with eight castles, over real loopback sockets."""
+    EDITIONS = (1, 2, 3, 1, 2, 3, 1, 2)
+    frame, client, pump, receive = (RoomBrokerTests.frame, RoomBrokerTests.client, RoomBrokerTests.pump, RoomBrokerTests.receive)
+    rosters, rejected, hello = RoomBrokerTests.rosters, RoomBrokerTests.rejected, RoomBrokerTests.hello
+
+    def setUp(self):
+        self.launches = [self.launch(slot) for slot in range(1, 9)]
+        self.broker = OpenRoomBroker(seats=8, host_slot=1, content=self.launches[0].content, generation=7)
+        self.sockets, self.sequence = [], {}
+
+    def tearDown(self):
+        self.broker.close()
+        for sock in self.sockets:
+            sock.close()
+
+    def launch(self, slot):
+        edition = self.EDITIONS[slot-1]
+        identity = secrets.randbelow(2**31-1)+1
+        native = identity.to_bytes(4, 'little')+bytes(12) if edition == 1 else secrets.token_bytes(15)+b'\1'
+        return Launch(edition, secrets.token_bytes(32), native, bytes((0x51,))*32)
+
+    def enter(self, socks, slot):
+        self.broker.assign(slot, self.launches[slot-1])
+        sock = self.client(slot)
+        self.sequence[slot] = 1
+        sock.sendall(self.hello(slot, 8))
+        self.pump(lambda: slot in self.broker.members)
+        socks[slot] = sock
+
+    def say(self, sock, slot, body, kind=3, target=0):
+        self.sequence[slot] += 1
+        sock.sendall(self.frame(slot, kind, self.sequence[slot], body, target))
+
+    def full(self, order=range(1, 9)):
+        socks = {}
+        for slot in order:
+            self.enter(socks, slot)
+        self.assertEqual(set(self.rosters(socks).values()), {(self.broker.serial, tuple(range(1, 9)))})
+        return socks
+
+    def start(self, socks):
+        self.assertEqual(self.broker.lock(), len(socks))
+        self.say(socks[1], 1, bytes((1, self.broker.serial)), kind=6)
+        self.pump(lambda: self.broker.started)
+
+    def test_eight_members_come_and_go_in_any_order_and_agree_on_every_roster(self):
+        for seed in range(4):
+            random = Random(seed)
+            with self.subTest(seed=seed):
+                self.broker.close()
+                self.broker = OpenRoomBroker(seats=8, host_slot=1, content=self.launches[0].content, generation=7)
+                order = list(range(1, 9));random.shuffle(order)
+                socks = {}
+                for slot in order:
+                    self.enter(socks, slot)
+                for _ in range(12):
+                    guests = [slot for slot in socks if slot != 1]
+                    if guests and random.random() < .5:
+                        slot = random.choice(guests)
+                        socks.pop(slot).close()
+                        self.pump(lambda: slot not in self.broker.members)
+                        self.launches[slot-1] = self.launch(slot)
+                    elif self.broker.free_seats():
+                        self.enter(socks, random.choice(self.broker.free_seats()))
+                    self.assertEqual(sorted(self.broker.members), sorted(socks))
+                    seen = self.rosters(socks)
+                    if seen:  # the last guest goes before the first roster: none is sent
+                        self.assertEqual(seen, {slot: (self.broker.serial, tuple(sorted(socks))) for slot in socks})
+                missing = self.broker.free_seats()
+                for slot in missing:
+                    self.enter(socks, slot)
+                if missing:
+                    self.assertEqual(self.rosters(socks), {slot: (self.broker.serial, tuple(range(1, 9))) for slot in socks})
+                self.assertEqual(self.broker.lock(), 8)
+
+    def test_no_ninth_seat_and_no_seat_or_player_twice(self):
+        with self.assertRaises(ValueError):
+            OpenRoomBroker(seats=9, host_slot=1, content=self.launches[0].content)
+        with self.assertRaises(ValueError):
+            CrossplayRoomBroker(tuple(self.launches)+(self.launch(1),), host_slot=1)
+        socks = self.full()
+        for slot, launch in ((9, self.launch(1)), (0, self.launch(1)), (8, self.launch(8))):
+            with self.assertRaises(ValueError):
+                self.broker.assign(slot, launch)
+        socks.pop(8).close()
+        self.pump(lambda: 8 not in self.broker.members)
+        with self.assertRaises(ValueError):
+            self.broker.assign(8, self.launches[2])  # somebody else's launch
+        with socket.socket() as stranger:
+            stranger.bind(('127.0.0.10', 0));stranger.connect(('127.0.0.1', self.broker.port))
+            self.pump(lambda: self.broker.rejections == 1)
+        self.assertEqual((sorted(self.broker.members), self.broker.retired), (list(range(1, 8)), False))
+
+    def test_the_map_decides_how_many_of_the_eight_seats_stay(self):
+        for seats in range(2, 9):
+            with self.subTest(seats=seats):
+                self.broker.close()
+                self.broker = OpenRoomBroker(seats=8, host_slot=1, content=self.launches[0].content, generation=7)
+                socks = {}
+                self.enter(socks, 1)
+                self.broker.shrink(seats)
+                self.assertEqual(self.broker.free_seats(), list(range(2, seats+1)))
+                for slot in range(2, seats+1):
+                    self.broker.assign(slot, self.launches[slot-1])
+                    socks[slot] = self.client(slot);socks[slot].sendall(self.hello(slot, seats))
+                    self.pump(lambda: slot in self.broker.members)
+                self.assertEqual(self.rosters(socks)[1][1], tuple(range(1, seats+1)))
+                if seats < 8:
+                    with self.assertRaises(ValueError):
+                        self.broker.assign(seats+1, self.launches[seats])
+                self.assertEqual(self.broker.lock(), seats)
+
+    def test_every_event_reaches_the_seven_others_in_order(self):
+        socks = self.full();self.start(socks)
+        for turn in range(30):
+            for slot, sock in socks.items():
+                self.say(sock, slot, bytes((slot, turn)))
+        for slot, sock in socks.items():
+            frames = self.receive(sock, slot, 7*30)
+            for source in range(1, 9):
+                self.assertEqual([body for header, body in frames if header[5] == source],
+                                 [] if source == slot else [bytes((source, turn)) for turn in range(30)])
+        self.assertEqual((self.broker.relayed, self.broker.rejections), (8*7*30, 0))
+
+    def test_a_slow_member_holds_nobody_up_and_gets_everything_later(self):
+        socks = self.full();self.start(socks)
+        event = secrets.token_bytes(4000)
+        for turn in range(60):  # the slow one reads nothing: more than Windows keeps for it
+            for slot in (1, 3):
+                self.say(socks[slot], slot, event)
+            for slot in (1, 2, 3, 4, 6, 7, 8):
+                self.assertTrue(all(body == event for _, body in self.receive(socks[slot], slot, 1 if slot in (1, 3) else 2)))
+        self.assertTrue(self.broker.members[5].output)
+        self.assertEqual(len(self.receive(socks[5], 5, 120)), 120)
+        self.assertEqual(self.broker.rejections, 0)
+
+    def test_a_member_that_never_reads_again_loses_only_its_own_seat(self):
+        socks = self.full();self.start(socks)
+        with patch('crossplay_room_broker.MAX_BUFFERED', 300000):
+            self.broker.members[5].output.extend(bytes(299990))
+            self.say(socks[1], 1, b'turn')
+            self.pump(lambda: 5 not in self.broker.members)
+        socks.pop(5)
+        for slot in socks:
+            frames = [(header[2], header[5], body) for header, body in self.receive(socks[slot], slot, 1 if slot == 1 else 2)]
+            self.assertEqual(sorted(frames), ([] if slot == 1 else [(3, 1, b'turn')])+[(7, 0, bytes((5,)))])
+        self.assertFalse(self.broker.retired)
+
+    def test_lost_members_are_announced_one_after_another_until_two_are_left(self):
+        socks = self.full();self.start(socks)
+        for slot in (4, 8, 2, 6, 3, 7):
+            self.say(socks[slot], slot, b'last turn');socks.pop(slot).close()
+            for other in socks:
+                frames = [(header[2], header[5], body) for header, body in self.receive(socks[other], other, 2)]
+                self.assertEqual(frames, [(3, slot, b'last turn'), (7, 0, bytes((slot,)))])
+        self.assertEqual((sorted(self.broker.members), self.broker.retired, self.broker.rejections), ([1, 5], False, 0))
+
+    def test_what_the_host_sends_in_a_full_room_stays_small(self):
+        """Every game sends one frame a turn to each other member; the host's broker passes them on to the seven guests."""
+        socks = self.full();self.start(socks)
+        received = {slot: 0 for slot in socks}
+        turns, empty_turn = 10, bytes(48+21)  # crossplay_turn_batch.h: Header+BaseWire
+        for _ in range(turns):
+            for slot, sock in socks.items():
+                for target in socks:
+                    if target != slot:
+                        self.say(sock, slot, empty_turn, target=target)
+            for slot, sock in socks.items():
+                received[slot] += sum(HEADER.size+len(body)+32 for _, body in self.receive(sock, slot, 7))
+        guests = sum(value for slot, value in received.items() if slot != 1)
+        self.assertEqual(guests, turns*7*7*(HEADER.size+len(empty_turn)+32))
+        self.assertLess(guests/turns, 9000)
 
 
 if __name__ == '__main__':

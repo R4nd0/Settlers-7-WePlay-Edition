@@ -387,6 +387,14 @@ class DirectoryTests(unittest.TestCase):
         self.assertIsNone(posted[-1]['envelope'])
         broker.poll([]);self.assertEqual(requests[-1],'DELETE');self.assertFalse(broker.pending)
 
+class CapacityTests(unittest.TestCase):
+    def test_a_listed_game_has_up_to_eight_seats(self):
+        for capacity in (2,3,5,6,7,8):
+            for value in (row(capacity=capacity,free_slots=capacity-1),row(state='full',players=capacity,capacity=capacity,free_slots=0)):
+                self.assertEqual(directory.validate_game(value),value)
+        for change in (dict(capacity=9,free_slots=8),dict(state='full',players=9,capacity=9,free_slots=0),dict(players=6,capacity=5,free_slots=1)):
+            with self.assertRaises(ValueError):directory.validate_game(row(**change))
+
 class HostLookTests(unittest.TestCase):
     def test_a_guest_waits_least_right_after_the_lobby_opened_or_changed(self):
         room=internet_room.Room('a'*32,'b'*64,'10.203.77.0/24');now=[1000];looks=[]

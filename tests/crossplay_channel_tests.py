@@ -213,13 +213,14 @@ def main():
         for editions,host in cases:
             run_room(args.room_admission.resolve(),editions,host,admission=True)
         run_room(args.room_admission.resolve(),'123',2,admission=True,stall_readback=True)
-        growth=(('11',1),('112',1),('211',1),('123',1),('312',2),('1123',1),('3321',3),('22',1),('31231',1))
+        growth=(('11',1),('112',1),('211',1),('123',1),('312',2),('1123',1),('3321',3),('22',1),('31231',1),
+                ('123123',1),('3212321',3),('12312312',1),('31231231',8))
         for editions,host in growth:
-            for cpu_seat in (0,2,3):
+            for cpu_seat in (0,2,3) if len(editions)<8 else (0,):  # eight people leave no seat for a CPU
                 run_room(args.room_admission.resolve(),editions,host,admission=True,bound=len(editions),grow=True,cpu_seat=cpu_seat)
-        bursts=(('1231',1),('3122',2),('21313',1))
+        bursts=(('1231',1),('3122',2),('21313',1),('312312',1),('1231231',2),('12323121',1))
         for editions,host in bursts:
-            for cpu_seat in (0,2,3):
+            for cpu_seat in (0,2,3) if len(editions)<8 else (0,):  # eight people leave no seat for a CPU
                 run_room(args.room_admission.resolve(),editions,host,admission=True,bound=len(editions),grow=True,burst=True,cpu_seat=cpu_seat)
         from concurrent.futures import ThreadPoolExecutor
         rooms=(('123',1),('3212',1),('22331',2),('321',3),('12321231',1),('23',1),('11',1),('1121',1))

@@ -79,7 +79,7 @@ def last_game_load(root, *, gold):
         line=line.rstrip(b'\r')
         if line.startswith(b'Loading map: '):
             path=line[len(b'Loading map: '):].lower().replace(b'\\',b'/')
-            in_match=path.startswith(b'maps/') and not path.startswith(b'maps/menu/')
+            in_match=path.startswith((b'maps/',b'wipmaps/')) and not path.startswith(b'maps/menu/')
             if in_match:
                 result={'phase':'map_loading','tail_truncated':truncated}
         elif in_match and line==b'OnFirstFrame' and result['phase']=='map_loading':
@@ -293,7 +293,7 @@ def game_session(data, name):
     maps=MAP_LINE.findall(data)
     for raw in reversed(maps):
         value=raw.decode('latin-1').replace('\\','/').rsplit('/',1)[-1]
-        if re.fullmatch(r'[A-Za-z0-9_\-]{1,80}',value) and not raw.lower().startswith(b'maps\\menu'):
+        if re.fullmatch(r'[A-Za-z0-9_\-]{1,80}(?: \([A-Za-z0-9 ]{1,40}\))?',value) and not raw.lower().startswith(b'maps\\menu'):
             result['map']=value;break
     result['players']=len(set(PLAYER_LINE.findall(data)))
     crash=CRASH_LINE.search(data)
@@ -2152,7 +2152,7 @@ class Desktop:
                 or request['mode'] not in ('assisted','direct')
                 or (request['mode']=='direct')!=(request['direct_endpoint'] is not None)):
             raise ValueError('request_invalid')
-        if host and (type(request['humans']) is not int or not 2<=request['humans']<=crossplay_lobby.MAX_HUMANS):raise ValueError('request_invalid')
+        if host and (type(request['humans']) is not int or not 2<=request['humans']<=max(crossplay_lobby.MAP_PLAYERS.values())):raise ValueError('request_invalid')
         if host and request['public_lobby'] and not manifest.get('game_directory',False):raise ValueError('directory_unavailable')
         if not host and request['game_id'] is not None and not isinstance(request['game_id'],str):raise ValueError('request_invalid')
         if self.installed()['package_id']!=self.package_id():raise ValueError('update_required')

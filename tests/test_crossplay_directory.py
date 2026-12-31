@@ -50,11 +50,15 @@ class ListingTests(unittest.TestCase):
         self.assertEqual((listing.rows()[0]['state'], listing.rows()[0]['free_slots']), ('full', 0))
         listing.update(roster(2, state='running'))
         self.assertEqual((listing.rows()[0]['state'], listing.rows()[0]['free_slots']), ('started', 0))
-        listing.update(roster(2, state='open', capacity=8))
-        self.assertEqual(listing.rows()[0]['capacity'], 4)
+        # Maps with five to eight castles list all their seats.
+        for capacity in (5, 6, 7, 8):
+            listing.update(roster(2, state='open', capacity=capacity))
+            self.assertEqual([listing.rows()[0][key] for key in ('state', 'capacity', 'free_slots')], ['open', capacity, capacity - 2])
+            listing.update(roster(capacity, capacity=capacity))
+            self.assertEqual([listing.rows()[0][key] for key in ('state', 'players', 'free_slots')], ['full', capacity, 0])
         # Every row passes the directory's native game validation.
-        for state, members in (('open', 1), ('open', 4), ('running', 3)):
-            listing.update(roster(members, state=state))
+        for state, members, capacity in (('open', 1, 4), ('open', 4, 4), ('running', 3, 4), ('open', 5, 8), ('open', 8, 8), ('running', 7, 7)):
+            listing.update(roster(members, state=state, capacity=capacity))
             discord_directory.native_games({'format': 's7-lobby-games-v1', 'content_id': OTHER,
                                             'games': listing.rows()}, OTHER)
 
@@ -77,6 +81,8 @@ class ListingTests(unittest.TestCase):
         self.assertEqual(cd.title_for(None, 'ab12cd34', host='WePlay Test', map_path=r'Maps\Skirmish\s04_m06_Monhaim_Valley'),
                          'AB12 - WePlay Test - Monhaim Valley')
         self.assertEqual(cd.map_title('Maps/Skirmish/s01_m02_Battle_of_Tanholm'), 'Battle of Tanholm')
+        # New maps lie in a folder of their own and say in their name how they are meant to be played.
+        self.assertEqual(cd.map_title('WIPMaps\\Skirmish\\WP_Example (4vs4)'), 'WP Example (4vs4)')
         # The host's placeholder is no map: the title has only id and host until the map is chosen.
         self.assertEqual(cd.title_for('', 'ab12cd34', host='Host', map_path=cd.crossplay_lobby.HOST_CHOICE_MAP),
                          'AB12 - Host')

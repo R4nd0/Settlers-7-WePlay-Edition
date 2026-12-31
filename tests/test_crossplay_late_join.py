@@ -178,7 +178,7 @@ class LateJoinTests(unittest.TestCase):
         allowed[0] = True
         bridge.requests.append(late.CREATE_ID)
         until(lambda: self.bound(backend))
-        self.assertEqual((steps.opened[0], steps.handed), (('host', 'Player', 4), [2]))
+        self.assertEqual((steps.opened[0], steps.handed), (('host', 'Player', 8), [2]))
 
     def test_a_lan_row_needs_no_internet_consent(self):
         steps = Steps()
@@ -477,12 +477,12 @@ class LateJoinTests(unittest.TestCase):
         self.assertEqual(steps.published, [steps.service])
         self.assertEqual(backend.states()[-1], ('in_lobby', ''))
 
-    def test_a_new_lobby_has_four_seats_no_map_and_only_a_typed_title(self):
+    def test_a_new_lobby_has_every_seat_no_map_and_only_a_typed_title(self):
         from crossplay_lobby import HOST_CHOICE_MAP
         steps = Steps()
         backend, game, bridge, join = self.run_join(steps, late.CREATE_ID, title='Friday round')
         until(lambda: self.bound(backend))
-        self.assertEqual(steps.opened[0], ('host', 'Player', 4))
+        self.assertEqual(steps.opened[0], ('host', 'Player', 8))  # the map takes away what it has no castle for
         self.assertEqual((steps.maps, steps.titles), ([HOST_CHOICE_MAP], ['Friday round']))
         self.assertEqual(backend.states(), [('consent', ''), ('verifying', ''), ('connecting', ''), ('binding', ''), ('in_lobby', '')])
 
@@ -586,6 +586,10 @@ class LateJoinTests(unittest.TestCase):
         bridge.locks.append((online_session.OPEN_ANNOUNCE + 'm', 2))
         bridge.locks.append((online_session.INFO_ANNOUNCE + 'sn:1:m', 2))
         until(lambda: info == [('sn', 1)])
+        # A map with eight castles: one person and seven computer players; an eighth one is no answer of the game.
+        for computers in (8, 7):
+            bridge.locks.append((online_session.INFO_ANNOUNCE + ':%d:m' % computers, 8))
+        until(lambda: info == [('sn', 1), ('', 7)])
         steps.service.unlock.assert_not_called()
         bridge.locks.append(('Maps\\Skirmish\\x', 2))
         until(lambda: closed == [True])

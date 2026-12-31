@@ -12,6 +12,7 @@ import time
 
 import compatibility
 import game_directory
+from lobby_directory import MAX_MEMBERS
 from online_session import CANCEL_ID, CREATE_ID, IN_LOBBY, LEFT_ID, LOOK_ID, RESTART_ID, RESTART_LOCK, create_index
 
 SNAPSHOT='global-games-v1.txt'
@@ -59,7 +60,7 @@ def status_line(state,reason='',flags='',count=0):
 
 def members_line(names):
     """`#m|<name hex>,<name hex>...`: the players in the hosted lobby, host first (its game shows who joined)."""
-    names=[name for name in names if isinstance(name,str) and 0<len(name)<=32][:4]
+    names=[name for name in names if isinstance(name,str) and 0<len(name)<=32][:MAX_MEMBERS]
     return '#m|'+','.join(name.encode('utf-8').hex() for name in names)+'\n' if names else ''
 
 
