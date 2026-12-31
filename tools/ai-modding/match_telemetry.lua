@@ -383,6 +383,44 @@ local function sampleStoneSites(lines, turn)
     end
 end
 
+-- Where the workshops, storehouses and houses of the four players stand, every 8,000 turns:
+-- layout,<turn>,<team>,<group>,x:y:e:f;...   e = share of the time the workshop worked in percent, f = food of its base building (2 plain, 3 fancy).
+local LAYOUT = {"Castle", "Building_Storehouse", "Residence", "NobleResidence", "Lodge", "Farm", "Shelter",
+    "WoodcuttersHut", "ForestersHut", "Sawmill", "StonecuttersHut", "HuntersHut", "FishersHut", "GrainBarn", "Windmill",
+    "Bakery", "Brewery", "Piggery", "Butchery", "ShepherdsHut", "WeavingMill", "TailorsShop", "IronMinersHut",
+    "CoalMinersHut", "GoldMinersHut", "IronSmelt", "ToolmakersShop", "BlacksmithsShop", "Coinage", "GoldsmithsShop",
+    "WheelmakersShop", "Stable", "PaperMill", "Bookbindery", "EcoBldgWell", "Church", "Stronghold", "BranchOffice",
+    "ConstructionBuilding"}
+local layoutDone = 0
+local function sampleLayout(lines, turn)
+    local due = turn - turn % 8000
+    if due <= layoutDone then return end
+    layoutDone = due
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, name in ipairs(LAYOUT) do
+                local parts, known, group = {}, _G.KingfredoProtect(function() return G.Data.Groups[name] end)
+                for _, building in pairs(known and group and G.village.getBuildings(group, player) or {}) do
+                    local x, y = G.village.getPosition(building)
+                    local text = (x - x % 1) .. ":" .. (y - y % 1)
+                    if building.category == 13 then
+                        local ok, share = _G.KingfredoProtect(G.Buildings.GetWorkshopEfficiency, building.category, building.id)
+                        if ok and type(share) == "number" then share = share * 100 text = text .. ":" .. (share - share % 1) end
+                        -- Food is set per base building.
+                        local fed, food = _G.KingfredoProtect(function()
+                            return G.village.getFoodType(G.village.getBaseBuildingOfWorkshop(building))
+                        end)
+                        if ok and fed and type(food) == "number" then text = text .. ":" .. food end
+                    end
+                    parts[#parts + 1] = text
+                end
+                if parts[1] then row(lines, {"layout", turn, team, name, table.concat(parts, ";")}) end
+            end
+        end
+    end
+end
+
 local storeState = {}
 local function sampleStorehouses(lines, turn)
     local groups = G.Data.Groups
@@ -779,6 +817,7 @@ return function()
     guarded(lines, turn, "huts", function() sampleHuts(lines, turn) end)
     guarded(lines, turn, "stonesites", function() sampleStoneSites(lines, turn) end)
     guarded(lines, turn, "storehouses", function() sampleStorehouses(lines, turn) end)
+    guarded(lines, turn, "layout", function() sampleLayout(lines, turn) end)
     guarded(lines, turn, "staffing", function() sampleStaffing(lines, turn) end)
     guarded(lines, turn, "bldgs", function() sampleBuildings(lines, turn) end)
     guarded(lines, turn, "sites", function() sampleSites(lines, turn) end)
