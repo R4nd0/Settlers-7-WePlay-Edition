@@ -27,7 +27,7 @@ NEO_ARCHIVE_SHA256='32ab1b8354db37a1c7accb87ef9eebc67511aea676b6c32f60512b95f39a
 NEO_DIRECTORY_ARCHIVE_SHA256='99b16d98e7502ccb5bef583678fcab8fbf7fbdde794818e2b3243115718890fe'
 MIDSUMMER_DIRECTORY_ARCHIVE_SHA256='666b8f163b813c15ed1af1cb83f47e9457822533297114e31185416125db0ae9'
 MIXED_DIRECTORY_ARCHIVE_SHA256='a8f9126758937fd732bd676a4c5814ce7f5fb97c6850f7a47c6e8c2d856e912e'
-MIXED_MIDSUMMER_ARCHIVE_SHA256='d3fa6540b46b02179e488378414e4c49efca328eb006cab2e027bf0488a93044'
+MIXED_MIDSUMMER_ARCHIVE_SHA256='34caa20e1b56b274c96ad5eff7e158cde2d6a312ff0a2128953423bf45ca9562'
 
 # Backend-only: the shared lobby. A refreshed stage gets a file its base did not have yet (build_rc2.refresh_stage).
 LOBBY_PACKAGE_TOOLS = ('installer/crossplay_lobby.py', 'installer/crossplay_lobby_service.py', 'installer/crossplay_directory.py',

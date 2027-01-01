@@ -17,7 +17,9 @@ EXE_SHA256 = '76ae5c8a9f74d997a662d347803398cf39ea034e5344725c0ccb0a1ea94bf5ab'
 PYTHON_SHA256 = '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
 FORMAT = 'weplay-gold-package-v1'
 INSTALLED = 'weplay-gold-install-v1'
-SOURCE_MENU_PINS = ('de8b63ab6934e2231a8279647414ec9c15422febc6a23d1aa8bb3485db657635',
+SOURCE_MENU_PINS = (# mixed menu of rc4.23-dev.3 (before the Map Forge rules reach the guests)
+                    'f322e71a4cfd6ef6029c2c7b50904f16094449b98f2283a71153642236ca37e7',
+                    'de8b63ab6934e2231a8279647414ec9c15422febc6a23d1aa8bb3485db657635',
                     '98cda030b82f94bcdb9ba8333ee8494831c3cf8ed8d26d9163d93060e5f76b92',
                     # mixed menu of the previous release (before the in-game lobby choice)
                     '6188cf2a999eabb93427fa1df236f01226b47a61d6d3bd3c29df5d6556006734',

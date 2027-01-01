@@ -221,7 +221,7 @@ class PlatformStandaloneTests(unittest.TestCase):
                     self.assertEqual('S7_LOD_DISSOLVE' in repr(launch.call_args),listed)
 
     def test_smooth_detail_is_on_for_the_shipped_adapters_only(self):
-        self.assertEqual(platform.SMOOTH_LOD_ADAPTERS,{platform.GOLD,platform.GOLD_EIGHT_SEATS,platform.GOLD_SCARCE_GOODS,platform.GOLD_TURN_START,platform.GOLD_SAVED_TASKS,platform.GOLD_SMOOTH_LOD,platform.HISTORY_GUARDED_READ,platform.HISTORY_EIGHT_SEATS,platform.HISTORY_SCARCE_GOODS,platform.HISTORY_SMOOTH_LOD})
+        self.assertEqual(platform.SMOOTH_LOD_ADAPTERS,{platform.GOLD,platform.GOLD_SAVED_LOBBY,platform.GOLD_EIGHT_SEATS,platform.GOLD_SCARCE_GOODS,platform.GOLD_TURN_START,platform.GOLD_SAVED_TASKS,platform.GOLD_SMOOTH_LOD,platform.HISTORY_GUARDED_READ,platform.HISTORY_SAVED_LOBBY,platform.HISTORY_EIGHT_SEATS,platform.HISTORY_SCARCE_GOODS,platform.HISTORY_SMOOTH_LOD})
         for old in (platform.HISTORY_SAVED_ROOM,platform.GOLD_SAVED_ROOM):
             self.assertNotIn(old,platform.SMOOTH_LOD_ADAPTERS)
         self.assertIn(platform.HISTORY_SAVED_ROOM,platform.adapter_pins())
@@ -230,8 +230,10 @@ class PlatformStandaloneTests(unittest.TestCase):
         self.assertIn(platform.GOLD_SAVED_TASKS,platform.adapter_pins(gold=True))
         self.assertIn(platform.GOLD_TURN_START,platform.adapter_pins(gold=True))
         self.assertIn(platform.HISTORY_SMOOTH_LOD,platform.adapter_pins())
+        self.assertIn(platform.GOLD_SAVED_LOBBY,platform.adapter_pins(gold=True))
         self.assertIn(platform.GOLD_EIGHT_SEATS,platform.adapter_pins(gold=True))
         self.assertIn(platform.GOLD_SCARCE_GOODS,platform.adapter_pins(gold=True))
+        self.assertIn(platform.HISTORY_SAVED_LOBBY,platform.adapter_pins())
         self.assertIn(platform.HISTORY_EIGHT_SEATS,platform.adapter_pins())
         self.assertIn(platform.HISTORY_SCARCE_GOODS,platform.adapter_pins())
 
