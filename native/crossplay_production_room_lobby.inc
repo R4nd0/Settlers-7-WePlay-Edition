@@ -1018,8 +1018,13 @@
         if(!launch.host || launch.channel.edition!=Crossplay::Edition::Gold || !room_held_start.empty()
             || (room_team_phase!=TeamPhase::Idle && room_team_phase!=TeamPhase::Confirmed))return false;
         std::vector<unsigned char> wire;
+        if(!ReadRoomSnapshot(wire))wire.clear();
+        return RestoreRoomHostReady(wire,{});
+    }
+    bool RestoreRoomHostReady(const std::vector<unsigned char>& wire,const std::string& save_token) {
         unsigned slot=0;
-        if(!ReadRoomSnapshot(wire) || !CrossplaySessionConfig::RoomHostUnready(wire,room_local_routes,slot)){
+        if(launch.channel.edition!=Crossplay::Edition::Gold
+            || !CrossplaySessionConfig::RoomHostUnready(wire,room_local_routes,slot,save_token)){
             room_host_ready_since=room_host_ready_sent=0;return false;
         }
         const auto now=GetTickCount64();

@@ -278,8 +278,8 @@ This is the reversed role. It needed these extra parts, all of them in the share
 - a start hold in History instead of in Gold;
 - for a saved match a different rule for requests, see "Requests after loading".
 
-**Leaving.** The Storm session's metadata update can run after the SDK session is gone. That ends in a pure virtual call or a null access. `crossplay_history_sdk_cleanup.h` skips the update only when the SDK session is really absent. Steam: call `0xed1e33`, wrapper `0xed1e20` (30 bytes), method `0xed61a0` (335 bytes), context getter `0xed6c40`, context `0x1376f04`. Order: retire the observers, original leave, shutdown.
-Tried without success: a direct shutdown, leaving out the presence update, treating the context as an object with a vtable (its first word is none).
+**Leaving.** Order: retire the observers, original leave, shutdown. The crashes of History around leaving come from a session the game deletes while others still name it; `native/session_end_guard.h` covers them, see [crashes](../network/DESYNC-AND-CRASHES.md#other-crashes). `crossplay_history_sdk_cleanup.h` was an earlier idea and was never installed in the product.
+Tried without success: a direct shutdown, leaving out the presence update.
 
 **A guest leaves a running match.** Gold's Ready observer must still recognise the authenticated rows while the world is torn down, but only read. Before that change Gold failed, because its original Ready call was refused after the native room had ended.
 
@@ -337,7 +337,7 @@ Tried without success: importing only the wait counters or the base state. Fifte
 
 **Gold's loading screen stays open.** `GetMapDataBySavegame` returned nil, the weather code read `MapPath`, `head` stayed undefined and `hud.update` failed. The Gold profile builder now falls back to `MapSetup.GetMapPath()`.
 
-**A lobby with a save after a loaded match.** The game's setup (`+0x34`) keeps the name of the save of the match before until `neo_lobby.lua` calls `ChangeSavegame`, and that waits for our state `selection-available`. `PumpRoomSaved` took the old name for a wrong save and ends the room as soon as the first guest joins (`crossplay-fail` with `m1418` at the host). Open in all versions, only a restart of the game helps. Branch `claude/save-lobby-after-match` lets it wait: a Ubisoft host then goes on with the save (787 equal turns), a Gold host gets as far as Ready and is refused by the last loop of `PumpRoomSavedReadyHost`, because a seat of a person is not Ready in the setup. Skipping the event for guests whose mark is already set did not help; next to look at is the host's own seat. In the lab: `room8.py --only wpfirst,oldsave`.
+**A lobby with a save after a loaded match.** Two causes, both cured. The game's setup (`+0x34`) keeps the name of the save of the match before until `neo_lobby.lua` calls `ChangeSavegame`, and that waits for our state `selection-available`. `PumpRoomSaved` took the old name for a wrong save and ended the room as soon as the first guest joined (`crossplay-fail` with `m1418` at the host); now it waits. A Gold host also opens the next lobby with its own Ready switched off, and nobody can press it there; `PumpRoomSavedReadyHost` sets it again (`RestoreRoomHostReady`). Seen with Ubisoft and Gold as the host. In the lab: `room8.py --only wpfirst,oldsave,againh`.
 
 **Next match after a loaded one.** `boot.lua` keeps `boot_saveGameSlot`. Without `clear_last_start` (`tools/gold/mixed_interface.py`) and `ForgetSave` the next fresh match would load the old save.
 

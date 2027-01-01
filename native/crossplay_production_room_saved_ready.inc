@@ -67,13 +67,15 @@
         if(room_saved_ready_observed)return true;
         std::vector<unsigned char> actual;
         if(!ReadRoomSavedConfiguration(actual))return false;
+        CrossplaySessionConfig::Layout layout;
+        if(!CrossplaySessionConfig::RoomDetail::Inspect(actual,room_local_routes,layout,false,room_saved_token))return false;
+        // After a match Gold opens the next lobby with the host's own Ready off, and nobody can press it there.
+        if(RestoreRoomHostReady(actual,room_saved_token))return true;
         if(!room_saved_ready_after.empty()){
             if(actual==room_saved_ready_before)return GetTickCount64()-room_saved_ready_pending_at<=10000;
             if(actual!=room_saved_ready_after)return false;
             room_saved_ready_before.clear();room_saved_ready_after.clear();
         }
-        CrossplaySessionConfig::Layout layout;
-        if(!CrossplaySessionConfig::RoomDetail::Inspect(actual,room_local_routes,layout,false,room_saved_token))return false;
         if(!room_saved_ready_requests.empty()){
             const auto& event=room_saved_ready_requests.front();
             CrossplayNative::RoomRoute guest;

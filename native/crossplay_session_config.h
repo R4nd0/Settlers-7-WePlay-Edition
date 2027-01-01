@@ -184,9 +184,10 @@ inline bool RoomFreeSeatsFrom(const std::vector<unsigned char>& humans,const std
     output=std::move(result);return true;
 }
 // The host's own seat (slots start at 1) when it is not Ready in this roster.
-inline bool RoomHostUnready(const std::vector<unsigned char>& wire,const RoomConnections& room,unsigned& slot) {
+inline bool RoomHostUnready(const std::vector<unsigned char>& wire,const RoomConnections& room,unsigned& slot,
+        const std::string& save_token={}) {
     slot=0;Layout layout;
-    if(!InspectRoom(wire,room,layout,true))return false;
+    if(!RoomDetail::Inspect(wire,room,layout,true,save_token))return false;
     for(size_t i=0;i<room.capacity;++i)
         if(room.stations[i]!=UINT32_MAX && room.stations[i]==room.host && !wire[layout.slots_at+i*SlotBytes]){
             slot=static_cast<unsigned>(i+1);return true;

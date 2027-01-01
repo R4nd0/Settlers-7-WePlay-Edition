@@ -117,6 +117,15 @@ int main(){
     auto incomplete=room_target;incomplete.stations[2]=UINT32_MAX;
     REQUIRE(!R::DecodeRoom(b,checkpoint,room_source,incomplete,map,save,frame,decoded));
     REQUIRE(!R::EncodeRoom(a,checkpoint,room_source,map,"Z:/Savegames/s1009",room_wire,frame));
+    // The host's own Ready in the lobby of a save: only found with the save's token, and only for the host's seat.
+    for(unsigned i=0;i<3;++i){
+        auto rows=room_wire;unsigned slot=9;
+        for(unsigned k=0;k<4;++k)rows[at+k*CrossplaySessionConfig::SlotBytes]=1;
+        REQUIRE(!CrossplaySessionConfig::RoomHostUnready(rows,room_source,slot,save) && !slot);
+        rows[at+i*CrossplaySessionConfig::SlotBytes]=0;
+        REQUIRE(CrossplaySessionConfig::RoomHostUnready(rows,room_source,slot,save)==(i==1) && slot==(i==1?2u:0u));
+        REQUIRE(!CrossplaySessionConfig::RoomHostUnready(rows,room_source,slot) && !slot);
+    }
     printf("PASS %u saved configuration checks: checkpoint/map/cache-token/peer binding, original Ready and AI bytes preserved, three routing CIDs projected; synthetic transport only, no file admission or reload claim.\n",checks);
     return 0;
 }

@@ -331,7 +331,7 @@ class PlatformStandaloneTests(unittest.TestCase):
         session.ready = session.folder / 'wfp-peers.ready'
         session.api = Mock()
         session.api.k.GetTickCount64.return_value = 100
-        session.lease_expires = 5100
+        session.lease_expires = 100 + network_peer_policy.LEASE_MS
         session.created = 12
         session.value = dict(group=True, local='192.168.1.2', coordinator='192.168.1.3')
         return session
@@ -350,7 +350,7 @@ class PlatformStandaloneTests(unittest.TestCase):
         with patch.object(network_peer_policy.os, 'replace', side_effect=replace_after_sharing):
             session._heartbeat()
         self.assertIsNone(session.error)
-        self.assertIn('expires_tick_ms=5100', session.path.read_text('ascii'))
+        self.assertIn('expires_tick_ms=25100', session.path.read_text('ascii'))
         self.assertEqual(calls, [session.path, session.path])
 
     @unittest.skipUnless(os.name == 'nt', 'requires an exclusive Windows file handle')
@@ -387,7 +387,19 @@ class PlatformStandaloneTests(unittest.TestCase):
             if held:
                 kernel.CloseHandle(held)
         self.assertIsNone(session.error)
-        self.assertIn('expires_tick_ms=6250', session.path.read_text('ascii'))
+        self.assertIn('expires_tick_ms=26250', session.path.read_text('ascii'))
+
+    def test_peer_policy_survives_a_pc_that_stands_still_for_some_seconds(self):
+        session = self.make_peer_policy()
+        session._publish()
+        session.stop = Mock()
+        session.stop.wait.side_effect = [False, True]
+        session.api.k.GetTickCount64.return_value = 100 + 15000
+        session._heartbeat()
+        self.assertIsNone(session.error)
+        self.assertIn('expires_tick_ms=40100', session.path.read_text('ascii'))
+        # native/standalone_peer_policy.cpp refuses a longer one.
+        self.assertLess(network_peer_policy.LEASE_MS, 30000)
 
     def test_peer_policy_does_not_renew_after_the_previous_lease_expired(self):
         session = self.make_peer_policy()
@@ -405,7 +417,7 @@ class PlatformStandaloneTests(unittest.TestCase):
         session = self.make_peer_policy()
         session._publish()
         previous = session.path.read_bytes()
-        session.api.k.GetTickCount64.side_effect = [5000, 5100]
+        session.api.k.GetTickCount64.side_effect = [25000, 25100]
         with self.assertRaises(TimeoutError):
             session._publish(renew_before=session.lease_expires)
         self.assertEqual(session.path.read_bytes(), previous)
@@ -477,7 +489,8 @@ class PlatformStandaloneTests(unittest.TestCase):
         child = session.process = Mock(wait=Mock(return_value=0))
         session._publish = Mock(side_effect=PermissionError())
         session.close()  # the helper ended by the short expiry and nothing is left: no error after a finished match
-        child.wait.assert_called_once_with(timeout=10)
+        self.assertEqual(session._publish.call_count, 5)
+        self.assertGreater(child.wait.call_args.kwargs['timeout'], network_peer_policy.LEASE_MS / 1000)
         child.close.assert_called_once()
         self.assertIsNone(session.process)
         self.assertFalse(session.path.exists())

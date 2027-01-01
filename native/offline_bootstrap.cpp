@@ -33,6 +33,7 @@
 #include "crossplay_production_runtime.h"
 #endif
 #include "request_task_guard.h"
+#include "session_end_guard.h"
 #include "ai_catalog_unlock.h"
 #include "player_colour_names.h"
 #include "runtime_config.h"
@@ -1737,6 +1738,13 @@ bool InitializeOfflineBootstrap(const OfflineBootstrapConfig& config) {
     ReportLocalStatus(RequestTaskGuard::Install(steam_history ? RequestTaskGuard::Edition::SteamHistory
                                                               : RequestTaskGuard::Edition::UbisoftHistory, image_base)
                           ? "request-task-guard-installed" : "request-task-guard-unavailable");
+    // Not fatal either: the room works, only its end can crash.
+    SessionEndGuard::notify = [](bool kept, unsigned requests) {
+        if (kept) ReportLocalStatus("session-end-guard-kept-cleared");
+        if (requests) ReportLocalStatus("session-end-guard-request-silenced");
+    };
+    ReportLocalStatus(SessionEndGuard::Install(steam_history ? SessionEndGuard::Steam : SessionEndGuard::Ubisoft)
+                          ? "session-end-guard-installed" : "session-end-guard-unavailable");
 #ifdef S7_PLATFORM_INDEPENDENT
     if (steam_history && !SteamLocalFacade::Install(image_base,bootstrap_thread.load())) Stop(PatchFailure);
 #endif

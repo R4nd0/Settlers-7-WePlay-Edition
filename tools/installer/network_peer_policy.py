@@ -15,6 +15,14 @@ import isolated_process
 import network_elevation
 
 
+# How long the Windows permit outlives its last renewal. The helper accepts at
+# most 30 s. It ends for good at the first missed renewal, and Windows then
+# blocks the running game: with 5 s, a PC that stood still for a moment cost the
+# match (docs/network/DESYNC-AND-CRASHES.md). A launcher that is gone needs no
+# short lease, the helper watches its process.
+LEASE_MS = 25000
+
+
 def configuration(value):
     if not isinstance(value,dict) or type(value.get('group')) is not bool:
         raise ValueError('Ungültiger WePlay-Netzbereich.')
@@ -159,7 +167,7 @@ class Session:
             stored=self.path.read_bytes()
             if len(stored)>4096 or ('nonce='+self.nonce+'\n').encode('ascii') not in stored:
                 raise ValueError('Der Netzbereich wurde von einem anderen Starter verändert.')
-        expires=0 if expired else now+5000
+        expires=0 if expired else now+LEASE_MS
         fields={'format':'weplay-wfp-peers-v1','nonce':self.nonce,'parent':str(os.getpid()),
                 'parent_created':str(self.created),'expires_tick_ms':str(expires),
                 'local':self.value['local'],'coordinator':self.value['coordinator'],
@@ -197,6 +205,9 @@ class Session:
                 if isinstance(error,PermissionError) and self.api.k.GetTickCount64()<self.lease_expires:
                     continue
                 self.error=error;self.stop.set()
+                # The game cannot reach anybody from here on; the cause belongs in the log.
+                try:print('weplay_network_lease_lost',type(error).__name__,flush=True)
+                except (OSError,ValueError,AttributeError):pass
 
     def close(self):
         self.stop.set()
@@ -204,13 +215,20 @@ class Session:
         expire_error = None
         try:
             if self.path.exists() and ('nonce='+self.nonce+'\n').encode('ascii') in self.path.read_bytes():
-                self._publish(expired=True)
+                for remaining in range(4, -1, -1):
+                    try:
+                        self._publish(expired=True)
+                        break
+                    except PermissionError:  # another program holds the file for a moment
+                        if not remaining:
+                            raise
+                        time.sleep(.25)
         except (OSError, ValueError) as error:
-            # A failed write leaves the existing short expiry in force.
+            # A failed write leaves the existing expiry in force.
             expire_error = error
         code = 0; ended = False
         if self.process:
-            code = self.process.wait(timeout=10)
+            code = self.process.wait(timeout=LEASE_MS // 1000 + 10)
             self.process.close()
             self.process = None
             ended = True

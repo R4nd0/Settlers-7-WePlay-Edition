@@ -303,6 +303,9 @@ def update_interface_chain(package):
                     new_first = next(iter(all_pins[edition][kind].values()))
                     if old_first != new_first:
                         renamed[old_first] = new_first
+        # The same for History: the menu of the base package, listed in its own pins, becomes the current one.
+        if previous in old_pins['history']['interface'].values():
+            renamed.setdefault(previous, current)
     path = package / crossplay_content.PACKAGE_CATALOG
     data = json.loads(path.read_bytes().decode('utf-8'), object_pairs_hook=crossplay_content.unique)
     features = data.get('neo_features')

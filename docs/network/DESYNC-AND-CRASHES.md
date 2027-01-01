@@ -141,14 +141,30 @@ The two saves (`s1001` at turn 27,001, `s1009` at turn 18,103) also led to the t
 
 A save without its index in the LocalData folder is refused before the resume starts. An export of the Documents folder alone is therefore not enough to reproduce a case.
 
+## The game loses its local service
+
+Ubisoft and Steam reach the local service (UDP 9111) through two gates: our guard in the game and a Windows filter for the game's program.
+The filter blocks everything but loopback. An elevated helper (`native/standalone_peer_policy.cpp`) adds permits for the
+players' addresses, as long as the launcher renews a lease file every second (`tools/installer/network_peer_policy.py`).
+
+Until 2027-01-01 that lease lasted 5 s. When the PC stood still for longer, the helper ended for good, without an error. From then on
+Windows dropped every packet of the game. The match itself often went on, but the next room got no answer and the game crashed.
+Six of about 170 lab runs show this picture. Holding the launcher for 6.5 s reproduces it at once.
+
+Now the lease lasts 25 s (the helper accepts up to 30 s), and a lost lease writes `weplay_network_lease_lost` to the launcher's output.
+If the launcher ends, the helper still removes the permits at once, because it watches the launcher's process.
+
+How to recognise it: in `LocalData/*-lan-server.jsonl` the `udp-datagram-observed` lines stop after a normal ping, while
+`configuration-http-response` goes on. A test packet from another program arrives, because the filter counts for the game only.
+
 ## Other crashes
 
 | Sign | Cause | State |
 | --- | --- | --- |
 | `0xc0000374` during a save transfer | two event objects free the same block | cured, see [save transfer](../gold/MIXED-ROOMS.md#save-transfer) |
 | `0xc0000374` while two guests joined a History resume lobby | unknown, no replay; it did not happen when the save went to the guests one after the other | open |
-| Pure virtual call or null access when History leaves | metadata update after the SDK session is gone | cured, `crossplay_history_sdk_cleanup.h` |
-| U and Steam `Settlers7R+0x8b92c2`, 1 to 6 s after the room of a match ended (`0xed68f0`, then `0xed4200` or `0xca01f0`) | the session at manager `+0xa4c` is already freed (its method table is 0) when `0xed4200` releases it after the wait loop of `0xed68f0`. Seen three times, twice on 2027-01-01 in about ten rooms with 8 seats (once Ubisoft, once Steam, both as guests). Idea: check the method table before the release, as `crossplay_history_sdk_cleanup.h` does for the metadata | open |
+| "Pure virtual function call" in History, mostly 20 to 40 s after a room ended | the game lost its local service before (next section). The request to open the next room gets no answer, the game deletes the session, and the time-out answer then calls the deleted object | guarded, `native/session_end_guard.h`: open requests of a deleted session get a receiver that does nothing |
+| U and Steam `Settlers7R+0x8b92c2`, 1 to 6 s after the room of a match ended (`0xed68f0`, then `0xed4200` or `0xca01f0`) | same origin: the manager still names the deleted session (`+0xa4c`) and releases it a second time | guarded, `native/session_end_guard.h` clears that reference |
 | U `0x00cb92be`, about 48 s after a room failed | guest left alone after a rejected setup | cured: the room ends with a message |
 | Null pointer in both clients after 17,987 equal turns | request with a priority entry that no longer exists | cured in both History adapters, the query skips it. Gold had the same fault at `0x920421`, seen in three lab matches, and the cure only in the lab build until 2026-12-30: `MissingOrderPatches` in `gold_startup.cpp` |
 | Jump to address 0 from `0x94a145` in Gold, any match with computer players, seen between turns 10,000 and 41,000 | a transport order takes the workplace of an order it belongs to; the reset of that order deletes the asking one inside its own update. Ubisoft has the same code (`0x7a8830`) | guarded in all three editions, `request_task_guard.h`; its calls were found in running Steam, Ubisoft and Gold copies |
