@@ -32,6 +32,8 @@
 --   feeding,turn,team,group,none,plain,fancy,lack_plain,lack_fancy,workload_percent  (every 1000 turns: every kind of workshop
 --                                                    that takes food, counted by the food setting of its base building;
 --                                                    lack = the game says the workshop waits for this food)
+--   fed,turn,team,fancy_stock,plain_stock,workshops,missing   (every 50 turns: workshops with fancy food, and those of them that wait
+--                                                    for it, as group:count;...; a food boost takes the food from all when one waits)
 --   storehouses,turn,team,sector:count;...           (sector of every storehouse and castle; on every change)
 --   staffing,turn,team,group,count,staffed            (toolmakers, smelters, iron/gold mines, mints, paper mills, bookbinderies, goldsmiths, stables, wheelmakers, weavers, tailors)
 --   bldgs,turn,team,standing,produced_total,free_sites,constructors,residences  (all buildings, completed so far, AI free sites)
@@ -532,6 +534,36 @@ local function sampleFeeding(lines, turn)
     end
 end
 
+local FED_TURNS = 50
+local nextFed = 0
+local function sampleFed(lines, turn)
+    local B = G.Buildings
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local fed, waiting = {}, {}
+            for _, name in ipairs(FEEDING) do
+                local count, missing = 0, 0
+                for _, building in pairs(G.Data.Groups[name] and G.village.getBuildings(G.Data.Groups[name], player) or {}) do
+                    if building.category == 13 then
+                        local ok, base = _G.KingfredoProtect(G.village.getBaseBuildingOfWorkshop, building)
+                        local ok2, food = _G.KingfredoProtect(G.village.getFoodType, ok and base)
+                        if ok2 and food == 3 then
+                            count = count + 1
+                            local ok3, goodsMissing = _G.KingfredoProtect(B.GetWorkshopMissingGoods, building.category, building.id)
+                            if ok3 and type(goodsMissing) == "table" and goodsMissing[3] then missing = missing + 1 end
+                        end
+                    end
+                end
+                if count > 0 then fed[#fed + 1] = name .. ":" .. count end
+                if missing > 0 then waiting[#waiting + 1] = name .. ":" .. missing end
+            end
+            row(lines, {"fed", turn, team, G.LogicStats.GetGoodCount(3, player), G.LogicStats.GetGoodCount(2, player),
+                table.concat(fed, ";"), table.concat(waiting, ";")})
+        end
+    end
+end
+
 local function sampleStaffing(lines, turn)
     local groups = G.Data.Groups
     for team = 1, 4 do
@@ -876,6 +908,12 @@ return function()
         if #aiLines > 0 then append(reportName, table.concat(aiLines, "\n") .. "\n") end
     end
     local turn = G.Game.GetCurrentTurn()
+    if turn >= nextFed and teams and next(teams) ~= nil then
+        nextFed = turn + FED_TURNS
+        local fedLines = {}
+        guarded(fedLines, turn, "fed", function() sampleFed(fedLines, turn) end)
+        if #fedLines > 0 then append(reportName, table.concat(fedLines, "\n") .. "\n") end
+    end
     if turn < nextSample then return end
     nextSample = turn + sampleTurns
     local lines = {}

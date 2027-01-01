@@ -326,7 +326,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                     or result.get('turn_limit')):
                 owned.owned()
                 owned.terminate()
-            result.update(exit_code=owned.wait(timeout=15, close=False), no_progress_stop=stopped,
+            result.update(exit_code=owned.wait(timeout=90, close=False), no_progress_stop=stopped,
                           last_observation=progress, channel_blocks_missing=channel.missing)
             record('game-exited', exit_code=result['exit_code'], clock=previous_clock)
         except game.isolated_process.NativeStartupError as error:
@@ -347,7 +347,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                     else:
                         owned.owned()
                         owned.terminate()
-                        owned.wait(timeout=15, close=False)
+                        owned.wait(timeout=90, close=False)
                 if monitor:
                     monitor.close()
                 if owned:

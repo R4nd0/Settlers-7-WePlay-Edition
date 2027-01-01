@@ -473,9 +473,18 @@ One match per map says nothing about small differences.
 
 **How a food boost picks its workshops** (`CPlanFoodBoost`, update function `0xaf6e90`). Every `CheckIntervall` turns (150) it reads the available fancy and
 plain food. While there is any, it raises exactly one base building to fancy food, the one with the highest value that has none yet, and one to plain
-food. The value of a building is the value in the list plus the demand for what its workshops make (`0xaf7540`). It lowers a building only when a workshop
-there reports that its food is missing (`0xaf7780`). There is no lower limit for the stock. When food is short the plan raises the need for fancy
+food. The value of a building is the value in the list plus the demand for what its workshops make (`0xaf7540`), so workshops outside the list
+are fed too when their goods are in demand. There is no lower limit for the stock. When food is short the plan raises the need for fancy
 food by 2. The food setting is at building `+2b0` (2 plain, 3 fancy).
+
+**One waiting workshop takes the food from all.** If any workshop with fancy food reports at the moment of the check that its food is missing
+(`0xaf7780`, task state 5), the plan treats the stock as -1 (`0xaf706c`) and its loop (`0xaf7150`) lowers every building with fancy food, not one.
+A delivery on its way is enough. Seen in game (`fed` rows, every 50 turns, January 1, 2027): all or nearly all workshops lose the food while 20 to 36 pieces lie in
+stock. A delivery takes 150 turns (median), 450 to 600 in the slowest tenth to quarter. Two consequences for the XML:
+
+- Two food boost goals work against each other: one feeds a building, its workshop waits for the delivery, the other sees that and takes all food away.
+  Use one goal with the whole list.
+- An interval of 150 turns checks before the delivery has arrived. The original 450 fits the way of the carriers.
 
 Two short matches (turn 14,000, `feeding` rows of the telemetry) show it: up to turn 10,000 the stock is 0 to 12 and most workshops are unfed. From
 turn 11,000 the listed workshops are fed and 24 to 39 remain, because mines, grain barns and sawmills are not in the list.
