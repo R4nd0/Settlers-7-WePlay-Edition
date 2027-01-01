@@ -115,6 +115,8 @@ Map Forge variants ("templates", `<profile>/MapForge/<map path>/<name>.s7s`) in 
    points, the guest with the standard 6. **The turn checksums were equal all the same.** Fix: `map_template_bridge.inc` at
    `ED7B97` (Steam `ED7287`) hands over a copy that lives long enough.
 2. **Saves with a variant were refused** by the load menu. Now it checks that the host has the variant, and passes its name on.
+   A Gold host opened such a save with the standard rules. It now keeps the name of the variant for each save in its settings
+   (`weplayMapRules`, by slot and date). For a Gold save from before, the name is unknown.
 3. **The file never reached the others** (up to rc4.23-dev.3). In a room the guest loaded the standard rules: 7 points to win
    against the host's 11, and the room ended at START after about three minutes. Now the launchers pass the file on:
    - **Room (LAN or public lobby):** the host's lobby page reports the variant before the map (`weplay:rules:`), the host's

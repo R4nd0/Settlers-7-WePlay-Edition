@@ -47,13 +47,20 @@ local function loadSlot(slot)
         return
     end
     local neo = G.require("local.tools.settings").weplayNeoLogistics
+    local rules, found = neo.savedRules(slot), false
+    for _, name in _G.ipairs(rules and G.MapForge.GetTemplateNames(map) or {}) do found = found or name == rules end
+    if rules and not found then
+        box("Die Kartenvorlage dieses Spielstands fehlt. Lege die ursprüngliche Vorlage wieder an.",
+            "The map template of this save is missing. Restore the original template.")
+        return
+    end
     if not neo.selectSaved(slot) then
         box("Dieser Spielstand lässt sich im Raum nicht verwenden.", "This save cannot be used in the room.")
         return
     end
     local source = G.Game.GetSaveGameFileName(slot)
-    G.map.loadSetupMapConfig(map, nil)
-    if not G.MapSetup.IsValid() or not G.Network.SessionCreate(map, false, 2, false, false, nil, false) then
+    G.map.loadSetupMapConfig(map, rules)
+    if not G.MapSetup.IsValid() or not G.Network.SessionCreate(map, false, 2, false, false, rules, false) then
         box("Die Lobby konnte nicht erstellt werden.", "The lobby could not be created.")
         return
     end

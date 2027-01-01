@@ -184,6 +184,26 @@ function M.finished()
     bridge("end")
     selected, active, setupMap, loading = false, false, nil, false
 end
+-- The Map Forge variant of a saved match. History keeps it in its roster (Resume); a Gold host has none, so it is kept here
+-- for the save of this slot and date. An empty name: a match with the standard rules.
+local function saveEntry(slot)
+    for _,entry in _G.pairs(G.Game.GetSaveGames(slot,1) or {}) do if entry.slot==slot then return entry end end
+end
+function M.rememberRules(slot)
+    local entry=saveEntry(slot)
+    if not entry then return false end
+    local name=G.Game.UsesMapForgeTemplate() and G.Network.GetMapForgeTemplateName() or ""
+    if _G.type(settings.weplayMapRules)~="table" then settings.weplayMapRules={} end
+    settings.weplayMapRules[_G.tostring(slot)]={name=name,date=entry.date}
+    store()
+    return true
+end
+function M.savedRules(slot)
+    local saved=_G.type(settings.weplayMapRules)=="table" and settings.weplayMapRules[_G.tostring(slot)]
+    local entry=saveEntry(slot)
+    if _G.type(saved)~="table" or not entry or entry.date~=saved.date or _G.type(saved.name)~="string" or saved.name=="" then return nil end
+    return saved.name
+end
 function M.hookGame(game, jar)
     local start, network, load, pickle, destroy = game.startSingleplayer, game.startNetwork, game.loadSavegame, game.pickle, game.destroy
     game.startSingleplayer = function(...)
@@ -216,6 +236,14 @@ function M.hookGame(game, jar)
         if mixed then _G.assert(M.save(jar),"NEO-Logistics mixed save unavailable") end
         pickle(...)
         _G.assert(M.save(jar), "NEO-Logistics save rejected")
+    end
+    if mixedHost and not Resume and settings and game.save then
+        local save=game.save
+        game.save=function(entry,...)
+            local result=save(entry,...)
+            M.rememberRules(entry.slot)
+            return result
+        end
     end
     game.destroy = function(...)
         local wasStarted = game.started == true

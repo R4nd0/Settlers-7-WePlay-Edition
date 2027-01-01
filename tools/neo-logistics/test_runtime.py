@@ -49,6 +49,23 @@ class RuntimeTests(unittest.TestCase):
         self.p.pickle();self.assertEqual(self.c.pickled,1)
         saved=self.c.cache['weplay_neo_logistics_v1'];self.assertEqual(saved.version,1);self.assertTrue(saved.payload.startswith('NEO1'))
         self.p.destroy();self.assertFalse(self.m.active());self.p.loadSavegame();self.assertTrue(self.m.active())
+    def test_a_gold_host_keeps_the_map_forge_variant_of_each_save(self):
+        self.lua.execute("""
+mode='room-host';date='d1';variant='Elf Punkte';stored=0;saves=0;S={}
+local raw=G.UI.WriteToConsole
+G.UI.WriteToConsole=function(c)if c=='weplay-crossplay-v1:mode'then return mode end return raw(c)end
+G.Game.GetSaveGames=function(slot)return{{slot=slot,date=date}}end
+G.Game.UsesMapForgeTemplate=function()return variant~=nil end
+G.Network.GetMapForgeTemplateName=function()return variant end
+function load(resume)local game={save=function()saves=saves+1 end};for k,v in pairs(P)do if k~='save'then game[k]=v end end
+ local m=source(G,S,function()stored=stored+1 end,resume);m.hookGame(game,J);return m,game end""")
+        self.lua.globals().source=self.lua.eval('function(...)\n'+(HERE/'runtime.lua').read_text('utf-8')+'\nend')
+        self.lua.execute("""
+local m,game=load();game.save({slot=1007,name='a'});assert(saves==1 and stored==1 and m.savedRules(1007)=='Elf Punkte' and m.savedRules(1006)==nil)
+date='d2';assert(m.savedRules(1007)==nil) -- another save in this slot
+variant=nil;game.save({slot=1007,name='b'});assert(m.savedRules(1007)==nil and S.weplayMapRules['1007'].name=='')
+mode='room-guest';m,game=load();game.save({slot=1007});assert(saves==3 and stored==2)
+mode='solo';m,game=load();game.save({slot=1007});assert(saves==4 and stored==2)""")
     def test_legacy_save_cannot_inherit_enabled_selection(self):
         self.m.setup('a');self.m.select(True);self.p.loadSavegame();self.assertFalse(self.m.active())
     def test_pre_start_cleanup_does_not_discard_selected_map_option(self):
