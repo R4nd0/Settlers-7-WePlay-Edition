@@ -156,6 +156,8 @@ existed, the host could not open a second lobby: the old one stayed in the list.
 
 ## Rules of the original lobby
 
+- The service accepts maps with up to eight seats (`LocalLobbyAdmission.MaximumMembers`). Until rc4.23 it stopped at four:
+  the lobby of a larger map was open, but every join ended with `local-join-no-free-slot`.
 - Computer players can only be chosen on maps with more than two seats (`hostLobby.lua`, `GetNbPlayerSlots() ~= 2`).
 - START wants at least one other person. A match alone against computer players belongs into skirmish.
 

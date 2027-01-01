@@ -56,6 +56,37 @@ internal static class LocalSessionCapacityChecks
                 "same connection can rehost after return to browser");
             Check(!registry.TryConfirmJoin(visitors[0], guests[0], LocalJoinSuccessChecks.Body(id:id), out _), "old confirmation cannot enter replacement lobby");
 
+            // Field report 2027-01-01: on maps for more than four players every join was refused as "no free slot".
+            foreach (int seats in new[] { 5, 6, 8 })
+            {
+                var eight = Enumerable.Range(0, seats).Select(_ => RegisteredHostChecks.CreateRegistered()).ToArray();
+                try
+                {
+                    using var large = new LocalSessionRegistry(catalogueProbe: true);
+                    Check(large.TryCreate(owner, host, LocalSessionCatalogueChecks.PublicBody(), out uint largeId, out _)
+                        && large.TryUpdate(owner, LocalSessionUpdateChecks.Body(largeId, attributes:Slots(seats - 1, seats)), out _),
+                        $"{seats}-player map fixture");
+                    for (int index = 0; index < seats - 1; ++index)
+                    {
+                        object visitor = new();
+                        Check(LocalSessionJoinCodec.TryReply(LocalSessionJoinChecks.Request(LocalSessionJoinChecks.Body(id:largeId)),
+                                large, visitor, eight[index], out _, out string why)
+                            && large.TryConfirmJoin(visitor, eight[index], LocalJoinSuccessChecks.Body(id:largeId), out _),
+                            $"guest {index + 1} joins a {seats}-player map ({why})");
+                        Check(large.TryUpdate(owner, LocalSessionUpdateChecks.Body(largeId,
+                            attributes:Slots(seats - 2 - index, seats)), out _), $"{seats}-player host update");
+                    }
+                    Check(!large.TryJoin(new object(), eight[seats - 1], LocalSessionJoinChecks.Body(id:largeId), _ => [1], out _, out _),
+                        $"a {seats}-player map is full with {seats} people");
+                }
+                finally { foreach (var guest in eight) guest.Dispose(); }
+            }
+            using (var nine = new LocalSessionRegistry(catalogueProbe: true))
+                Check(nine.TryCreate(owner, host, LocalSessionCatalogueChecks.PublicBody(), out uint nineId, out _)
+                    && nine.TryUpdate(owner, LocalSessionUpdateChecks.Body(nineId, attributes:Slots(8, 9)), out _)
+                    && !nine.TryJoin(visitors[0], guests[0], LocalSessionJoinChecks.Body(id:nineId), _ => [1], out _, out _),
+                    "more than eight seats stay refused");
+
             // An authoritative later host update may free an AI/closed slot.
             using var ai = new LocalSessionRegistry(catalogueProbe: true);
             Check(ai.TryCreate(owner, host, LocalSessionCatalogueChecks.PublicBody(), out uint aiId, out _)

@@ -125,7 +125,7 @@ namespace S7Patcher.Source
             if (!metadata.Attributes.TryGetValue(JoinKey(name), out var value) || value.Length != 9
                 || value[0] is not (1 or 6)) return false;
             number = BinaryPrimitives.ReadInt64LittleEndian(value.AsSpan(1));
-            return number is >= 0 and <= 4; // Explicit two-PC / up-to-four-slot test policy.
+            return number is >= 0 and <= LocalLobbyAdmission.MaximumMembers; // one LAN group: at most eight players
         }
 
         internal static bool HostRoutesOwned(ReadOnlySpan<byte> bytes, LocalLoginRpcEngine.RegisteredPeer host)
