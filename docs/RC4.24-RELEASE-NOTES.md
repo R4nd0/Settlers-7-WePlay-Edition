@@ -9,6 +9,8 @@ Diese Version behebt einen Fehler bei **Im LAN spielen** auf den Karten für 5, 
 
 Sonst ist alles wie in rc4.23: bis zu acht Spieler, sechs neue Karten und eigene Map-Forge-Regeln in gemeinsamen Partien.
 
+**Noch nicht geprüft:** der Beitritt im LAN mit zwei echten PCs. Der korrigierte LAN-Dienst ist einzeln mit 5, 6 und 8 Spielern geprüft.
+
 Installation und Update: [Anleitung zum Launcher](LAUNCHER-GUIDE.md). Bei Problemen hilft das Supportpaket aus dem Launcher mit `S7-Diagnose.json`.
 
 ## English
@@ -21,6 +23,8 @@ This version fixes an error in **Play on LAN** on the maps for 5, 6 and 8 player
 **All players in the LAN need rc4.24** and the same edition (Ubisoft with Ubisoft, Steam with Steam). Mixed editions play together through WePlay Online.
 
 Everything else is as in rc4.23: up to eight players, six new maps and your own Map Forge rules in shared matches.
+
+**Not tested yet:** joining in the LAN with two real PCs. The corrected LAN service was tested on its own with 5, 6 and 8 players.
 
 Installation and update: [launcher guide](LAUNCHER-GUIDE.md). If something goes wrong, the support package of the launcher with `S7-Diagnose.json` helps.
 
