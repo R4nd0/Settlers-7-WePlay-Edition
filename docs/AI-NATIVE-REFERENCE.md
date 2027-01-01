@@ -447,6 +447,34 @@ correlation is no proof that more planks help.
 Making secondary workshops wait until planks are free does not help (December 31, 2026; two forms, 14 pairs each against style-9 up to
 turn 12,000): planks made +1.4 (standard error 2.0) and +1.0 (2.5) of 64, finished buildings -2.3 (0.9) and -4.3 (1.2) of 73. Not used.
 
+**The three builders are the limit of the opening.** In the `site` and `bldgs` rows of 8 hidden matches of the released pack (January 1, 2027)
+every AI has three constructors; more came at turn 6,500 at the earliest, for most after 13,000, because the construction building needs the
+`Constructor` unlock. From turn 1,000 to 6,000 our AIs keep 2.8 of 3 busy while about four sites lack no material and have no builder (some of
+them may wait for their base building, the rows do not tell); the original AIs keep 2.4 busy with two such sites. There is no order among the
+sites: each `CConstructionTask` asks again every 30 ticks for a free constructor (`0x950b60`, `0x950400`), and neither the age nor the kind of
+the site enters. **Seen in game** (wt3-opn-3-00): two woodcutters ordered before turn 1,000 stood at turn 6,000, with 12 to 19 sites open.
+So an early order is no early building; only fewer competing sites make it one.
+
+**What holds back woodcutters and sawmills** (answers of `PlaceWorkshop` in the same matches):
+
+* `previous placement in recent past`: after a gatherer hut was placed its group is refused for three statistics rounds (`0xb30fc0`, `0xb41df0`).
+  One order for three huts (`<MultiBuild>3</MultiBuild>`) avoids the pause.
+* `Inefficient workshops present`: a second sawmill is refused while the first works below 75 %. It needs wood first, not an earlier order.
+* `<Group>Count` includes building sites. `WoodProduction` is the amount of the last statistics round, so it tells that huts really work.
+
+Measured rates (709 spans of about 1,000 turns, ours and originals): a finished woodcutter delivers 1.6 wood, a staffed sawmill uses 1.7 and
+makes 4.5 planks per 1,000 turns; with one forester per woodcutter 1.7 wood, without 1.4.
+
+*Trials, lab only, per WePlay AI up to turn 20,000, four maps, difference to the released pack (standard error):*
+
+| Change | Planks (86) | Wood (53) | Meat (56) | Coins (28) |
+|---|---|---|---|---|
+| one food list, check every 600 turns, no fancy food for wood workshops | +6 (4) | +2 (3) | +4 (15) | -2 (1) |
+| the same and stages of woodcutters and sawmills | +13 (7) | +14 (10) | -12 (9) | -6 (3) |
+| the same, three woodcutters per order, all side workshops wait for `WoodProduction` 2 | +27 (6) | +37 (17) | -52 (7) | -14 (1) |
+
+The last form is not usable as it is: pig farms and butchers come 6,000 to 8,000 turns later.
+
 **Big upgrades wait longest.** The upgrades of church, stronghold and branch office need ten planks, ten stones and 2 to 3 iron.
 In the matches of December 31, 2026 (12 hidden matches on four maps, `site` rows) such a site of our AIs had no builder in 593 of 761
 samples; in 484 of the 593 the player's stock would have covered it, so the units were reserved for other sites. Letting only one
