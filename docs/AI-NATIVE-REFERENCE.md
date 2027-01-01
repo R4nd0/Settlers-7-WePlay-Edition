@@ -475,6 +475,11 @@ makes 4.5 planks per 1,000 turns; with one forester per woodcutter 1.7 wood, wit
 
 The last form is not usable as it is: pig farms and butchers come 6,000 to 8,000 turns later.
 
+On four other maps the last form gave planks +23 (8) of 98, meat -20 (13) of 40, coins -9 (3) of 20 and victory points -0.1 (0.3).
+Two milder forms, three matches each, series stopped early on January 1, 2027, so a hint only: meat chain, grain, wells and coins do not
+wait, and the brake stays open once a brewery, weaver or smith exists: planks +13 (5) of 89, meat -13 (13) of 57, coins -12 (4) of 30;
+the same with the fourth to sixth woodcutter only while fewer than 12 planks are in stock: planks +8 (5), meat -8 (19), coins -8 (4). None is released.
+
 **Big upgrades wait longest.** The upgrades of church, stronghold and branch office need ten planks, ten stones and 2 to 3 iron.
 In the matches of December 31, 2026 (12 hidden matches on four maps, `site` rows) such a site of our AIs had no builder in 593 of 761
 samples; in 484 of the 593 the player's stock would have covered it, so the units were reserved for other sites. Letting only one
