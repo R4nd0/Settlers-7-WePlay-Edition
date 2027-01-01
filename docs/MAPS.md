@@ -244,6 +244,7 @@ The shipped maps have at most four castles. The game itself is built for eight.
 | Network session | **8**: creating a session with more slots is refused, the session message has 8 places | code (Gold and Ubisoft) |
 | Computer players | **8**: with 10 and 12 castles the match runs offline, but the AIs on seats 9 to 12 never build. The same sectors work on seats 5 to 8 | seen in game |
 | Trade board | 5 places for flags. With more players a check fails and the **loading screen never closes** | seen in game |
+| Trade board, places | A template may have more places than trade routes: `tutorial` 12 for 10, `tutorial2` 45 for 44 (campaign maps 4 to 9). Every route needs a place, spare places stay unused. Until rc4.23-dev.2 our check in `tools/multiplayer-resume/interface_patch.py` wanted equal numbers and kept the board shut there (Ubisoft and Steam, not Gold) | counted in the game files |
 | Loading screen | with 8 players the list covers the tip and the progress bar | seen in game |
 | Colours | 6 and grey; players 7 and 8 are both grey | `PlayerColors.xml`, seen in game |
 | Lobby | row height is made for up to 5 players; more rows leave the frame | interface script, not seen |

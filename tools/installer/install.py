@@ -68,8 +68,8 @@ WEPLAY_AI_PACKAGE_TOOLS = tuple('ai-modding/' + name for name in (
 MULTIPLAYER_RESUME_TOOLS = tuple('multiplayer-resume/' + name for name in
     ('interface_patch.py', 'runtime.lua', 'session_list.lua', 'host_lobby.lua'))
 BOARD_RECOVERY_SOURCE = 'd3fa6540b46b02179e488378414e4c49efca328eb006cab2e027bf0488a93044'
-BOARD_RECOVERY_LEGACY_ARCHIVE = '2bb84454cb4bd2224018a13ef16b15d6c49d92bb84f17ba69e271258ae5158b6'
-BOARD_RECOVERY_ARCHIVE = 'd472f9e3a78db868356877e2e410fec66aaf7a07148a5908ffd6c1d1b621c15d'
+BOARD_RECOVERY_LEGACY_ARCHIVE = '4a73e83b5e95c5a96fb1cb3aff7658e895b0fdc7f53034b291692a646fe2023b'
+BOARD_RECOVERY_ARCHIVE = '54d7b84b59e299a56793112b429a40398e54803c690c3b4ec372bb086d12c090'
 NEO_LOGISTICS_TOOLS=tuple('neo-logistics/'+name for name in
     ('interface_patch.py','runtime.lua','map_setup.lua','session_creation.lua','lobby_ui.lua','logistics_ui.lua'))
 MIDSUMMER_PACKAGE_TOOLS = tuple('midsummer/' + name for name in

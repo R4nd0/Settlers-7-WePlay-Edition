@@ -65,10 +65,10 @@ def replace_lua(raw, before, after):
     return (source[:offsets[at]] + after + source[offsets[at + len(before)]:]).encode('utf8')
 
 
+# Every slot needs a place. More places than slots are normal: the trade boards of campaign maps 4 to 9 have some left over.
 LAYOUT_READY = '''local function weplayLayoutReady(layout, slots)
     if _G.type(layout) ~= "table" or _G.type(layout.nodes) ~= "table"
             or _G.type(slots) ~= "table" or _G.next(slots) == nil then return false end
-    if l.misc.getTableCount(layout.nodes) ~= l.misc.getTableCount(slots) then return false end
     for key in _G.pairs(slots) do
         local node = layout.nodes[key]
         if _G.type(node) ~= "table" or _G.type(node.x) ~= "number" or _G.type(node.y) ~= "number" then
@@ -111,8 +111,6 @@ else''')
 
 
 def guard_trade_panel(raw):
-    raw = replace_lua(raw, 'if not l["misc"]["getTableCount"](i["tradeBoardLayout"]["nodes"])==a then',
-                      'if l.misc.getTableCount(i.tradeBoardLayout.nodes) ~= a then')
     raw = replace_lua(raw, '''local function T(e)local t,c=l["system"]["getScreenSize"]()''', LAYOUT_READY + '''local function T(e)
 a()
 local layout = i.tradeBoardLayout

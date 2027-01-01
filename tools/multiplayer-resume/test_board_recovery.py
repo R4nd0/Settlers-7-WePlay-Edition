@@ -42,7 +42,7 @@ EXERCISE = b'''function(source, trade, scenario)
             allocations=allocations+1; live=live+1
             return {root=true}
         end
-        if scenario=='late' then error('fixture: widget allocation failed') end
+        if scenario=='late' or scenario=='spare' then error('fixture: widget allocation failed') end
         if scenario=='yield' then coroutine.yield() end
         return {}
     end, destroy=function(frame) if frame.root then live=live-1 end end}
@@ -56,6 +56,7 @@ EXERCISE = b'''function(source, trade, scenario)
         local nodes={[1]={x=10,y=20}}
         if scenario=='different-count' then nodes={} end
         if scenario=='wrong-id' then nodes={[2]={x=10,y=20}} end
+        if scenario=='spare' then nodes[2]={x=30,y=40} end
         local layout={nodes=nodes, backgroundImage={name='fixture',w=2048,h=1080}}
         if trade then panel.setTradeboardLayout(layout) else panel.setTechboardLayout(layout) end
     end
@@ -106,6 +107,11 @@ class BoardRecoveryTests(unittest.TestCase):
             for scenario in (b'missing', b'different-count', b'wrong-id', b'unavailable'):
                 with self.subTest(board=name, scenario=scenario):
                     self.assertEqual(run(self.after.read(PANEL+name), trade, scenario), (True, False, 0, 0))
+
+    def test_places_without_a_slot_do_not_keep_the_board_shut(self):
+        # Campaign maps 4 to 9: 12 places for 10 slots and 45 for 44. The fixture stops at the first widget after the frame.
+        run = LuaRuntime(encoding=None).eval(EXERCISE)
+        self.assertEqual(run(self.after.read(PANEL+'tradeBoard.lua'), True, b'spare'), (True, False, 0, 1))
 
     def test_late_widget_failure_destroys_partial_board(self):
         run = LuaRuntime(encoding=None).eval(EXERCISE)
