@@ -7,6 +7,20 @@ What changed for players, newest version first. Dates are the dates of the Git t
 - **Rule for every version: all players in one multiplayer match need the same WePlay version.** After most updates the launcher offers **Update / repair** once; it renews your separate game copy and keeps saves and settings. Close Settlers 7 before updating.
 - Regel für jede Version: Alle Spieler einer Mehrspielerpartie brauchen dieselbe WePlay-Version. Nach den meisten Updates bietet der Launcher einmal **Aktualisieren / reparieren** an; Spielstände und Einstellungen bleiben erhalten. Schließe Siedler 7 vor dem Update.
 
+## rc4.24 (2027-01-01)
+
+Stable. [Notes](docs/RC4.24-RELEASE-NOTES.md)
+
+**Deutsch**
+
+- **Im LAN spielen:** Auf Karten mit mehr als vier Plätzen konnte niemand dem Spiel beitreten. Das geht jetzt mit bis zu acht Spielern.
+- **WePlay Online:** Räume mit mehr als vier Plätzen fehlten in der Partieliste („nicht erreichbar oder voll“). Der Listendienst ist seit dem 1. Januar 2027 aktualisiert, dafür ist kein Update nötig.
+
+**English**
+
+- **Play on LAN:** nobody could join a game on a map with more than four seats. This now works with up to eight players.
+- **WePlay Online:** rooms with more than four seats were missing in the game list ("cannot be reached or is full"). The list service was updated on 1 January 2027; that needs no update of WePlay.
+
 ## rc4.23 (2027-01-01)
 
 Stable. [Notes](docs/RC4.23-RELEASE-NOTES.md)

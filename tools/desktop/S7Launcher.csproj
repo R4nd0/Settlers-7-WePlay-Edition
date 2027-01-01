@@ -6,8 +6,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>S7Launcher</AssemblyName>
-    <Version>2.0.0-rc4.23</Version>
-    <InformationalVersion>rc4.23</InformationalVersion>
+    <Version>2.0.0-rc4.24</Version>
+    <InformationalVersion>rc4.24</InformationalVersion>
     <AssemblyVersion>2.0.0.91</AssemblyVersion>
     <FileVersion>2.0.0.91</FileVersion>
     <RuntimeFrameworkVersion>10.0.15</RuntimeFrameworkVersion>
