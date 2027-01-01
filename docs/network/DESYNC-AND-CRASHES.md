@@ -154,6 +154,9 @@ Six of about 170 lab runs show this picture. Holding the launcher for 6.5 s repr
 Now the lease lasts 25 s (the helper accepts up to 30 s), and a lost lease writes `weplay_network_lease_lost` to the launcher's output.
 If the launcher ends, the helper still removes the permits at once, because it watches the launcher's process.
 
+If the service is lost all the same, History no longer crashes, but it cannot open another room until S7 is started again.
+Seen in the lab by closing the lease file of a running match (`session-end-guard-kept-cleared` and `-request-silenced` in `native-status.txt`).
+
 How to recognise it: in `LocalData/*-lan-server.jsonl` the `udp-datagram-observed` lines stop after a normal ping, while
 `configuration-http-response` goes on. A test packet from another program arrives, because the filter counts for the game only.
 
