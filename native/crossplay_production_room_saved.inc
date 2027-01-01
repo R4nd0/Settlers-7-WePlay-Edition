@@ -162,9 +162,10 @@
             using namespace CrossplayNativeCodec;
             auto* cache=CrossplayConfigurationNative::Cache(launch.channel.edition);
             std::string token;
-            if(!cache || !SessionConfigDetail::NativeString(cache+0x34,token) || token.empty())
+            // The setup keeps the save of the match before until the lobby page sends the chosen one: it does that only after
+            // this wait has begun (neo_lobby.lua, "selection-available"). Another save is therefore as good as none yet.
+            if(!cache || !SessionConfigDetail::NativeString(cache+0x34,token) || token.empty() || token!=resume_ui_token)
                 return now-room_saved_selection_wait<=30000;
-            if(token!=resume_ui_token)return false;
             return SendRoomSavedConfiguration(room);
         }
         Crossplay::RoomEvent event;
