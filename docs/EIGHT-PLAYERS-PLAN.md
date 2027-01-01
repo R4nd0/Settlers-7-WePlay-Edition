@@ -1,6 +1,6 @@
 # Plan: matches for up to 8 players, maps for 5, 6 and 8
 
-> **Status: being built**, 2026-12-31, state in section 14. Nothing of it is released. File formats, the tool and the measured limits are in [MAPS.md](MAPS.md); how rooms work is in
+> **Status: released for testing** in rc4.23-dev.2 (Development, 2027-01-01), state in section 14. File formats, the tool and the measured limits are in [MAPS.md](MAPS.md); how rooms work is in
 > [MIXED-ROOMS](gold/MIXED-ROOMS.md). Words: **seen** = observed in the running game, **read** = read from code or files, **open** = not known yet.
 
 ## 1. Goal
@@ -259,8 +259,8 @@ New maps start with **`WP_`**, folder and title, so that nobody takes them for o
 | --- | --- |
 | 0 Spikes | answered, section 4 |
 | 1 Interface | built. Seen with 8 players in Gold with DXVK at 1280x720 and 1920x1080: lobby, loading screen, trade board, victory points, statistics, reports. With four players victory points, trade board and report look as before. Not seen: D3D12 with 8 players, ultrawide |
-| 2 Rooms | built for 2 to 8 seats. Played with each edition as host and two guests of the other editions: 6 seats (Ubisoft), 8 seats (Steam, Gold), a guest who leaves, save and reload with 6 and 8 seats. Recordings of all copies equal, 400 to 700 turns per match. More than three people at once only in simulated rooms. Not played: rooms of one edition only (Steam with Steam and so on) with more than 4 seats |
+| 2 Rooms | built for 2 to 8 seats. Played with each edition as host and two guests of the other editions: 6 seats (Ubisoft), 8 seats (Steam, Gold), a guest who leaves, save and reload with 6 and 8 seats. Recordings of all copies equal, 400 to 700 turns per match; with the five WePlay AIs and with NEO up to 4,000 ([MIXED-ROOMS](gold/MIXED-ROOMS.md)). More than three people at once only in simulated rooms. Not played: rooms of one edition only (Steam with Steam and so on) with more than 4 seats |
 | 3 Generator | built (`tools/mapsmith`), see [MAPS.md](MAPS.md) |
 | 4 Maps | six maps final, every start seen building in a short match. The fifth start of both maps for five is a little weaker |
-| 5 Delivery | archive step, package lists, licence texts and the message for a blocked generator are in; Defender finds nothing in the generator (2026-12-31). Installation, check, repair of a damaged map archive and removal passed for all three editions on the development PC (2026-12-31), the update from an earlier build too. Not tested: a clean Windows. The Discord worker must be deployed with the release, the running one refuses rooms with more than 4 seats |
-| 6 Release | notes drafted ([RC4.23-DEV.2](RC4.23-DEV.2-RELEASE-NOTES.md)); pins, package and release need the owner, then the play test with people |
+| 5 Delivery | archive step, package lists, licence texts and the message for a blocked generator are in; Defender finds nothing in the generator (2026-12-31). Installation, check, repair of a damaged map archive and removal passed for all three editions on the development PC (2026-12-31), the update from an earlier build too. On a clean Windows (Sandbox) repair built the maps for Ubisoft. The Discord worker for 8 seats is built and tested, but not deployed yet: until then the running one refuses public rooms with more than 4 seats |
+| 6 Release | first Development release is out ([RC4.23-DEV.2](RC4.23-DEV.2-RELEASE-NOTES.md)); open: the play test with people, then fixes, then Stable |

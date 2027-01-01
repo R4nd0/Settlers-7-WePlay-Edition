@@ -337,6 +337,8 @@ Tried without success: importing only the wait counters or the base state. Fifte
 
 **Gold's loading screen stays open.** `GetMapDataBySavegame` returned nil, the weather code read `MapPath`, `head` stayed undefined and `hud.update` failed. The Gold profile builder now falls back to `MapSetup.GetMapPath()`.
 
+**A lobby with a save after a loaded match.** The game's setup (`+0x34`) keeps the name of the save of the match before until `neo_lobby.lua` calls `ChangeSavegame`, and that waits for our state `selection-available`. `PumpRoomSaved` took the old name for a wrong save and ends the room as soon as the first guest joins (`crossplay-fail` with `m1418` at the host). Open in all versions, only a restart of the game helps. Branch `claude/save-lobby-after-match` lets it wait: a Ubisoft host then goes on with the save (787 equal turns), a Gold host gets as far as Ready and is refused by the last loop of `PumpRoomSavedReadyHost`, because a seat of a person is not Ready in the setup. Skipping the event for guests whose mark is already set did not help; next to look at is the host's own seat. In the lab: `room8.py --only wpfirst,oldsave`.
+
 **Next match after a loaded one.** `boot.lua` keeps `boot_saveGameSlot`. Without `clear_last_start` (`tools/gold/mixed_interface.py`) and `ForgetSave` the next fresh match would load the old save.
 
 ## Recognising a failure
@@ -367,6 +369,10 @@ One PC, loopback, Monhaim Valley, turns of 100 ms, original replay checksums, no
 | rc4.23-dev.1: Gold host with Ubisoft and Steam, NEO7 / after save and reload | 6,135 / 1,756 |
 | 6 seats, WP_Two Mesas: Ubisoft host with Steam and Gold / Steam host after a guest left and after a reload | 600 / 1,209 |
 | 8 seats, WP_Four Volcanoes: Steam host with five computer players / Gold host with four, after save and reload | 600 / 1,126 |
+| rc4.23-dev.2, 8 seats with the five WePlay AIs, NEO on: Ubisoft host with Gold and Steam / after save and reload | 3,140 / 1,024 |
+| Same without NEO: Steam host / after save and reload | 4,038 / 412 |
+| Same without NEO: Gold host / after save and reload | 1,339 / 534 |
+| A save made with the AI pack before goes on, Gold host | 908 |
 | Same pairs after a reload | 440 / 477 |
 | Same pairs, second reload | 1,824 / 2,220 |
 | Three editions and one computer player, Steam host: fresh / with saving / reload | 207 / 252 / 357 |
