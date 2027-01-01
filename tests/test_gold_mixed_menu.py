@@ -728,21 +728,28 @@ class RoomMenuTests(unittest.TestCase):
         lua=LuaRuntime()
         lua.globals().source=mixed_interface.fragment('mixed_room_menu.lua')
         lua.execute('''
-local function test(gold,saved,seats)
+local function test(gold,saved,seats,rules,hex)
+    local boxes=0
     local main,browser={},{}
     local values={phase="connecting",["room-map"]="maps/original",["room-players"]=seats}
+    -- The launcher stored the host's Map Forge variant and names it in its snapshot.
+    if hex then values["directory-read"]="weplay-games-ui-v1|"..("c"):rep(32).."|3\\n#s|binding|-|e|0\\n#v|"..hex.."\\n" end
     local discover,inSession,host,slot = false,false,true,1
     local loads,creates,shown = 0,0,0
     local State={currentPageModule=main}
     browser.weplayCanPrepareMixedGuest=function() return discover and not inSession end
     local G={
       UI={WriteToConsole=function(command) return values[command:sub(#"weplay-crossplay-v1:"+1)] end},
-      require=function(path) return path:match("mainMenu$") and main or browser end,
+      require=function(path)
+        if path=="local.tools.settings" then return {weplayNeoLogistics={text=function(_,english) return english end}} end
+        return path:match("mainMenu$") and main or browser end,
       map={loadSetupMapConfig=function(map,template)
-        assert(map=="maps/original" and template==nil); loads=loads+1
+        assert(map=="maps/original" and template==rules); loads=loads+1
       end},
       MapSetup={GetCurrentMapData=function() return {FilePath="maps/original"} end,
         IsValid=function() return true end, SetCoopMode=function(mode) assert(mode==0) end},
+      MapForge={GetTemplateNames=function(map) assert(map=="maps/original"); return {"Other","Elf"} end},
+      ui={messageBox=function() boxes=boxes+1 end},
       Network={IsLoggedIn=function() return true end, SessionIsInSession=function() return inSession end,
         IsHost=function() return host end, GetLocalPlayerSlot=function() return slot end,
         SetIsPrivate=function(value) assert(value==false) end,
@@ -752,6 +759,7 @@ local function test(gold,saved,seats)
           if gold then assert(args[3]==2 and args[4]==false)
           -- 2 is the original multiplayer argument for every map size, never the seat count (field dev.23).
           else assert(args[3]==false and args[4]==2) end
+          assert(args[gold and 6 or 7]==rules)
           creates=creates+1; inSession=true; return true
         end}
     }
@@ -766,7 +774,9 @@ local function test(gold,saved,seats)
     } end}
     local tick=assert(loadstring(source))(G,State,"room-guest",gold)
     tick();tick();assert(loads==0)
-    discover=true;tick();tick();assert(loads==1 and creates==1 and shown==0)
+    discover=true;tick();tick()
+    if rules==false then assert(boxes==1 and loads==0 and creates==0);return end
+    assert(boxes==0 and loads==1 and creates==1 and shown==0)
     if saved then values["room-saved-state"]="stream-verified"
     else values["room-ready-action"]="1" end
     tick();assert(shown==0)
@@ -775,6 +785,7 @@ local function test(gold,saved,seats)
 end
 for _,gold in ipairs({true,false}) do
     for _,saved in ipairs({true,false}) do for _,seats in ipairs({"3","4","8"}) do test(gold,saved,seats) end end
+    test(gold,false,"4","Elf","456c66");test(gold,false,"4",false,"4e6f6e65")
 end
 ''')
 

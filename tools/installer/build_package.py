@@ -29,6 +29,12 @@ MIDSUMMER_DIRECTORY_ARCHIVE_SHA256='666b8f163b813c15ed1af1cb83f47e94578225332971
 MIXED_DIRECTORY_ARCHIVE_SHA256='a8f9126758937fd732bd676a4c5814ce7f5fb97c6850f7a47c6e8c2d856e912e'
 MIXED_MIDSUMMER_ARCHIVE_SHA256='d3fa6540b46b02179e488378414e4c49efca328eb006cab2e027bf0488a93044'
 
+# Backend-only: the shared lobby. A refreshed stage gets a file its base did not have yet (build_rc2.refresh_stage).
+LOBBY_PACKAGE_TOOLS = ('installer/crossplay_lobby.py', 'installer/crossplay_lobby_service.py', 'installer/crossplay_directory.py',
+                       'installer/crossplay_late_join.py', 'installer/crossplay_lan.py', 'installer/map_rules.py',
+                       'installer/lan_rules.py',
+                       'installer/online_session.py')
+
 ASYNC_DISTRIBUTIONS = {
     'async': ('dxvk-async-1.10.3', 'b99a7bac95eec6cffa68128c0f493cd6020c385ecbea2aeed6259f76e9917002',
               '240101b852af584ded719e7335a36f9a3aae3ac816774cf3f460c00d2c88c161',
@@ -100,8 +106,7 @@ def tool_names(*, internet, dxvk, desktop, game_directory, neo_logistics, midsum
         # Backend-only: listing it in install.py would change the game copy's identity.
         names += ['installer/verified_copy.py']
         # Backend-only as well: the public crossplay lobby (waiting room, seat gateways).
-        names += ['installer/crossplay_lobby.py','installer/crossplay_lobby_service.py','installer/crossplay_directory.py',
-                  'installer/crossplay_late_join.py','installer/crossplay_lan.py','installer/online_session.py']
+        names += list(LOBBY_PACKAGE_TOOLS)
         names += list(STANDALONE_PACKAGE_TOOLS)
         names += list(UPDATE_PACKAGE_TOOLS)
         if internet:names += list(DISCORD_PACKAGE_TOOLS)

@@ -205,6 +205,27 @@ class LobbyService:
             raise result[0]
         return result[0]
 
+    @property
+    def rules_name(self):
+        """Guest: the Map Forge variant its game has to load with the map of this room ('' for the standard rules)."""
+        return getattr(self.owner, 'rules_name', '')
+
+    def set_rules(self, name_hex, map_path):
+        """Host: its game loaded this Map Forge variant (LobbyHost.set_rules); reported before the map."""
+        if not self.host:
+            raise LobbyError('crossplay_lobby_invalid')
+        result = []
+
+        def call():
+            try:
+                result.append(self.owner.set_rules(name_hex, map_path))
+            except LobbyError as error:
+                result.append(error)
+        self._run(call)
+        if isinstance(result[0], LobbyError):
+            raise result[0]
+        return result[0]
+
     def choose_map(self, map_path, players):
         """Host: its game reported the map it sits with in its lobby (LobbyHost.choose_map). True when taken now."""
         if not self.host:

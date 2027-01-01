@@ -70,6 +70,19 @@ end
 local function mapKey(path)
     if _G.type(path) == "string" then return path:gsub("\\", "/"):lower() end
 end
+-- The Map Forge variant of this room, as the launcher stored it in this profile (`#v|<name hex>` in its snapshot,
+-- tools/installer/map_rules.py). nil: the standard rules. false: the launcher names one that the game does not find.
+local function roomRules(map)
+    local raw = query("directory-read")
+    if _G.type(raw) ~= "string" then raw = G.UI.WriteToConsole("weplay-directory-read-v1") end
+    local hex = _G.type(raw) == "string" and raw:match("\n#v|([0-9a-f]+)\n")
+    if not hex then return nil end
+    local wanted = hex:gsub("%x%x", function(pair) return _G.string.char(_G.tonumber(pair, 16)) end)
+    for _, name in _G.ipairs(G.MapForge.GetTemplateNames(map) or {}) do
+        if name == wanted then return name end
+    end
+    return false
+end
 local function step()
     if query("phase") == "failed" or not G.Network.IsLoggedIn() then return end
     if State.currentPageModule == main and not requested then
@@ -93,7 +106,12 @@ local function step()
         local count = _G.tonumber(query("room-players"))
         if not mapKey(map) or not count or count % 1 ~= 0 or count < 2 or count > 8 then return end
         prepared = true
-        G.map.loadSetupMapConfig(map, nil)
+        local rules = roomRules(map)
+        if rules == false then
+            box("Die Map-Forge-Regeln dieses Raums konnten nicht geladen werden.", "The Map Forge rules of this room could not be loaded.")
+            return
+        end
+        G.map.loadSetupMapConfig(map, rules)
         local current = G.MapSetup.GetCurrentMapData()
         if not G.MapSetup.IsValid() or _G.type(current) ~= "table" or mapKey(current.FilePath) ~= mapKey(map) then
             box("Die Karte dieses Raums konnte nicht geladen werden.", "The map of this room could not be loaded.")
@@ -101,13 +119,13 @@ local function step()
         end
         local created
         if gold then
-            created = G.Network.SessionCreate(map, false, 2, false, false, nil, false)
+            created = G.Network.SessionCreate(map, false, 2, false, false, rules, false)
         else
             G.Network.SetIsPrivate(false)
             -- The original multiplayer page always passes 2 here; it is not the number of seats. With the seat count of
             -- a 4 player map the game filled its local lobby with CPU seats and opened them late: those seat events could
             -- arrive after the guest was seated and threw it off its seat again (room dropped after 10 s, field dev.23).
-            created = G.Network.SessionCreate(map, false, false, 2, false, false, nil, false)
+            created = G.Network.SessionCreate(map, false, false, 2, false, false, rules, false)
         end
         if created ~= true then
             box("Die Lobby dieses Raums konnte nicht erstellt werden.", "The lobby of this room could not be created.")

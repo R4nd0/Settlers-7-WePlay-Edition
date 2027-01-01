@@ -396,6 +396,7 @@ def refresh_stage(app,desktop_publish):
         # before the completeness check; the loop below only refreshes files the base has.
         missing=[name for name in install.WEPLAY_AI_PACKAGE_TOOLS
                  if not (package/'Tools'/name).exists() and not name.startswith('ai-modding/portraits/')]
+        missing+=[name for name in build_package.LOBBY_PACKAGE_TOOLS if not (package/'Tools'/name).exists()]
         for name in missing:
             target=package/'Tools'/name
             target.parent.mkdir(parents=True,exist_ok=True)

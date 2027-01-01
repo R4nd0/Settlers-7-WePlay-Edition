@@ -26,7 +26,7 @@ The others join, take their old seats and press **Ready**. The host's **Start** 
 - Everybody needs the same WePlay version.
 - Do not copy a single `.s7s` file to another PC or profile. The list of who played it is not in there for the menu, and the
   game says that the save cannot be loaded in multiplayer. The same goes for old saves from before this feature.
-- A match with a Map Forge variant needs that variant on every PC, unchanged. If it is missing on the host, the menu says so.
+- A match with a Map Forge variant needs that variant on the host. WePlay sends it to the others. If it is missing on the host, the menu says so.
 - If a guest loses the connection while the save is being sent, the room ends. Open a new one and load again.
 
 ## What is stored
@@ -108,20 +108,28 @@ checksums, all equal, with and without NEO logistics.
 
 ## Multiplayer map variants
 
-Map Forge variants ("templates") in multiplayer had two faults:
+Map Forge variants ("templates", `<profile>/MapForge/<map path>/<name>.s7s`) in multiplayer had three faults:
 
 1. **The name got lost.** The original getter returns a pointer into a string that it has just destroyed. Up to 15 bytes the
    text is on the stack and is overwritten; a longer name often survives by luck. The host then played with 25 victory
    points, the guest with the standard 6. **The turn checksums were equal all the same.** Fix: `map_template_bridge.inc` at
    `ED7B97` (Steam `ED7287`) hands over a copy that lives long enough.
 2. **Saves with a variant were refused** by the load menu. Now it checks that the host has the variant, and passes its name on.
+3. **The file never reached the others** (up to rc4.23-dev.3). In a room the guest loaded the standard rules: 7 points to win
+   against the host's 11, and the room ended at START after about three minutes. Now the launchers pass the file on:
+   - **Room (LAN or public lobby):** the host's lobby page reports the variant before the map (`weplay:rules:`), the host's
+     launcher sends the file before the start message, the guest's launcher stores it, and the guest's menu loads the map with
+     it. It reads the name in the line `#v|` of the lobby snapshot. Code: `tools/installer/map_rules.py`. An own file of the
+     same name stays; the host's gets a number. If the file cannot be read or stored, nobody starts with other rules.
+   - **Play on LAN:** here the games talk directly, so the launchers of the group keep their variants alike while the game
+     runs (TCP 9115, members only). Of two files with one name the newer one gets the name on every PC, the other one stays
+     beside it with a number. Code: `tools/installer/lan_rules.py`.
 
 What follows:
 
 - Equal checksums do not prove equal rules. Compare the needed points on both sides, and test with a name of at most 15
   bytes; 18 bytes did not show the fault.
-- The same name does not prove the same content. The variant is neither sent nor compared. Different ones gave unequal rules or a
-  guest that hung.
+- The same name does not prove the same content. Different files under one name gave unequal rules or a guest that hung.
 - After loading, `UsesMapForgeTemplate` is false on the guest and true on the host. That is normal.
 - A save that has already lost the name cannot get it back.
 
@@ -183,4 +191,4 @@ with 17,987 equal checksums.
 
 - Whether the metadata in the save can be read back, which would allow copying a save to another PC.
 - Saves over a real LAN or the Internet, and very long matches after loading.
-- Automatic comparison of Map Forge variants.
+- Map Forge variants with "Play on LAN" on two real PCs.

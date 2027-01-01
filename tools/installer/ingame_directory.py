@@ -64,10 +64,15 @@ def members_line(names):
     return '#m|'+','.join(name.encode('utf-8').hex() for name in names)+'\n' if names else ''
 
 
-def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=(),members=(),versions=()):
+def rules_line(name):
+    """`#v|<name hex>`: the Map Forge variant this guest's game loads with the map of its room."""
+    return '#v|'+name.encode('utf-8').hex()+'\n' if name else ''
+
+
+def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=(),members=(),versions=(),rules=''):
     """status: (state, reason, flags, count) for a panel of this launcher package, None for an older panel (no `#` line)."""
     value=HEADER+nonce+'|'+str(sequence)+'\n'
-    if status is not None:value+=status_line(*status)+members_line(members)
+    if status is not None:value+=status_line(*status)+members_line(members)+rules_line(rules)
     for row in rows:
         kind=row.get('kind','public')
         try:row=game_directory.validate_game({key:item for key,item in row.items() if key!='kind'})
@@ -96,6 +101,7 @@ class Bridge:
         self.auto_open=time.monotonic()+AUTO_OPEN_SECONDS if auto_open else None
         self.blocked={};self.versions=set();self.malformed_since=None;self.taken=0
         self.members=()
+        self.rules=''  # the Map Forge variant of the room this game joins
         self.closed=False
         self.fetched=None
         self.looked=None;self.wake=threading.Event()
@@ -129,6 +135,13 @@ class Bridge:
             self.members=names
             self.rewrite()
 
+    def set_rules(self,name):
+        """The Map Forge variant of the room this game joins ('' for none): written before the game takes the room."""
+        with self.lock:
+            if name==self.rules:return
+            self.rules=name
+            self.rewrite()
+
     def flags(self):
         if self.auto_open is not None and time.monotonic()>=self.auto_open:self.auto_open=None
         return self.language+('a' if self.auto_open is not None else '')+('c' if self.closed else '')+self.listing+self.listed
@@ -138,7 +151,7 @@ class Bridge:
             now=time.time()
             self.blocked={key:until for key,until in self.blocked.items() if until>now}
             self.sequence+=1
-            raw=snapshot(self.nonce,self.sequence,rows,self.allowed,blocked=self.blocked,members=self.members,versions=self.versions&set(self.blocked),
+            raw=snapshot(self.nonce,self.sequence,rows,self.allowed,blocked=self.blocked,members=self.members,rules=self.rules,versions=self.versions&set(self.blocked),
                          status=(*self.state,self.flags(),self.taken) if self.status_lines else None)
             temporary=compatibility.plain(self.data/('directory-'+self.nonce+'.tmp'))
             target=compatibility.plain(self.data/SNAPSHOT)

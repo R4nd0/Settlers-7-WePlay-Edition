@@ -47,6 +47,7 @@ PROTOCOL = 2
 # adapter has the check, also a History guest's). A launcher says in its hello, its roster and its start message that its
 # adapter plays such rooms; without that word the join is refused with a text instead of a page without seats.
 GOLD_ROOMS = 'gold_rooms'
+RULES = 'rules'  # start message: the digest of the map's Map Forge variant, which was sent just before (map_rules.py)
 EDITIONS = (1, 2, 3)
 
 
@@ -776,7 +777,8 @@ class Roster:
         self.state = 'open'
 
 
-def start_message(member, *, launch, session, generation, host_slot, map_path, map_slots_, capacity, seat, gold_host=False):
+def start_message(member, *, launch, session, generation, host_slot, map_path, map_slots_, capacity, seat, gold_host=False,
+                  rules=None):
     value = {'t': 'start', 'v': PROTOCOL, 'slot': member.slot, 'edition': launch.edition,
             'session': session.hex(), 'key': launch.key.hex(), 'identity': launch.native_identity.hex(),
             'content': launch.content.hex(), 'generation': generation, 'host_slot': host_slot,
@@ -784,6 +786,8 @@ def start_message(member, *, launch, session, generation, host_slot, map_path, m
             'name': member.name}
     if gold_host and launch.edition == 1:  # every other start message stays as it was
         value[GOLD_ROOMS] = True
+    if rules is not None:
+        value[RULES] = rules
     return value
 
 
@@ -802,6 +806,9 @@ def parse_start(message, *, edition, content):
                 raise ValueError()
         if values['content'] != content:
             raise ValueError()
+        rules = message.get(RULES)
+        if rules is not None and (not isinstance(rules, str) or not re.fullmatch('[0-9a-f]{64}', rules)):
+            raise ValueError()
         slots = message['map_slots']
         if (type(message['slot']) is not int or type(message['host_slot']) is not int
                 or type(message['generation']) is not int or type(message['capacity']) is not int
@@ -810,7 +817,8 @@ def parse_start(message, *, edition, content):
             raise ValueError()
         values.update(slot=message['slot'], host_slot=message['host_slot'], generation=message['generation'],
                       map_path=message['map_path'], map_slots=tuple(slots), capacity=message['capacity'],
-                      name=message['name'] if valid_name(message.get('name')) else None)  # an older host sends none
+                      name=message['name'] if valid_name(message.get('name')) else None,  # an older host sends none
+                      rules=rules)
         return values
     except (KeyError, TypeError, ValueError):
         raise LobbyError('crossplay_lobby_invalid') from None
@@ -1055,6 +1063,7 @@ class LobbyHost:
         self.open_binding = None
         self.deferred = False
         self.chosen = None  # (map path, players) the host's game reported from its lobby (choose_map)
+        self.rules = None  # (digest, messages) of the map's Map Forge variant (set_rules)
         if self.open_seats:
             try:
                 self._open_room()
@@ -1110,10 +1119,11 @@ class LobbyHost:
             return
         # Roster growth (docs/OPEN-ROOMS-PLAN.md): the guest starts at once and enters the host's native lobby as
         # soon as its game connected; no room lock is needed for that.
+        self._send_rules(member)
         member.channel.send(start_message(member, launch=launch, session=self.session,
             generation=broker.generation, host_slot=1, map_path=self.roster.map_path,
             map_slots_=self.map_slots, capacity=self.map_capacity, seat=seat,
-            gold_host=self.roster.members[1].edition == 1))
+            gold_host=self.roster.members[1].edition == 1, rules=self.rules and self.rules[0]))
 
     def invitation(self):
         if is_lan(self.overlay):
@@ -1263,6 +1273,23 @@ class LobbyHost:
         """A room without a map up front lists itself only once the host's game reported its map (choose_map)."""
         return not self.deferred or self.chosen is not None
 
+    def set_rules(self, name_hex, map_path):
+        """The host's game loaded this Map Forge variant for its map (reported before the map itself, choose_map)."""
+        import map_rules
+        from crossplay_session import profile_directory
+        if not self.deferred or self.room is None or self.roster.state != 'open' or self.chosen is not None:
+            return False
+        try:
+            name = map_rules.decode_name(name_hex)
+            self.rules = map_rules.messages(name, map_rules.load(profile_directory(self.root, self.edition), map_path, name))
+        except ValueError as error:
+            raise LobbyError(str(error)) from None
+        return True
+
+    def _send_rules(self, member):
+        for message in self.rules[1] if self.rules else ():
+            member.channel.tell(message)
+
     def choose_map(self, map_path, players):
         """The host sits in its game lobby with this map (before START): its seats shrink to the map's player count.
 
@@ -1284,10 +1311,11 @@ class LobbyHost:
         self.map_slots, self.map_capacity = map_slots(1, seats), players
         for slot, (launch, seat) in sorted(self.held_starts.items()):
             member = self.roster.members[slot]
+            self._send_rules(member)
             member.channel.tell(start_message(member, launch=launch, session=self.session,
                 generation=broker.generation, host_slot=1, map_path=map_path,
                 map_slots_=self.map_slots, capacity=players, seat=seat,
-                gold_host=self.roster.members[1].edition == 1))
+                gold_host=self.roster.members[1].edition == 1, rules=self.rules and self.rules[0]))
         self.held_starts = {}
         self._broadcast()
         return True
@@ -1461,6 +1489,7 @@ class LobbyGuest:
     def __init__(self, root, catalog, *, edition, name, overlay, control_token, content, late=False,
                  gold_service=None):
         from crossplay_content import Catalog
+        import map_rules
         if type(catalog) is not Catalog or not valid_name(name):
             raise LobbyError('crossplay_configuration_invalid')
         own = catalog.verify(root, edition)
@@ -1474,6 +1503,8 @@ class LobbyGuest:
         self.channel.send({'t': 'hello', 'v': PROTOCOL, 'edition': edition, 'name': name, 'content': own.hex(),
                            'renames': True, GOLD_ROOMS: True})
         self.roster = None
+        self.received = map_rules.Receiver()
+        self.rules_name = ''  # the Map Forge variant of the room, as it is called in this profile
         self.seat = None
         self.closed = False
 
@@ -1496,6 +1527,8 @@ class LobbyGuest:
                             self.channel.close()
                             break
                         events.append(start)
+            elif kind == 'rules':
+                self.received.add(message)
             elif kind == 'start':
                 start = {'t': 'start', 'values': parse_start(message, edition=self.edition, content=self.content)}
                 if self.edition == 1 and message.get(GOLD_ROOMS) is not True and self.roster is None:
@@ -1526,6 +1559,7 @@ class LobbyGuest:
             raise LobbyError('crossplay_lobby_started')
         self.catalog.admitted_files(self.edition)
         platform_standalone.load(self.root)
+        self.rules_name = self._store_rules(values)
         name = values.get('name') or self.name  # the host numbers a name that is taken
         launch = Launch(self.edition, values['key'], values['identity'], values['content'])
         if not launch.valid():
@@ -1541,6 +1575,17 @@ class LobbyGuest:
             runtime = SessionPump(gateway=gateway, services=(service,), game_limit=1).start()
             self.seat = Room(None, runtime, binding, resources.pop_all())
         return binding
+
+    def _store_rules(self, values):
+        if values.get('rules') is None:
+            return ''
+        import map_rules
+        from crossplay_session import profile_directory
+        try:
+            name, data = self.received.take(values['rules'])
+            return map_rules.store(profile_directory(self.root, self.edition), values['map_path'], name, data)
+        except ValueError as error:
+            raise LobbyError(str(error)) from None
 
     def report(self, ok, code=None):
         self.channel.send({'t': 'launched'} if ok else {'t': 'failed', 'code': code})

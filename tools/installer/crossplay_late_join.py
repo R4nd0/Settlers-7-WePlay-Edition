@@ -30,7 +30,7 @@ from crossplay_lobby import HOST_CHOICE_MAP, LobbyError, MAX_HUMANS
 from online_session import (ASKING, BINDING, CANCELLING, CLOSING, CONNECTING, CONSENT, IDLE, IN_LOBBY, RESTARTING, VERIFYING,
                             WAITING)
 # The request ids live with the session state: the directory bridge needs them without the lobby code behind this module.
-from online_session import CANCEL_ID, CREATE_ID, INFO_ANNOUNCE, LEFT_ID, MAP_ANNOUNCE, OPEN_ANNOUNCE, PLACES_ANNOUNCE, RESTART_ID, RESTART_LOCK, create_index  # noqa: F401
+from online_session import CANCEL_ID, CREATE_ID, INFO_ANNOUNCE, LEFT_ID, MAP_ANNOUNCE, OPEN_ANNOUNCE, PLACES_ANNOUNCE, RULES_ANNOUNCE, RESTART_ID, RESTART_LOCK, create_index  # noqa: F401
 
 # The game has this long to take the room after the handoff was written (its menu polls once per second).
 BIND_SECONDS = 45
@@ -527,6 +527,9 @@ class LateJoin:
                 if lock[0].startswith(INFO_ANNOUNCE):
                     info = re.fullmatch('(s?n?):([0-%d])' % (MAX_HUMANS - 1), ':'.join(lock[0][len(INFO_ANNOUNCE):].split(':')[:2]))
                     return ('info', (info[1], int(info[2]))) if info else None
+                if lock[0].startswith(RULES_ANNOUNCE):
+                    rules = re.fullmatch('((?:[0-9a-f]{2}){1,96}):(.+)', lock[0][len(RULES_ANNOUNCE):])
+                    return ('rules', rules.groups()) if rules else None
                 return 'lock', lock
         return None
 
@@ -541,7 +544,7 @@ class LateJoin:
         if self.joining:
             if self.bound:
                 # A live room acts on these itself; a create or join while it runs is consumed, the status answers.
-                if kind in ('restart', 'left', 'lock', 'map', 'places', 'open', 'info'):
+                if kind in ('restart', 'left', 'lock', 'map', 'places', 'open', 'info', 'rules'):
                     self.events.put(event)
             elif kind == 'cancel' and not self.cancel.is_set():
                 # Read at once, also while the worker sits in a connection step; the step ends at its next check.
@@ -623,6 +626,12 @@ class LateJoin:
             except (OSError, ValueError):
                 pass
 
+    def _rules(self, name):
+        """The Map Forge variant a guest's game loads with the room's map (ingame_directory.Bridge.set_rules)."""
+        setter = getattr(self.bridge, 'set_rules', None)
+        if callable(setter):
+            setter(name)
+
     def _members(self, names):
         """The names in the host's lobby for its game (ingame_directory.Bridge.set_members); never fails the room."""
         setter = getattr(self.bridge, 'set_members', None)
@@ -699,6 +708,7 @@ class LateJoin:
                 self._step(WAITING)
             binding, runtime = service.next_start(self._check)
             runtime.attach(self.game)
+            self._rules(getattr(service, 'rules_name', ''))
             self._step(BINDING)
             handle = steps.hand_over(binding)
             self._confirm(steps, handle, runtime, binding)
@@ -732,6 +742,7 @@ class LateJoin:
             self.log.write('room_end', reason=ended[0], code=ended[1])
             return ended
         finally:
+            self._rules('')
             if bound:
                 # Closing the room takes a moment (lobby service, overlay): the panel must not show a live room meanwhile.
                 self.session.set(CLOSING)
@@ -782,7 +793,7 @@ class LateJoin:
     def _room(self, steps, service, runtime, binding):
         """The live room. It ends when the game left it (the left request, or its room channel stayed away), the
         lobby service ended, the room pump stopped, a restart was asked for, or the game exited."""
-        lost, locked = None, False
+        lost, locked, unread = None, False, False
         while self._alive() and service.failure is None and getattr(runtime, 'closed', False) is not True:
             try:
                 event = self.events.get_nowait()
@@ -795,7 +806,13 @@ class LateJoin:
                 # The game unbound the room and is a plain game again: free the room now (the directory entry
                 # goes, the lobby service and the overlay stop), not only when the game exits.
                 return 'room_left', None
-            if event and event[0] == 'map':
+            if event and event[0] == 'rules':
+                try:
+                    unread = not service.set_rules(*event[1]) and unread
+                except LobbyError as error:
+                    unread = True  # a lobby with other rules than it says is never listed
+                    self._note(online_session.error_code(error))
+            if event and event[0] == 'map' and not unread:
                 try:
                     if service.choose_map(*event[1]):
                         steps.publish(service)

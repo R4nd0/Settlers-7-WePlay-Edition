@@ -61,7 +61,7 @@ G={UI={Anchor={Top=1,Left=1},WriteToConsole=function(command)
  system={getScreenSize=function() return C.width or 1600,1200 end},
  misc={shortenTranslatedText=function(_,t) return t end},player={getPlayerNameForNetworkSlot=function(s) return {C.seats[s][2]} end},
  Network={Services={SessionConfig={PlayerSlotState={Open=0,Closed=1,Human=2,CPU=3}}},SessionIsInSession=function() return true end,
-  IsHost=function() return C.host end,GetMap=function() return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function() return C.players end,
+  IsHost=function() return C.host end,GetMap=function() return "Maps\\\\Skirmish\\\\a" end,GetMapForgeTemplateName=function() return C.rules end,GetNbPlayerSlots=function() return C.players end,
   GetLocalPlayerSlot=function() return C.me end,GetPlayerSlotState=function(s) return C.seats[s][1] end,
   GetPlayerNameForNetworkSlot=function(s) return C.seats[s][2] end,GetPlayerColor=function(s) return s end,GetTeamID=function(s) return s end,
   GetStartPosition=function(s) return s end,GetPlayerPortraitID=function() return 1 end,GetPlayerSlotReadyState=function(s) return C.seats[s][3]==true end}}
@@ -100,6 +100,12 @@ class RoomLobbyPageTests(unittest.TestCase):
         for history in ('false','true'):
             with self.subTest(history=history):
                 self.setUp();self.run_lua('C.history='+history+'\n'+code)
+
+    def test_a_map_forge_variant_is_reported_before_the_map(self):
+        self.both('''C.rules="Elf Punkte";C.busy=true;load();step(2);assert(#C.locks==0)
+C.busy=false;step(1);assert(#C.locks==1 and C.locks[1]=="weplay:rules:456c662050756e6b7465:"..MAP,C.locks[1])
+step(1);assert(#C.locks==2 and C.locks[2]=="weplay:map:"..MAP,C.locks[2])
+C.rules="";C.locks={};C.Panel.destroy();C.Panel.create();step(1);assert(C.locks[1]=="weplay:map:"..MAP,C.locks[1])''')
 
     def test_one_start_closes_the_room_and_begins_once_everyone_is_ready(self):
         self.both('''load()

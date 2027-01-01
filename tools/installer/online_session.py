@@ -58,6 +58,8 @@ PLACES_ANNOUNCE = 'weplay:places:'
 OPEN_ANNOUNCE = 'weplay:open:'
 # `weplay:info:<s, n or neither>:<computer players>:<map>`: a loaded save, NEO-Logistics, for the lobby list.
 INFO_ANNOUNCE = 'weplay:info:'
+# `weplay:rules:<name as hex>:<map>`: the host's map has this Map Forge variant; reported before the map (map_rules.py).
+RULES_ANNOUNCE = 'weplay:rules:'
 
 
 def create_index(game_id):
@@ -77,6 +79,7 @@ _REASON_OF = {
     'crossplay_lobby_refused': 'lobby_gone', 'crossplay_lobby_started': 'started', 'lan_lobby_unavailable': 'lobby_gone',
     # The menu archive has no text of its own for this; the launcher window says who needs what.
     'crossplay_lobby_version': 'files_changed',
+    'crossplay_rules_invalid': 'overlay_failed', 'crossplay_rules_unwritable': 'overlay_failed',
     'crossplay_lobby_full': 'lobby_full', 'crossplay_lobby_name_taken': 'name_taken',
     # The lobby or its room could not be set up on one of the two sides: trying again is the answer.
     'crossplay_lobby_busy': 'overlay_failed', 'crossplay_lobby_failed': 'overlay_failed', 'crossplay_lobby_abort': 'overlay_failed',

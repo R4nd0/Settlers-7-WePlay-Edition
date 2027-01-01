@@ -2575,8 +2575,18 @@ class Desktop:
                 invitation_ready=room_ready,
                 policy_ready=lambda mode:self.emit('internet_policy',mode=mode))
         else:
+            def lan_variants(interface,coordinator,expected):
+                # "Play on LAN": the Map Forge variants of every PC of the group (lan_rules.py).
+                from crossplay_session import profile_directory
+                from lan_control import request as control,validate_peers
+                from lan_rules import LanRules
+                try:profile=profile_directory(root,2)
+                except (OSError,ValueError):return None
+                return LanRules(profile,interface.address,lambda:validate_peers(control(coordinator,interface.address,'peers',
+                    expected=expected),interface.address,coordinator,expected)).start()
             code=launch_auto_lan.run(SimpleNamespace(bundle=root,check_only=False,saved_graphics=True,renderer=renderer,
                 player_name=request['player_name'],discovery_port=discovery_port,progress=self.progress,
+                public_observer=lan_variants if shared_lan else None,
                 cancel_check=lambda:self.progress('lan_search'),before_game=before,game_monitor=monitor,
                 game_startup=startup.observe),picker=None if shared_lan else own_lan_hub(request['player_name']))
         self.emit('game_finished',exit_code=code)

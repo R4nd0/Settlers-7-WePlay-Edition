@@ -197,11 +197,12 @@ local GUEST=MODE=="room-guest"
 -- the room for the people present; once the launcher reports it closed (flag `c`), the original START is replayed as soon as
 -- everyone is ready. While somebody is not, the button opens the room again. No message boxes: every state is a chat line.
 local HOST=MODE=="room-host" and _G.tostring(query("late-bound"))=="1"
-local MAP,PLACES,OPEN,INFO="weplay:map:","weplay:places:","weplay:open:","weplay:info:" -- online_session.*_ANNOUNCE
+local MAP,PLACES,OPEN,INFO,RULES="weplay:map:","weplay:places:","weplay:open:","weplay:info:","weplay:rules:" -- online_session.*_ANNOUNCE
 local CLOSE_WAIT=10000 -- the launcher closes or opens the room within a moment; otherwise the click can be repeated
 local START="{shadow}{color:#FFFFFFFF}"
 local locked,pending,click,closingSince,reopeningSince,probed,again=false
 local announced,placesTold,infoTold,sentAt,lastPump=false
+local rulesTold
 local note,noteUntil,shown,candidate
 local sent,neoTold,ended,lastEnd,reopenShown={}
 local group,item,syncing,defaultAsked
@@ -357,7 +358,11 @@ local function pump()
         local places=_G.tonumber(query("room-saved-seats") or nil) or people
         local info=(saved() and "s" or "")..(G.UI.WriteToConsole("weplay-crossplay-neo-v1:selection")=="1" and "n" or "")
             ..":".._G.math.min(computers,7)
-        if not announced then announced=send(raw,MAP)
+        -- A Map Forge variant goes first: the launcher sends its file to every guest before the guest loads the map.
+        local rules=not announced and G.Network.GetMapForgeTemplateName()
+        if _G.type(rules)=="string" and rules~="" and not rulesTold then
+            rulesTold=send(raw,RULES..rules:gsub(".",function(c) return ("%02x"):format(c:byte()) end)..":")
+        elseif not announced then announced=send(raw,MAP)
         elseif places~=placesTold then if send(raw,PLACES..places..":") then placesTold=places end
         elseif info~=infoTold then if send(raw,INFO..info..":") then infoTold=info end end
     elseif not closingSince and flag(raw,"c")==false then
@@ -481,6 +486,7 @@ end
 local function forget()
     locked,pending,click,closingSince,reopeningSince,probed,again=false,false,nil,nil,nil,nil,nil
     announced,infoTold,sentAt,lastPump=false,nil,nil,nil
+    rulesTold=nil
     note,noteUntil,shown,candidate=nil,nil,nil,nil
     sent,neoTold,ended,lastEnd,reopenShown={},nil,nil,nil,false
     group,item,syncing,defaultAsked=nil,nil,nil,nil

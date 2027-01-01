@@ -15,6 +15,7 @@ WePlay Online connects all editions through a room of the launcher, over EasyTie
 | UDP 3074, 6200, 9103 | the game's own match traffic (Storm) | every PC |
 | TCP 9113 | room gateway of a WePlay Online lobby | host, EasyTier address |
 | UDP 9114 | announcement of a lobby in the LAN list; built, not used by the product | host |
+| TCP 9115 | Map Forge variants between the PCs of "Play on LAN" ([why](SAVED-GAMES.md#multiplayer-map-variants)) | every PC, LAN address |
 | TCP/UDP 11010 | outer connection of EasyTier; UDP also uses other ports for NAT | every PC in a room |
 
 ## Automatic LAN
