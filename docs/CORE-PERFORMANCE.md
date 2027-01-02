@@ -138,11 +138,84 @@ turns (Ubisoft with Steam), up to the turn in which the guest left. Every street
 running matches: about 6,000 to 7,000 per edition, none different.
 
 What is left at the slowest turns is the game's own AI: the list of building sites (`0xb6cfe0`), made again when the
-building grid changed, 4 to 6 ms at most, and the site search.
+building grid changed, 4 to 6 ms at most, and the site search. Finding 4 deals with them.
 
 Limits: one map and three saves. With two copies on one PC they share the cores; there single turns reached 20 to
 35 ms of wall time with old and new adapters alike, at 8 to 9 ms of processor time (p99). Slower processors, the
 remaster renderer and Steam alone were not measured. The stutter that players reported was not reproduced.
+
+## Finding 4: the expensive parts of a late turn, calculated cheaper
+
+Measured 2027-01-02, same PC and map, after finding 3. In the slowest turns of a late match two things cost most: a computer
+player connects a new building to its streets and measures the way to every building it has, and each computer player makes
+its list of building sites again. `native/turn_cost.h` replaces these calculations by others with the same result:
+
+| Part | Files | What is cheaper | Time of one calculation, old to new |
+| --- | --- | --- | --- |
+| list of building sites | `building_sites.h` | asks first whose ground a field is, then for the square somewhere in memory | 2.3 to 0.2 ms (Gold 1.6 to 0.3) |
+| ways that cannot win | `turn_cost.h` | a way is never shorter than the straight line; if the line is longer than the best way so far, no search | 1 to 2 ms to nothing, for six to nine tenths of them |
+| way search (A*) | `grid_search.h` | asks for the memory of all neighbours ahead, sinks heap entries from below, no calls for known small functions | about half |
+| placement check | `footprint_check.h` | no memory allocation per check, the map is looked up once | 0.55 to 0.22 us |
+| removal from the street net list | `recent_list.h` | looks from the end, where recent elements stand | 9 to 0.03 us |
+| map of the neighbourhood of streets | `street_influence.h` | is the same for all computer players, calculated once per street net | 0.6 to 0.1 ms |
+
+Gold has the first three; the others are not ported. Each part checks the bytes of all functions it knows. If one
+differs, that part stays with the original, with the same results.
+
+**The same turns in a room**, two people and six AIs, Steam with Ubisoft on one PC, from turn 24,110. Once one copy, once the
+other ran with the original functions put back. Processor time of a turn on the main thread in ms, as two games share the PC:
+
+| Edition | Same turns | | Mean | p90 | p99 | Max |
+| --- | --- | --- | --- | --- | --- | --- |
+| Steam | 2,994 | old | 4.33 | 7.04 | 10.99 | 16.43 |
+| | | new | 2.79 | 3.47 | 5.72 | 8.36 |
+| Ubisoft | 2,257 | old | 4.15 | 6.64 | 9.66 | 12.80 |
+| | | new | 3.08 | 3.95 | 6.55 | 9.92 |
+
+**One copy alone, seven AIs**, wall time in ms. Old is rc4.24. The turns are similar, not the same:
+
+| Edition, from turn | | Mean | p90 | p99 | Max | Longest frame |
+| --- | --- | --- | --- | --- | --- | --- |
+| Steam, 24,490, graphics of a player's report | old | 4.98 | 7.72 | 10.83 | 13.94 | 31.6 |
+| | new, three measurements | 2.84 to 3.48 | 3.64 to 4.49 | 4.75 to 6.29 | 6.70 to 10.24 | 18.7 to 34.2 |
+| Ubisoft, 24,490 | old (finding 3) | 4.54 | 7.35 | 9.96 | 11.99 | 20.0 |
+| | new | 3.10 | 3.98 | 5.70 | 8.09 | 20.4 |
+| Gold, 22,500 | old (finding 3) | 6.06 | 8.51 | 11.70 | 15.51 | 66.5 |
+| | new | 3.74 | 4.87 | 8.06 | 10.94 | 23.0 |
+
+One measurement per edition is left out of this table, because other programs were busy on the PC (three to four
+processor cores, where it was checked). They were worse: Steam p99 8.65 and
+max 14.95, Gold 12.2 and 19.97, Ubisoft 10.95 and 13.64. That Ubisoft run also had 17 frames of 100 to 270 ms of processor time
+outside the turns, in the first 70 seconds after the guest left. They did not come back in the repetition; the cause is not known.
+
+
+**Same results, shown in two ways.** Calculations made both ways in running matches with seven AIs, none different:
+
+| | Lists | Way searches | Ways tested for skipping (skipped) | Placement checks | Removals | Street maps |
+| --- | --- | --- | --- | --- | --- | --- |
+| Steam | 673 | 12,402 | 472 (364) | 854,725 | 41,485 | 668 asked, 117 calculated |
+| Gold | 895 | 14,409 | 444 (293) | | | |
+
+And rooms of two people and six AIs in which one copy ran with the original functions put back: Ubisoft original with Steam new,
+4,436 turns, and Steam original with Ubisoft new, 4,538 turns, no checksum different. In Ubisoft the calculations were not
+compared one by one; its functions are the same code as Steam's.
+
+Gold with Ubisoft breaks in such a room, in two runs at the same turn, 2,403 turns after loading the save of turn 22,140: once with Gold
+new and Ubisoft original, once with the original functions in both. Each copy had the same checksums in both runs. So this is the
+open fault in `docs/EIGHT-PLAYERS-PLAN.md`, not an effect of this change, and Gold new and original agree for 2,405 turns.
+
+The extended detail and shadow ranges of the player's graphics: drawing took 3.8 ms per frame with them, and 4.0 ms
+without them while other programs used the PC. No share of them can be seen here; this is a fast desktop.
+
+What is left is spread. The next candidates:
+
+- remember the answer of the nearest street while the street net is the same: 47 % of the questions came again within 90 s,
+  none of 8,775 remembered answers was wrong, about 3 % of a turn. Not built: one way of adding a street does not raise the
+  game's counter of changes, so every change of the net would have to be watched;
+- our comparison of transport bookings (`crossplay_logistics_active.h`): about 5 % with its guarded reads, perhaps half of it can go;
+- memory allocation of the game, about 7 % in hundreds of places;
+- the single way search that still has to run, 1.5 to 3 ms, in rows of 15 to 20 turns when a building is connected. A better
+  estimate would make it shorter, but may choose another of several equal ways and so change the match.
 
 ## What is possible
 
@@ -151,6 +224,7 @@ remaster renderer and Steam alone were not measured. The stutter that players re
 | guarded read in the list comparison | 7 ms per turn at turn 5,466 of a small match, more with more comparisons (measured) | done on `claude/fast-list-compare`, adapters pinned; not released |
 | the same for Gold's movement hooks | about 5 ms per turn, Gold in rooms only (measured) | done on `claude/fast-list-compare`, adapters pinned; not released |
 | Gold: no question to Windows per transport order; nearest street by a bounding box | 2.2 ms per turn on Gold, up to 0.3 ms on Ubisoft (measured) | done on `claude/turn-20ms`; not pinned, not released |
+| sites list, way search, placement check, street net | p99 of a late turn 48 % lower on Steam, 32 % on Ubisoft (same turns, finding 4) | done on `claude/turn-20ms`; not pinned, not released |
 | site search: keep results while nothing changed, or evaluate sites on several threads | at most the 22 to 29 % of the search | large; `0xb36860` has 64 indirect calls and writes to globals in its call tree, not proven safe |
 | lab: raise the 15-turn limit and draw rarely | at most about 1.3 times late in a match | small; lab adapter only |
 | lab: several matches at once, one copy each | probably 3 to 4 times the matches per hour on 8 cores (estimate) | medium; the lab allows one hidden match today |
