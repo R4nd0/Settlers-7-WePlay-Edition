@@ -36,13 +36,13 @@ inline void Push(Search& s,uint32_t key,uint32_t field){
  while(i>1){const int32_t up=i/2;if(key>=s.heap[up].key)break;s.heap[i]=s.heap[up];i=up;}
  s.heap[i]={key,field};
 }
+// The last entry takes the place of the top and sinks. It nearly always belongs far down: go down along the smaller children
+// first, then up again to the place where the original stops, the first one whose child is not smaller than the entry.
 inline void Sink(Search& s){
- const Entry moved=s.heap[1];int32_t i=1;
- for(int32_t k=2;k<=s.count;k=i+i){
-  if(k!=s.count && s.heap[k+1].key<s.heap[k].key)++k;
-  if(s.heap[k].key>=moved.key)break;
-  s.heap[i]=s.heap[k];i=k;
- }
+ const Entry moved=s.heap[1];const int32_t count=s.count;int32_t i=1,k=2;
+ for(;k<count;k=i+i){k+=s.heap[k+1].key<s.heap[k].key;s.heap[i]=s.heap[k];i=k;}
+ if(k==count){s.heap[i]=s.heap[k];i=k;}
+ while(i>1){const int32_t up=i/2;if(s.heap[up].key<moved.key)break;s.heap[i]=s.heap[up];i=up;}
  s.heap[i]=moved;
 }
 inline uint32_t Distance(uint32_t a,uint32_t b){return a>b?a-b:b-a;}
@@ -76,6 +76,8 @@ template<class T> inline void Visit(Search& s,const Square& from,int32_t fx,int3
  const uint32_t way=T::Cost(cost,fx,fy,x,y,from.kind,q->kind)+base;
  if(seen && way>=q->cost)return;
  q->cost=way;q->state=state;q->parent=from_field;
+ // Its own neighbours are asked for when it comes to the top of the heap; the list lies mostly in two lines.
+ _mm_prefetch(reinterpret_cast<const char*>(q->links),_MM_HINT_T0);_mm_prefetch(reinterpret_cast<const char*>(q->links)+64,_MM_HINT_T0);
  Push(s,T::Rest(rest,x,y,s.start_x,s.start_y,q->kind,s.start_kind)+way,field);
  s.stamps[field]=s.stamp;
 }
