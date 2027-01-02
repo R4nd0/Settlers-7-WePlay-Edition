@@ -49,6 +49,6 @@ void Far(){
 }
 int main(){
  Ways();Lists();Far();
- Check(!TurnCost::Install(1,0x400000) && !TurnCost::Install(4,0x400000) && !TurnCost::Install(2,0x500000),"unknown edition");
+ Check(!TurnCost::Install(1,0x500000) && !TurnCost::Install(4,0x400000) && !TurnCost::Install(2,0x500000),"unknown edition");
  if(!failures)puts("turn_cost_tests passed");return failures!=0;
 }

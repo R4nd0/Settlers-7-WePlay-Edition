@@ -8,7 +8,7 @@
 #include "grid_search.h"
 #include "recent_list.h"
 #include "street_influence.h"
-// Cheaper calculations for the most expensive parts of a late turn with computer players, History editions. Each of them
+// Cheaper calculations for the most expensive parts of a late turn with computer players. Each of them
 // returns exactly what the original returns, so a copy with them may share a room with one without (docs/CORE-PERFORMANCE.md).
 // Every part stands alone: if one byte of the functions it knows is different, this part stays with the original.
 namespace TurnCost {
@@ -100,14 +100,111 @@ inline uintptr_t Keep(uintptr_t at,unsigned size){
  DWORD ignored=0;if(!VirtualProtect(code,64,PAGE_EXECUTE_READ,&ignored))return 0;
  FlushInstructionCache(GetCurrentProcess(),code,64);return reinterpret_cast<uintptr_t>(code);
 }
+// Gold: the same calculations from another compiler. Its vectors begin one word later, and arguments come in other
+// registers. The list of sites keeps the original for the part along the streets.
+namespace Gold {
+inline constexpr Code sites[]={{0xb6cfe0,347,0xe01f94bcf8fc493full},{0xb6d140,170,0x902e0e151760d19aull},{0xaf2590,88,0xb7dc2f99789686f1ull},{0xaf2600,68,0x2d6654bb3092508dull},{0xaf2360,145,0x1dcc86eac77ab516ull},{0xaf31a0,90,0x2be5e81d18fdf771ull},{0xae83e0,150,0x6513f5ffbc346522ull}};
+inline constexpr Code ways[]={{0x747830,469,0x60caee2017a3cc14ull},{0x747a10,46,0x58e103e58b4c9b18ull},{0x747a40,699,0x9dd403f6c184992dull},{0x747d00,321,0x2f37a444ef24588full},{0x747e50,49,0x7b97625cf79346cdull},{0x747f70,92,0x99f8e17034758846ull},{0x747fe0,93,0x23a7683b2737ca86ull},{0x7469f0,50,0x6f1ee3ee762d2f75ull},{0x746a60,105,0x2488d597dc3e20e8ull},{0x72ad60,34,0xb4226372b9bdd16dull},{0x72ad00,87,0x3cacab42a509b549ull},{0x44a8b0,67,0x6a79552f5b9a7ed1ull}};
+// Not listed: 0x746f40, which our rooms change for the last digit of animal paths; it keeps both ends of a way.
+inline constexpr Code far_ways[]={{0xb55db0,291,0xe0037a54c178053full},{0xb55fd0,372,0x443e84640205ae0cull},{0x746db0,307,0x8eb9d18f6795e437ull},{0x747560,120,0x4926cbfe2db7efb1ull},{0x747060,176,0x4aed09079f248807ull}};
+inline constexpr uintptr_t world=0x10f8354,players=0x10f8668,length_call=0xb55e90;
+inline uintptr_t along_streets=0xb6d140,append_site=0xaf31a0,append_field=0x44a8b0,original_sites=0;
+inline const float farthest=3.4028235e38f;
+
+inline __declspec(naked) void __fastcall AppendField(GridSearch::Fields*,void*,const uint32_t*){__asm{
+ pushad
+ mov edi,[esp+36]
+ lea edx,[ecx-4]
+ call append_field
+ popad
+ ret 4
+}}
+inline int32_t __cdecl FindWay(GridSearch::Search* s,uintptr_t goals,const GridSearch::Position* start,uintptr_t out,uint32_t* total,uint32_t limit,
+  GridSearch::Blocked blocked,GridSearch::Measure rest,GridSearch::Measure cost){
+ return GridSearch::Find(s,nullptr,reinterpret_cast<const GridSearch::Positions*>(goals+4),start,reinterpret_cast<GridSearch::Fields*>(out+4),total,limit,blocked,rest,cost);
+}
+inline __declspec(naked) void Way(){__asm{  // eax the search, the rest on the stack
+ push ebp
+ mov ebp,esp
+ push [ebp+36]
+ push [ebp+32]
+ push [ebp+28]
+ push [ebp+24]
+ push [ebp+20]
+ push [ebp+16]
+ push [ebp+12]
+ push [ebp+8]
+ push eax
+ call FindWay
+ mov esp,ebp
+ pop ebp
+ ret 32
+}}
+inline __declspec(naked) void Length(){__asm{  // the task and two points on the stack, result on the x87 stack
+ mov ecx,[esp+4]
+ add ecx,4
+ lea edx,[esp+8]
+ call TooFar
+ test al,al
+ jne skip
+ jmp way_length
+skip:
+ fld farthest
+ ret 20
+}}
+inline __declspec(naked) void __stdcall AddSite(uintptr_t,const BuildingSites::Point*){__asm{  // the vector of a list, the field
+ pushad
+ mov edi,[esp+36]
+ mov edx,[esp+40]
+ call append_site
+ popad
+ ret 8
+}}
+inline __declspec(naked) bool __fastcall OriginalSites(uintptr_t,void*){__asm{jmp original_sites}}
+inline bool __fastcall Sites(uintptr_t self,void*){
+ using BuildingSites::Field;
+ const uintptr_t w=Field(world,0),grid=Field(w,0x20),all=Field(players,0);const uint8_t number=Field<uint8_t>(self,4);
+ uintptr_t player=0;for(uintptr_t i=Field(all,0xc);i!=Field(all,0x10);i+=4)if(Field<uint8_t>(Field(i,0),5)==number){player=Field(i,0);break;}
+ if(!player)return OriginalSites(self,nullptr);
+ const uintptr_t sectors=Field(Field(w,0x194),4),row=sectors+0x5ac;const uint8_t own=Field<uint8_t>(player,5);
+ bool mine[256]{};int32_t count=0;
+ for(unsigned i=0;i<0x40;++i)count+=mine[i]=Field<uint8_t>(row,i*0x24) && Field<uint8_t>(row,i*0x24+0x10)==own;
+ if(Field<int32_t>(self,0xc)==count && Field(self,8)==Field(grid,0x30))return true;
+ const uintptr_t lists=player+0x1f0;uintptr_t known[256]{};
+ for(uintptr_t i=Field(lists,4);i!=Field(lists,8);i+=4){const uintptr_t list=Field(i,0);uintptr_t& place=known[Field<uint8_t>(list,4)];if(!place)place=list;}
+ for(unsigned i=0;i<0x40;++i)if(mine[i] && !known[i])return OriginalSites(self,nullptr);
+ Field<int32_t>(self,0xc)=count;Field(self,8)=Field(grid,0x30);
+ for(uintptr_t i=Field(lists,4);i!=Field(lists,8);i+=4)Field(Field(i,0),0x40)=Field(Field(i,0),0x3c);
+ reinterpret_cast<void(__stdcall*)(uintptr_t)>(along_streets)(self);
+ const int32_t width=Field<int32_t>(grid,0x10),height=Field<int32_t>(grid,0x14),stride=Field<int32_t>(sectors,0x3c);
+ const uint8_t* const map=reinterpret_cast<const uint8_t*>(Field(sectors,0x12b0));const uintptr_t* const fields=reinterpret_cast<const uintptr_t*>(Field(grid,0x1c));
+ for(int32_t y=0;y<height;y+=4)for(int32_t x=0;x<width;x+=4){
+  // First whose ground it is, one byte after the other; the square lies anywhere in memory.
+  const uint8_t sector=map[stride*(y+2)+x+2];if(!mine[sector])continue;
+  const uintptr_t square=fields[width*y+x];if(!square || Field<int32_t>(square,0xc)<4)continue;
+  const BuildingSites::Point point{x+2,y+2};BuildingSites::List* const list=reinterpret_cast<BuildingSites::List*>(known[sector]+0x3c);
+  if(list->end && list->end!=list->limit)*list->end++=point;else AddSite(known[sector]+0x38,&point);
+ }
+ return false;
+}
+}
 enum Part:uint32_t{Sites=1,Ways=2,FarWays=4,Feet=8,Nodes=16,NearStreets=32,All=63};
 inline const Edition* Pin(uint32_t edition){return edition==2?&Ubisoft:edition==3?&Steam:nullptr;}  // as in player_colour_names.h
 inline void Set(const Edition& e){
  BuildingSites::at=e.site_list;GridSearch::at=e.way_search;GridSearch::at.closed_sectors=reinterpret_cast<const uint8_t*>(e.closed_sectors);
  FootprintCheck::at=e.footprint;RecentList::release=e.release;StreetInfluence::at=e.influence;
 }
+inline uint32_t InstallGold(uint32_t parts){
+ uint32_t done=0;GridSearch::at={0x7469f0,0x746a60,0x72ad60,reinterpret_cast<uintptr_t>(&Gold::AppendField),reinterpret_cast<const uint8_t*>(0x10e59b8),true};
+ const bool sites=Known(Gold::sites),ways=Known(Gold::ways),far_ways=Known(Gold::far_ways);
+ if(parts&Sites && sites){Gold::original_sites=Keep(Gold::sites[0].at,6);if(Gold::original_sites && Jump(Gold::sites[0].at,&Gold::Sites))done|=Sites;}
+ if(parts&Ways && ways && Jump(Gold::ways[0].at,&Gold::Way))done|=Ways;
+ if(parts&FarWays && far_ways && ways){way_length=Call(Gold::length_call);if(way_length==Gold::far_ways[1].at && Jump(Gold::length_call,&Gold::Length,0xe8))done|=FarWays;}
+ return done;
+}
 // Returns the parts that run now.
 inline uint32_t Install(uint32_t edition,uintptr_t image,uint32_t parts=All){
+ if(edition==1 && image==0x400000)return InstallGold(parts);
  const Edition* const e=Pin(edition);if(!e || image!=0x400000)return 0;
  Set(*e);uint32_t done=0;
  const bool sites=Known(e->sites),ways=Known(e->ways),far_ways=Known(e->far_ways),feet=Known(e->feet),nodes=Known(e->nodes),near_streets=Known(e->near_streets);

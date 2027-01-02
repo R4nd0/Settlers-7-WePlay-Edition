@@ -26,7 +26,7 @@ struct Positions{Position* begin;Position* end;Position* limit;};
 struct Fields{uint32_t* begin;uint32_t* end;uint32_t* limit;};
 using Blocked=bool(__cdecl*)(uint32_t sector,uint32_t from,uint32_t to);
 using Measure=uint32_t(__cdecl*)(int32_t x0,int32_t y0,int32_t x1,int32_t y1,uint32_t kind0,uint32_t kind1);
-struct Layout{uintptr_t blocked_ai=0,cost_ai=0,estimate=0,append=0;const uint8_t* closed_sectors=nullptr;};
+struct Layout{uintptr_t blocked_ai=0,cost_ai=0,estimate=0,append=0;const uint8_t* closed_sectors=nullptr;bool exact=false;};  // exact: Gold divides with more digits
 inline Layout at{};
 inline constexpr uint32_t Last=99999;  // the heap of the original holds no more
 
@@ -91,7 +91,19 @@ template<class T> inline void Neighbours(Search& s,const Square& from,int32_t fx
   for(unsigned i=0;i<n;++i)Visit<T>(s,from,fx,fy,base,from_field,state,closed,ahead[i],blocked,rest,cost);
  }
 }
+inline int32_t ExactField(const float* value){
+ static const double unit=100.0;int32_t field;const double* const by=&unit;
+ __asm{
+  mov eax,value
+  fld dword ptr [eax]
+  mov eax,by
+  fdiv qword ptr [eax]
+  fisttp field
+ }
+ return field;
+}
 inline bool Field(const Search& s,const Position& p,int32_t& x,int32_t& y){
+ if(at.exact){x=ExactField(&p.x);y=ExactField(&p.y);return x>=0 && x<s.grid->width && y>=0 && y<s.grid->height;}
  const __m128 unit=_mm_set_ss(100.0f);
  y=_mm_cvttss_si32(_mm_div_ss(_mm_load_ss(&p.y),unit));x=_mm_cvttss_si32(_mm_div_ss(_mm_load_ss(&p.x),unit));
  return x>=0 && x<s.grid->width && y>=0 && y<s.grid->height;

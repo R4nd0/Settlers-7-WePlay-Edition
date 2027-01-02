@@ -19,6 +19,7 @@
 #include "ai_catalog_unlock.h"
 #include "player_colour_names.h"
 #include "street_search_cull.h"
+#include "turn_cost.h"
 #include "crossplay_diag.h"
 #ifdef S7_PLATFORM_INDEPENDENT
 #include "ui_rotation_engine.h"
@@ -905,6 +906,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void* opaque) {
     if (!WePlayAICatalog::Install(1)) return 0;
     if (!PlayerColourNames::Install(1, image)) return 0;
     StreetSearchCull::Install(1, image);
+    TurnCost::Install(1, image);
 #ifdef S7_PLATFORM_INDEPENDENT
     UiRotationEngine::Install();
 #endif
