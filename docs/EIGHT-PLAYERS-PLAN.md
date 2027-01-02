@@ -226,6 +226,7 @@ New maps start with **`WP_`**, folder and title, so that nobody takes them for o
 | --- | --- | --- |
 | Late game too slow or out of memory with 8 | S4 | smaller maps, lower unit limits, recommend 6 |
 | Desync more likely with more copies | checksums in every run | compare recordings per turn; no release with an open desync |
+| **Open fault (2027-01-02):** Ubisoft and Gold calculate differently in a room with six AIs, rc4.24 included | seen in three lab runs; the save of turn 24,110 breaks 81 turns after loading, at normal speed; Ubisoft with Steam stayed equal | find the cause from that save, before the next release |
 | One slow PC slows down all | turn time per member | show it in the room, state a recommended PC |
 | Host upload with 7 guests | simulated guests | measure before the play test, state a minimum |
 | Widening breaks rooms for 4 | existing tests | unchanged tests for 2 to 4 are part of each gate |
