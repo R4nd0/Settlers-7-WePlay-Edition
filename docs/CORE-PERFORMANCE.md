@@ -102,13 +102,55 @@ With the limit raised to 127 in the memory of the running lab game, 2 ms and 1 m
 run. They reach **190 to 220 turns per second** at turn 30,000 to 37,000: the processor is the
 limit there, and x20 is nearly all this copy can do late in a match.
 
+## Finding 3: late crossplay matches with seven AIs
+
+Measured 2027-01-02 on the same PC: WP_Four Volcanoes (8 seats), NEO on, saves from crossplay rooms
+made at turns 7,141, 22,140 and 24,110, loaded again in a room of two people and six AIs. Then one person left and an
+AI took the seat. Turn length 100 ms (x1), hidden, DXVK. Old is rc4.24, new is branch `claude/turn-20ms`.
+
+One copy left on the PC, seven AIs, wall time of a turn on the main thread in ms:
+
+| Edition, from turn | | Mean | p90 | p99 | Max | Frame p99 / max |
+| --- | --- | --- | --- | --- | --- | --- |
+| Gold, 22,650 | old | 6.06 | 8.51 | 11.70 | 15.51 | 21.0 / 66.5 |
+| | new | 3.85 | 5.82 | 8.22 | 9.30 | 17.0 / 19.5 |
+| Gold, 7,660 | old | 6.60 | 9.39 | 12.89 | 16.29 | 22.2 / 78.0 |
+| | new | 4.33 | 6.23 | 8.45 | 8.76 | 16.9 / 19.4 |
+| Ubisoft, 24,530 | old | 4.54 | 7.35 | 9.96 | 11.99 | 16.9 / 20.0 |
+| | new | 4.47 | 7.44 | 11.32 | 13.71 | 16.9 / 21.1 |
+| Ubisoft, 26,500 | old | 4.95 | 7.96 | 11.95 | 13.01 | 17.6 / 20.2 |
+| | new | 4.67 | 7.99 | 12.03 | 13.30 | 17.0 / 20.8 |
+
+Frames are held at 60 per second, so their mean is 16.6 ms everywhere. The guest left about one turn
+apart in the old and the new run; from there on the turns are similar, not the same.
+
+Two changes:
+
+- **Gold asked Windows at least ten times for every transport order** whether memory can be read
+  (`VirtualQuery` in `LocalTaskChoice`, the service list, the AI seats). These checks are the same, but the
+  access itself is tried. Most of Gold's gain.
+- **Nearest street**: a bounding box test in front of the measurement (`native/street_search_cull.h`) skips streets that
+  are farther away than the best one so far. The search costs about a third to a quarter, in all editions. On Ubisoft
+  and Steam it lowers the mean a little; the slowest turns stay as they were.
+
+Same results: turn checksums equal to the old adapters from the same save, 2,315 turns (Ubisoft with Gold) and 2,321
+turns (Ubisoft with Steam), up to the turn in which the guest left. Every street search calculated both ways in
+running matches: about 6,000 to 7,000 per edition, none different.
+
+What is left at the slowest turns is the game's own AI: the list of building sites (`0xb6cfe0`), made again when the
+building grid changed, 4 to 6 ms at most, and the site search.
+
+Limits: one map and three saves. With two copies on one PC they share the cores; there single turns reached 20 to
+35 ms of wall time with old and new adapters alike, at 8 to 9 ms of processor time (p99). Slower processors, the
+remaster renderer and Steam alone were not measured. The stutter that players reported was not reproduced.
+
 ## What is possible
 
 | Step | Gain | Effort and risk |
 | --- | --- | --- |
 | guarded read in the list comparison | 7 ms per turn at turn 5,466 of a small match, more with more comparisons (measured) | done on `claude/fast-list-compare`, adapters pinned; not released |
 | the same for Gold's movement hooks | about 5 ms per turn, Gold in rooms only (measured) | done on `claude/fast-list-compare`, adapters pinned; not released |
-| nearest street: skip far pieces by a cheap distance bound | at most about 10 % of the main thread with four AIs | medium; must give the same bits in every edition |
+| Gold: no question to Windows per transport order; nearest street by a bounding box | 2.2 ms per turn on Gold, up to 0.3 ms on Ubisoft (measured) | done on `claude/turn-20ms`; not pinned, not released |
 | site search: keep results while nothing changed, or evaluate sites on several threads | at most the 22 to 29 % of the search | large; `0xb36860` has 64 indirect calls and writes to globals in its call tree, not proven safe |
 | lab: raise the 15-turn limit and draw rarely | at most about 1.3 times late in a match | small; lab adapter only |
 | lab: several matches at once, one copy each | probably 3 to 4 times the matches per hour on 8 cores (estimate) | medium; the lab allows one hidden match today |
