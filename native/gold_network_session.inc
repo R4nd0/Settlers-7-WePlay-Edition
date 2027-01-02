@@ -20,10 +20,10 @@ struct GoldNetworkRowsView {
 #ifdef S7_GOLD_NATIVE_SESSION_PROVIDER
 uintptr_t LocalNetworkSession() {
     const auto main = *reinterpret_cast<const uintptr_t*>(image + 0xcf83dc);
-    if (!ValidRange(reinterpret_cast<const void*>(main), 0x28)
+    if (!LiveRange(reinterpret_cast<const void*>(main), 0x28)
         || *reinterpret_cast<const uintptr_t*>(main) != image + 0xb55600) return 0;
     const auto session = *reinterpret_cast<const uintptr_t*>(main + 0x14);
-    if (!ValidRange(reinterpret_cast<const void*>(session), 0x44)
+    if (!LiveRange(reinterpret_cast<const void*>(session), 0x44)
         || *reinterpret_cast<const uintptr_t*>(session) != image + 0xb569bc) return 0;
     return session;
 }
@@ -38,7 +38,7 @@ bool NetworkLocalRoomEnded() {
 // authorizes mixed-world ownership before requesting the active-buffer view.
 bool NetworkPlayingRows(uintptr_t setup,bool mixed,GoldNetworkRowsView& result){
     result={};
-    if(!ValidRange(reinterpret_cast<const void*>(setup),0x1ac))return false;
+    if(!LiveRange(reinterpret_cast<const void*>(setup),0x1ac))return false;
     unsigned char mode=0;uintptr_t offset=0;
     if(mixed){
         if(*reinterpret_cast<const uintptr_t*>(setup)!=image+0xb51af0)return false;
@@ -48,9 +48,9 @@ bool NetworkPlayingRows(uintptr_t setup,bool mixed,GoldNetworkRowsView& result){
         offset=mode*0xd4;
     }
     const auto reference=*reinterpret_cast<const uintptr_t*>(setup+offset+0xa4);
-    if(!ValidRange(reinterpret_cast<const void*>(reference),sizeof(uintptr_t)))return false;
+    if(!LiveRange(reinterpret_cast<const void*>(reference),sizeof(uintptr_t)))return false;
     const auto rows=*reinterpret_cast<const uintptr_t*>(reference);
-    if(!ValidRange(reinterpret_cast<const void*>(rows),25*0x5c4))return false;
+    if(!LiveRange(reinterpret_cast<const void*>(rows),25*0x5c4))return false;
     result={setup,reference,rows,mode};return true;
 }
 bool NetworkLocalReadyAllowed() {
@@ -139,7 +139,7 @@ bool NetworkLocalReadyAllowed() {
     if (room) return !computers || refused(15);
     if (!local_peer_leave_enabled) return humans == 2;
     const uintptr_t world = *reinterpret_cast<uintptr_t*>(image + 0xcf83f0);
-    if (!ValidRange(reinterpret_cast<void*>(world), 0x30)
+    if (!LiveRange(reinterpret_cast<void*>(world), 0x30)
         || *reinterpret_cast<uintptr_t*>(world) != image + 0xb32a50) return false;
     const auto turn = *reinterpret_cast<unsigned int*>(world + 0x2c);
     if (!turn || turn == 0xffffffffu) return false;

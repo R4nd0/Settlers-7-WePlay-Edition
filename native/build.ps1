@@ -78,6 +78,7 @@ try {
     }
     Compile-Native @((Join-Path $nativeSource 'neo_fifo_policy_tests.cpp'), '/Fe:neo_fifo_policy_tests.exe')
     Compile-Native @((Join-Path $nativeSource 'neo_logistics_state_tests.cpp'), '/Fe:neo_logistics_state_tests.exe')
+    Compile-Native @((Join-Path $nativeSource 'street_search_cull_tests.cpp'), '/Fe:street_search_cull_tests.exe')
     if ($NeoLogistics) {
         Compile-Native @((Join-Path $nativeSource 'neo_logistics_tests.cpp'), (Join-Path $nativeSource 'cpu_affinity.cpp'), '/Fe:neo_logistics_tests.exe')
         Compile-Native @((Join-Path $nativeSource 'neo_distance_policy_tests.cpp'), '/Fe:neo_distance_policy_tests.exe')

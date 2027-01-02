@@ -94,16 +94,16 @@ GoldQString* __fastcall AccountConfigUri(GoldQString* output, void*, const wchar
 
 bool AccountIsService(uintptr_t account) {
     const uintptr_t main = *reinterpret_cast<uintptr_t*>(image + 0xcf83dc);
-    if (!ValidRange(reinterpret_cast<void*>(main), 0x48)
+    if (!LiveRange(reinterpret_cast<void*>(main), 0x48)
         || *reinterpret_cast<uintptr_t*>(main) != image + 0xb55600) return false;
     const uintptr_t manager = *reinterpret_cast<uintptr_t*>(main + 0x10);
-    if (!ValidRange(reinterpret_cast<void*>(manager), 0x10)) return false;
+    if (!LiveRange(reinterpret_cast<void*>(manager), 0x10)) return false;
     const uintptr_t head = *reinterpret_cast<uintptr_t*>(manager + 8);
-    if (!ValidRange(reinterpret_cast<void*>(head), 12)) return false;
+    if (!LiveRange(reinterpret_cast<void*>(head), 12)) return false;
     uintptr_t node = *reinterpret_cast<uintptr_t*>(head);
     bool found = false;
     for (unsigned int count = 0; node != head; ++count) {
-        if (count == 128 || !ValidRange(reinterpret_cast<void*>(node), 12)) return false;
+        if (count == 128 || !LiveRange(reinterpret_cast<void*>(node), 12)) return false;
         if (*reinterpret_cast<uintptr_t*>(node + 8) == account) {
             if (found) return false;
             found = true;
@@ -117,7 +117,7 @@ bool AccountLocalSceneAllowed() {
     // This authorizes only the already-guarded local scene, never a session or
     // network Ready call. Native account state/backend are read, not changed.
     return local_login_dispatched && account_login_observed && account_login_owner
-        && ValidRange(reinterpret_cast<void*>(account_login_owner), 0x94)
+        && LiveRange(reinterpret_cast<void*>(account_login_owner), 0x94)
         && *reinterpret_cast<uintptr_t*>(account_login_owner) == image + 0xb5705c
         && AccountIsService(account_login_owner)
         && *reinterpret_cast<DWORD*>(account_login_owner + 0x50) == 6

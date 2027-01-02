@@ -18,10 +18,12 @@
 #include "request_task_guard.h"
 #include "ai_catalog_unlock.h"
 #include "player_colour_names.h"
+#include "street_search_cull.h"
 #include "crossplay_diag.h"
 #ifdef S7_PLATFORM_INDEPENDENT
 #include "ui_rotation_engine.h"
 #endif
+#include "crossplay_guarded_read.h"
 #include "neo_scarce_goods.h"
 #ifdef S7_GOLD_BOT_LAB
 #include "gold_ai_extensions.h"
@@ -91,9 +93,15 @@ bool ValidRange(const void* pointer, size_t size, bool writable = false) {
         || protection == PAGE_EXECUTE_READWRITE || protection == PAGE_EXECUTE_WRITECOPY
         : protection != 0 && protection != PAGE_EXECUTE;
 }
+// For the checks that run again and again during a match. VirtualQuery is a system call, 1 us and more in a large
+// heap block; one choice of a transport source asked ten times (docs/CORE-PERFORMANCE.md). Here the read or write
+// itself is tried. Installing patches keeps ValidRange, which also looks at the kind of memory.
+bool LiveRange(const void* pointer, size_t size, bool writable = false) {
+    return writable ? CrossplayGuardedRead::TouchWrite(pointer, size) : CrossplayGuardedRead::Touch(pointer, size);
+}
 void CheckOrbit() {
     if (owner_thread.load(std::memory_order_acquire) != GetCurrentThreadId()
-        || !ValidRange(orbit, sizeof(*orbit)) || !GoldStartup::Empty(orbit, 1)
+        || !LiveRange(orbit, sizeof(*orbit)) || !GoldStartup::Empty(orbit, 1)
         || *reinterpret_cast<GoldStartup::OrbitRecord**>(image + 0xd0b58c) != orbit) Stop();
 }
 void __cdecl InitOrbit(GoldStartup::OrbitRecord* record) {
@@ -119,7 +127,7 @@ void* __cdecl OrbitGetter() {
 }
 void CheckFacade(void* facade) {
     CheckOrbit();
-    if (!ValidRange(facade, 0x11c) || *static_cast<uintptr_t*>(facade) != image + 0xb25ec0
+    if (!LiveRange(facade, 0x11c) || *static_cast<uintptr_t*>(facade) != image + 0xb25ec0
         || *reinterpret_cast<void**>(static_cast<unsigned char*>(facade) + 0x1c)) Stop();
 }
 void __stdcall UnavailableCloud(void* facade) {
@@ -310,11 +318,11 @@ ExistingTaskChoice local_choice_existing = ExistingGoldTaskChoice;
 uintptr_t LocalCore(void* outer) {
     CheckOrbit();
     const uintptr_t owner = reinterpret_cast<uintptr_t>(outer);
-    if (!ValidRange(outer, 0x1c) || *reinterpret_cast<uintptr_t*>(owner) != image + 0xb247dc
+    if (!LiveRange(outer, 0x1c) || *reinterpret_cast<uintptr_t*>(owner) != image + 0xb247dc
         || *reinterpret_cast<uintptr_t*>(owner + 0x10)) Stop();
     CheckFacade(*reinterpret_cast<void**>(owner + 0xc));
     const uintptr_t game = *reinterpret_cast<uintptr_t*>(image + 0xcf8310);
-    if (!ValidRange(reinterpret_cast<void*>(game), 0x190)
+    if (!LiveRange(reinterpret_cast<void*>(game), 0x190)
         || *reinterpret_cast<uintptr_t*>(game) != image + 0xb32870
         || *reinterpret_cast<uintptr_t*>(game + 0xcc) != owner
         || *reinterpret_cast<unsigned int*>(game + 0x184) != 2) Stop();
@@ -331,10 +339,10 @@ uintptr_t LocalCore(void* outer) {
 #endif
     }
     const uintptr_t backend = *reinterpret_cast<uintptr_t*>(owner + 8);
-    if (!ValidRange(reinterpret_cast<void*>(backend), 12)
+    if (!LiveRange(reinterpret_cast<void*>(backend), 12)
         || *reinterpret_cast<uintptr_t*>(backend) != image + 0xb28b74) Stop();
     const uintptr_t core = *reinterpret_cast<uintptr_t*>(backend + 8);
-    if (!ValidRange(reinterpret_cast<void*>(core), 0x200, true)
+    if (!LiveRange(reinterpret_cast<void*>(core), 0x200, true)
         || *reinterpret_cast<uintptr_t*>(core) != image + 0xb29058
         || *reinterpret_cast<uintptr_t*>(core + 4) != image + 0xb29064) Stop();
     return core;
@@ -343,7 +351,7 @@ __declspec(noinline) bool __fastcall LocalReady(void* outer, void*, unsigned int
     unsigned char* ready, unsigned int delay, bool network) {
     const DWORD error = GetLastError();
     if (reinterpret_cast<uintptr_t>(_ReturnAddress()) != image + 0x1a6a98
-        || delay != 18 || !ValidRange(ready, 1, true)) Stop();
+        || delay != 18 || !LiveRange(ready, 1, true)) Stop();
     if (network && !NetworkLocalReadyAllowed()) {
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         // A previously admitted room can end between two original frame
@@ -376,7 +384,7 @@ __declspec(noinline) bool __stdcall LocalAdvance(void* core_pointer) {
     const DWORD error = GetLastError();
     if (reinterpret_cast<uintptr_t>(_ReturnAddress()) != image + 0x40ed9 || local_step_active.exchange(1)) Stop();
     const uintptr_t game = *reinterpret_cast<uintptr_t*>(image + 0xcf8310);
-    if (!ValidRange(reinterpret_cast<void*>(game), 0xd0)) Stop();
+    if (!LiveRange(reinterpret_cast<void*>(game), 0xd0)) Stop();
     const uintptr_t core = LocalCore(*reinterpret_cast<void**>(game + 0xcc));
     if (core != reinterpret_cast<uintptr_t>(core_pointer) || core != local_core) Stop();
     *reinterpret_cast<unsigned char*>(core + 0x16) = 0;
@@ -509,10 +517,10 @@ __declspec(naked) void LabOwnStockBridge() {  // esi: result, stack: task
 __declspec(noinline) void __stdcall LocalTaskChoice(void* task, void* output, unsigned int owner, uintptr_t caller) {
     if (caller != image + 0x549444 || local_step_active.exchange(1)) Stop();
     const uintptr_t game = *reinterpret_cast<uintptr_t*>(image + 0xcf8310);
-    if (!ValidRange(reinterpret_cast<void*>(game), 0xd0)) Stop();
+    if (!LiveRange(reinterpret_cast<void*>(game), 0xd0)) Stop();
     LocalCore(*reinterpret_cast<void**>(game + 0xcc));
     const auto address = reinterpret_cast<uintptr_t>(task);
-    if (!ValidRange(task, 0xe8, true) || !ValidRange(output, 44, true)
+    if (!LiveRange(task, 0xe8, true) || !LiveRange(output, 44, true)
         || *reinterpret_cast<uintptr_t*>(address) != image + 0xb4c684
         || *reinterpret_cast<unsigned int*>(address + 0xb4) != 0) Stop();
     // Native Gold has already searched the parent case. History also searches
@@ -574,24 +582,24 @@ NativeRequestCreate local_request_create = nullptr;
 __declspec(noinline) void __stdcall LocalStorehouseRequest(void* node, uintptr_t caller) {
     if (caller != image + 0x438b0 || local_step_active.load() != 1) Stop();
     const auto entry = reinterpret_cast<uintptr_t>(node);
-    if (!ValidRange(node, 0x18) || *reinterpret_cast<unsigned char*>(entry + 0x15)) Stop();
+    if (!LiveRange(node, 0x18) || *reinterpret_cast<unsigned char*>(entry + 0x15)) Stop();
     const unsigned int storehouse = *reinterpret_cast<unsigned int*>(entry + 0xc);
     const unsigned int good = *reinterpret_cast<unsigned char*>(entry + 0x10);
     const uintptr_t logic = *reinterpret_cast<uintptr_t*>(image + 0xcf8354);
-    if (!ValidRange(reinterpret_cast<void*>(logic), 0x1c4)) Stop();
+    if (!LiveRange(reinterpret_cast<void*>(logic), 0x1c4)) Stop();
     const uintptr_t logistics = *reinterpret_cast<uintptr_t*>(logic + 0x14c);
     const uintptr_t entities = *reinterpret_cast<uintptr_t*>(logic + 0x3c);
-    if (!ValidRange(reinterpret_cast<void*>(logistics), 8)
-        || !ValidRange(reinterpret_cast<void*>(entities), 0x2c)) Stop();
+    if (!LiveRange(reinterpret_cast<void*>(logistics), 8)
+        || !LiveRange(reinterpret_cast<void*>(entities), 0x2c)) Stop();
     // The storehouse can be gone by the end of the turn that ordered it.
     const uintptr_t first = *reinterpret_cast<uintptr_t*>(entities + 0x24);
     const uintptr_t last = *reinterpret_cast<uintptr_t*>(entities + 0x28);
     const uintptr_t slot = first + (storehouse & 0xffff) * 8;
     if (last < first || slot >= last) return;
-    if (!ValidRange(reinterpret_cast<void*>(slot), 8)) Stop();
+    if (!LiveRange(reinterpret_cast<void*>(slot), 8)) Stop();
     if (*reinterpret_cast<unsigned int*>(slot) != storehouse || !*reinterpret_cast<uintptr_t*>(slot + 4)) return;
     void* const tasks = *reinterpret_cast<void**>(logistics + 4);
-    if (!ValidRange(tasks, 0x1658, true)) Stop();
+    if (!LiveRange(tasks, 0x1658, true)) Stop();
     const unsigned int target[] = {14, storehouse};
     local_request_create(tasks, 0, storehouse, good, target, 5);
 }
@@ -896,6 +904,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void* opaque) {
 #endif
     if (!WePlayAICatalog::Install(1)) return 0;
     if (!PlayerColourNames::Install(1, image)) return 0;
+    StreetSearchCull::Install(1, image);
 #ifdef S7_PLATFORM_INDEPENDENT
     UiRotationEngine::Install();
 #endif

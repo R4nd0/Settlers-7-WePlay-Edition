@@ -1287,13 +1287,13 @@ unsigned GoldWorldDepartedSeats(uintptr_t session){
 bool GoldWorldAIPlayer(uintptr_t session,uintptr_t rows,unsigned row){
     ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
     if(!GoldWorldOwnsStartedSession(session) || row<1 || row>CrossplaySessionConfig::Slots || !(GoldWorldExpectedAIPlayers(session)&(1u<<row))
-        || !CrossplayNativeCodec::Detail::Readable(reinterpret_cast<const void*>(rows),25*0x5c4))return false;
-    using CrossplayNativeCodec::Detail::Readable;
-    if(!Readable(reinterpret_cast<const void*>(0x10f834c),4))return false;
+        || !CrossplayGuardedRead::Touch(reinterpret_cast<const void*>(rows),25*0x5c4))return false;
+    // Asked for every AI seat at every turn check: the reads are tried, Windows is not asked.
+    if(!CrossplayGuardedRead::Touch(reinterpret_cast<const void*>(0x10f834c),4))return false;
     const auto* manager=*reinterpret_cast<const unsigned char* const*>(0x10f834c);
-    if(!Readable(manager,8+2*0xd4) || CrossplayChat::Word(manager)!=0xf51af0 || manager[4]>1)return false;
+    if(!CrossplayGuardedRead::Touch(manager,8+2*0xd4) || CrossplayChat::Word(manager)!=0xf51af0 || manager[4]>1)return false;
     const auto mode=manager[4];const auto* reference=reinterpret_cast<const unsigned char*>(CrossplayChat::Word(manager+mode*0xd4+0xa4));
-    if(!Readable(reference,4) || CrossplayChat::Word(reference)!=rows)return false;
+    if(!CrossplayGuardedRead::Touch(reference,4) || CrossplayChat::Word(reference)!=rows)return false;
     const auto* player=reinterpret_cast<const unsigned char*>(rows)+row*0x5c4;
     bool expected=false;
 #ifdef S7_CROSSPLAY_ROOM_WORLD

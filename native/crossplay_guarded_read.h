@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <intrin.h>
 #include <cstdint>
 #include <cstring>
 // Reads game memory inside the simulation. Detail::Readable asks Windows before every read, 0.4 to 0.9 us each; one
@@ -35,4 +36,18 @@ inline bool Touch(uintptr_t at,size_t size){
  __except(Filter(GetExceptionCode())){return false;}
 }
 inline bool Touch(const void* at,size_t size){return Touch(reinterpret_cast<uintptr_t>(at),size);}
+// The same for memory that is written next: an atomic "or 0" per page changes no byte, a page that refuses writing answers false.
+inline bool TouchWrite(uintptr_t at,size_t size){
+ if(at<0x10000 || !size || at+size<at)return false;
+ const uintptr_t last=at+size-1;
+ __try{
+  for(uintptr_t page=at;;){
+   _InterlockedOr8(reinterpret_cast<volatile char*>(page),0);
+   const uintptr_t next=(page|4095u)+1;if(!next || next>last)break;page=next;
+  }
+  _InterlockedOr8(reinterpret_cast<volatile char*>(last),0);return true;
+ }
+ __except(Filter(GetExceptionCode())){return false;}
+}
+inline bool TouchWrite(const void* at,size_t size){return TouchWrite(reinterpret_cast<uintptr_t>(at),size);}
 }

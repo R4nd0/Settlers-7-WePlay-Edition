@@ -36,6 +36,7 @@
 #include "session_end_guard.h"
 #include "ai_catalog_unlock.h"
 #include "player_colour_names.h"
+#include "street_search_cull.h"
 #include "runtime_config.h"
 #include "local_connect_policy.h"
 #include "cpu_affinity.h"
@@ -1734,6 +1735,7 @@ bool InitializeOfflineBootstrap(const OfflineBootstrapConfig& config) {
     if (!WePlayAICatalog::Install(steam_history ? 3u : 2u)) Stop(PatchFailure);
     // Maps with seven or eight seats crash without it.
     if (!PlayerColourNames::Install(steam_history ? 3u : 2u, image_base)) Stop(PatchFailure);
+    StreetSearchCull::Install(steam_history ? 3u : 2u, image_base);
     // Not fatal: without the guard the same situation ends in a crash, so copies cannot drift apart.
     ReportLocalStatus(RequestTaskGuard::Install(steam_history ? RequestTaskGuard::Edition::SteamHistory
                                                               : RequestTaskGuard::Edition::UbisoftHistory, image_base)
