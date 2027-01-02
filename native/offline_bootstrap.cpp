@@ -37,6 +37,7 @@
 #include "ai_catalog_unlock.h"
 #include "player_colour_names.h"
 #include "street_search_cull.h"
+#include "turn_cost.h"
 #include "runtime_config.h"
 #include "local_connect_policy.h"
 #include "cpu_affinity.h"
@@ -1736,6 +1737,8 @@ bool InitializeOfflineBootstrap(const OfflineBootstrapConfig& config) {
     // Maps with seven or eight seats crash without it.
     if (!PlayerColourNames::Install(steam_history ? 3u : 2u, image_base)) Stop(PatchFailure);
     StreetSearchCull::Install(steam_history ? 3u : 2u, image_base);
+    // Not fatal: a part that does not know this executable stays with the original, with the same results.
+    ReportLocalStatus(TurnCost::Install(steam_history ? 3u : 2u, image_base) == TurnCost::All ? "turn-cost-installed" : "turn-cost-partial");
     // Not fatal: without the guard the same situation ends in a crash, so copies cannot drift apart.
     ReportLocalStatus(RequestTaskGuard::Install(steam_history ? RequestTaskGuard::Edition::SteamHistory
                                                               : RequestTaskGuard::Edition::UbisoftHistory, image_base)
